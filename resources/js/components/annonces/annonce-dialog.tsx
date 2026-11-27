@@ -6,7 +6,6 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -375,7 +374,6 @@ export function AnnonceDialog({ open, onClose, annonce, urlStore, audiences, cib
 
                         {etape === 3 && (
                             <>
-                                <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} />
                                 <Lignes
                                     lignes={[
                                         ['Canaux', v.canaux.map((c) => CANAUX.find((canal) => canal.value === c)?.label ?? c).join(', ')],

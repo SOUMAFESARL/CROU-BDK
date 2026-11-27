@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { fcfa, PRIORITES, TYPES_INTERVENTION } from '@/components/maintenance/shared';
 import { FormAlert, useWizard, Wizard, type WizardStep } from '@/components/parc-immobilier/form/wizard';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Field } from '@/components/ui/field';
@@ -295,7 +294,6 @@ export default function MaintenanceEdit({ ordre, categories, structure, equipeme
 
                 {wizard.current === 3 && (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES.map((etape) => etape.label)} onAller={wizard.goTo} />
                         <Lignes
                             lignes={[
                                 ['Titre', v.titre],

@@ -8,7 +8,6 @@ import { PhotosEdl } from "@/components/etudiant/photos-edl";
 import { SignaturePad } from "@/components/etudiant/signature-pad";
 import { ICON } from "@/components/layout/app-sidebar";
 import { Button } from "@/components/ui/button";
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { DatePicker } from "@/components/ui/date-picker";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -288,7 +287,6 @@ export function FormulaireEntreeEdl({ entree, lieu, etudiantId, urlCreation, ann
                                 )}
                             />
                         </Field>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={allerA} />
                     </div>
                 )}
 

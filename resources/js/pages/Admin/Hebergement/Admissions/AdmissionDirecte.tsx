@@ -11,7 +11,6 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { champsManquants } from '@/lib/champs-manquants';
 import { Field } from '@/components/ui/field';
 import { FileDrop } from '@/components/ui/file-drop';
@@ -343,7 +342,6 @@ function Formulaire({ campagnes, campagneActuelle, genres, filieres, niveauxEtud
                                 </Field>
                             </div>
                         </Section>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} action="enregistrer l’étudiant" />
                     </>
                 )}
             </div>

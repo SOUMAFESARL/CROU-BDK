@@ -7,7 +7,6 @@ import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -348,7 +347,6 @@ function Formulaire({
                     })
                 ) : (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={aller} />
                         <Recap lignes={champs.map((champ) => ({ label: champ.label, valeur: apercu(champ) }))} />
                     </>
                 )}

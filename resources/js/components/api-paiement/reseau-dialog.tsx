@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { ToggleCard } from '@/components/parc-immobilier/form/inputs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -354,7 +353,6 @@ function Formulaire({ reseau, onClose }: { reseau: Reseau; onClose: () => void }
                                 />
                             )}
                         />
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={aller} />
                         <dl className="divide-y rounded-brand border text-sm">
                             {reseau.code === 'mtn' && (
                                 <Ligne

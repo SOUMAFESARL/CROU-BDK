@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { Notice } from "@/components/etudiant/panneau";
 import { ICON } from "@/components/layout/app-sidebar";
 import { Button } from "@/components/ui/button";
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { DatePicker } from "@/components/ui/date-picker";
 import {
     Dialog,
@@ -527,12 +526,6 @@ export function SignalementEquipement({
                                             )?.libelle ?? "—",
                                         ],
                                     ]}
-                                />
-                                <ChampsManquants
-                                    manquants={manquants}
-                                    etapes={ETAPES}
-                                    onAller={setEtape}
-                                    action="envoyer le signalement"
                                 />
                                 <Notice icone={Info}>
                                     Un numéro de suivi vous sera communiqué.

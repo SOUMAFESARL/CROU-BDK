@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -136,7 +135,6 @@ export function RelanceDialog({ open, onClose, url, nombreRetard }: { open: bool
                             </>
                         )}
 
-                        {etape === 1 && <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} action="envoyer les relances" />}
                         {etape === 1 && (
                             <dl className="divide-y rounded-brand border text-sm">
                                 <div className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:justify-between sm:gap-4">

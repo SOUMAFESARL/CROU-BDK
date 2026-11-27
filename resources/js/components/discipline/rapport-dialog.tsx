@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Combobox } from '@/components/ui/combobox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -249,7 +248,6 @@ export function RapportDialog({ open, onClose, url, structure }: { open: boolean
 
                         {etape === 2 && (
                             <>
-                                <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} />
                                 <Lignes
                                     lignes={[
                                         ['Résident', resident ? `${resident.name} · ${resident.matricule ?? 'sans matricule'}` : ''],

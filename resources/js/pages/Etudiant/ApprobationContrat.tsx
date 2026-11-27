@@ -6,7 +6,6 @@ import { Liste, Ligne, Notice, Panneau } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Stepper } from '@/components/ui/stepper';
 import { champsManquants } from '@/lib/champs-manquants';
@@ -135,7 +134,6 @@ function FormulaireApprobation({
                     </>
                 ) : (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} action="approuver votre contrat" />
                         <Notice icone={FileCheck2}>
                             Votre approbation est enregistrée pour cette version du contrat. Votre rendez-vous d’entrée sera ensuite proposé selon les créneaux du service Logement.
                         </Notice>

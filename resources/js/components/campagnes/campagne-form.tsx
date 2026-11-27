@@ -543,21 +543,6 @@ export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls
 
                     {wizard.current === 3 && (
                         <div className="space-y-4">
-                            {manquants.length > 0 && (
-                                <div role="status" className="rounded-brand border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                                    <p>Renseignez les champs obligatoires suivants pour pouvoir enregistrer la campagne :</p>
-                                    <ul className="mt-2 list-disc space-y-1 pl-5">
-                                        {manquants.map((item) => (
-                                            <li key={item.champ}>
-                                                <button type="button" className="cursor-pointer underline-offset-2 hover:underline" onClick={() => wizard.goTo(item.etape)}>
-                                                    {item.label}
-                                                </button>{' '}
-                                                <span className="text-amber-700/80">· étape {STEPS[item.etape].label}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            )}
                             <RecapSection
                                 title="Informations"
                                 onEdit={() => wizard.goTo(0)}

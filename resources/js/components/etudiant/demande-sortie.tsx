@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import { Notice } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Field } from '@/components/ui/field';
@@ -174,7 +173,6 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
 
                 {etape === 2 && (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} action="soumettre la demande" />
                         <dl className="grid gap-x-6 gap-y-2 rounded-brand bg-surface p-3 text-sm sm:grid-cols-2">
                             <Info libelle="Date de sortie" valeur={valeurs.date_sortie_prevue ? dateFr(valeurs.date_sortie_prevue) : null} />
                             <Info libelle="Motif" valeur={motif} />

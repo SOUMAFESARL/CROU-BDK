@@ -28,7 +28,6 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Combobox } from '@/components/ui/combobox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -626,7 +625,6 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
 
                         {etape === 2 && (
                             <>
-                                <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} />
                                 <p className="text-sm text-muted">Contrôlez l’affectation avant de l’enregistrer : la quantité sera retirée du magasin.</p>
                                 <dl className="divide-y rounded-brand border text-sm">
                                     <Recap terme="Équipement" valeur={equipements.find((equipement) => equipement.id === valeurs.equipement_id)?.name} />

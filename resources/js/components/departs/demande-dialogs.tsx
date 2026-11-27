@@ -7,7 +7,6 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -175,7 +174,6 @@ export function NouvelleDemandeDialog({ open, onClose, url, residents, motifs }:
 
                         {etape === 2 && (
                             <>
-                                <ChampsManquants manquants={manquants} etapes={ETAPES_DEMANDE} onAller={setEtape} />
                                 <Lignes
                                     lignes={[
                                         ['Résident', resident ? `${resident.name}${resident.matricule ? ` (${resident.matricule})` : ''}` : '—'],

@@ -35,7 +35,6 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ErreurGenerale, Note, PiedAssistant, Recap, useAssistant } from '@/components/parametrage-hebergement/shared';
 import { ToggleCard } from '@/components/parc-immobilier/form/inputs';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { repartirErreurs } from '@/components/vie-residentielle/shared';
 import { Badge } from '@/components/ui/badge';
 import { Field } from '@/components/ui/field';
@@ -296,7 +295,6 @@ function Assistant({
             <Stepper steps={etapes} current={etape} reached={atteinte} onStepClick={(index) => void allerA(index)} className="overflow-x-auto" />
             <div className="space-y-4 px-6 py-5">
                 <ErreurGenerale message={erreur} />
-                {derniere && <ChampsManquants manquants={manquants} etapes={etapes} onAller={(index) => void allerA(index)} />}
                 {children}
                 {derniere && incomplet && manquants.length === 0 && (
                     <p role="alert" className="flex items-center gap-2 text-sm font-medium text-red-600">

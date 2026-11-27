@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BedDouble, Check, Info, Pencil, Plus, Trash2 } from 'lucide-react';
+import { BedDouble, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm, type Path } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { fcfa } from '@/components/paiements/shared';
-import { ChampRecherche, ErreurGenerale, Note, PiedAssistant, Recap, useAssistant, useRecherche } from '@/components/parametrage-hebergement/shared';
+import { ChampRecherche, ErreurGenerale, PiedAssistant, Recap, useAssistant, useRecherche } from '@/components/parametrage-hebergement/shared';
 import { repartirErreurs } from '@/components/vie-residentielle/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -361,12 +361,6 @@ function Formulaire({ type, url, disponibles, onClose }: { type: TypeChambre | n
                             </p>
                         )}
                     </fieldset>
-                )}
-
-                {etape === 3 && incomplet && (
-                    <Note icone={<Info />} ton="attention">
-                        <p>Renseignez les champs obligatoires signalés ci-dessous pour pouvoir enregistrer le type de chambre.</p>
-                    </Note>
                 )}
 
                 {etape === 3 && (

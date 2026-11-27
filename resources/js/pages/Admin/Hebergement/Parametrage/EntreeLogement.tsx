@@ -10,7 +10,6 @@ import { ErreurGenerale, Note, PiedAssistant, Recap, useAssistant } from '@/comp
 import { ToggleCard } from '@/components/parc-immobilier/form/inputs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -394,7 +393,6 @@ function Formulaire({ options, terms, timezone, url }: { options: Options; terms
 
                 {etape === 3 && (
                     <div className="space-y-4">
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={aller} />
                         <Recap
                             lignes={[
                                 { label: 'Parcours automatique', valeur: v.enabled ? <Badge variant="success">Activé</Badge> : <Badge variant="neutral">Désactivé</Badge> },

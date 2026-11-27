@@ -5,7 +5,6 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { libelleSpecialite, RESULTATS, type Maintenancier } from '@/components/maintenance/shared';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Combobox } from '@/components/ui/combobox';
 import { DateTimePicker } from '@/components/ui/date-time-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -204,7 +203,6 @@ export function AssignerDialog({ open, onClose, url, maintenanciers }: { open: b
                                     titre="Notifier le maintenancier"
                                     description="Indique que le maintenancier a été prévenu de l’intervention."
                                 />
-                                <ChampsManquants manquants={manquants} etapes={ETAPES_ASSIGNATION} onAller={setEtape} action="assigner l’ordre" />
                             </>
                         )}
                     </DialogBody>
@@ -334,7 +332,6 @@ export function InterventionDialog({ open, onClose, url, ordreId }: { open: bool
                         )}
                         {etape === 1 && (
                             <>
-                                <ChampsManquants manquants={manquants} etapes={ETAPES_INTERVENTION} onAller={setEtape} />
                                 <Lignes
                                     lignes={[
                                         ['Date', dateHeure(v.date_intervention)],

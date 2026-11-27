@@ -10,7 +10,6 @@ import { Bloc, ErreurGenerale, Note, PiedAssistant, Recap, useAssistant } from '
 import { ChoiceCard, ToggleCard } from '@/components/parc-immobilier/form/inputs';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -369,7 +368,6 @@ function FormulaireType({
                 )}
                 {etape === 2 && (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={aller} />
                         <Recap
                             lignes={[
                                 { label: 'Libellé', valeur: <span className="font-medium">{v.libelle}</span> },

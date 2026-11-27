@@ -9,7 +9,6 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { ChampRecherche, ErreurGenerale, Note, PiedAssistant, Recap, useAssistant, Vide } from '@/components/parametrage-hebergement/shared';
 import { ToggleCard } from '@/components/parc-immobilier/form/inputs';
 import { ACTION_COLORS, moduleIcon } from '@/components/roles/permission-editor';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { repartirErreurs } from '@/components/vie-residentielle/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -718,7 +717,6 @@ function Formulaire({ module, parentInitial, modules, enfants, actions, url, onC
 
                 {etape === 3 && (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={aller} />
                         <Recap
                             lignes={[
                                 {

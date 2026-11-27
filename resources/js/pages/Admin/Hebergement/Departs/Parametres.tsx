@@ -7,7 +7,6 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ErreurGenerale, Note, Recap, useAssistant } from '@/components/parametrage-hebergement/shared';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
@@ -253,7 +252,6 @@ function Formulaire({ settings, url, departs }: { settings: Props['settings']; u
 
                 {etape === 3 && (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={aller} />
                         <Recap
                             lignes={[
                                 { label: 'Durée du préavis', valeur: `${nombre(Number(v.notice_days))} jour(s)` },

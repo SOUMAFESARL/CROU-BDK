@@ -11,7 +11,6 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { RecapSection } from '@/components/parc-immobilier/form/inputs';
 import { FormAlert, SectionTitle, useWizard, Wizard, type WizardStep } from '@/components/parc-immobilier/form/wizard';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Field } from '@/components/ui/field';
 import { FileDrop } from '@/components/ui/file-drop';
@@ -464,7 +463,6 @@ function Editeur({ document, versions, urls }: Props) {
 
                     {wizard.current === 3 && (
                         <div className="space-y-4">
-                            <ChampsManquants manquants={manquants} etapes={STEPS.map((step) => step.label)} onAller={wizard.goTo} action="enregistrer le document" />
                             <RecapSection
                                 title="Identification"
                                 onEdit={() => wizard.goTo(0)}

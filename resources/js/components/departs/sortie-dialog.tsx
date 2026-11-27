@@ -10,7 +10,6 @@ import { SignaturePad } from '@/components/etudiant/signature-pad';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ErreurGenerale } from '@/components/parametrage-hebergement/shared';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -356,7 +355,6 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                             render={({ field }) => <SignaturePad id="sortie-signature" value={field.value} onChange={field.onChange} invalid={!!errors.signature_crou} />}
                                         />
                                     </Field>
-                                    <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={allerA} action="clôturer le séjour" />
                                     <Encadre ton="warning" icone={<Lock {...ICON} />}>
                                         L’enregistrement <strong className="font-medium">clôture le séjour</strong> : la chambre prend le statut choisi, le dossier est clôturé et le décompte
                                         (préavis, dégradations, caution) est calculé. Cette action est définitive.

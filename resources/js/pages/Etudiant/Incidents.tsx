@@ -31,7 +31,6 @@ import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Checkbox } from "@/components/ui/checkbox";
 import {
     Dialog,
@@ -529,7 +528,6 @@ function ModalIncident({ ouverte, fermer, residence, natures, url }: ModalIncide
 
                         {etape === 2 && (
                             <>
-                                <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={setEtape} action="transmettre le signalement" />
                                 <dl className="divide-y rounded-brand border">
                                     {(
                                         [

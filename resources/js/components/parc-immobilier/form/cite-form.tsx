@@ -19,7 +19,6 @@ import { Controller, useForm, type FieldPath } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -613,7 +612,6 @@ export function CiteForm({ item, campusId, typesCite, users, reglements, submitU
 
                 {wizard.current === 5 && (
                     <div className="space-y-4">
-                        <ChampsManquants manquants={manquants} etapes={STEPS.map((step) => step.label)} onAller={wizard.goTo} action="enregistrer la cité" />
                         <RecapSection
                             title="Identification"
                             onEdit={() => wizard.goTo(0)}

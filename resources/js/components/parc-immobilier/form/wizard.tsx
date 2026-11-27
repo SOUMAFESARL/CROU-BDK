@@ -9,7 +9,7 @@ export type WizardStep = { label: string; description: string; icon: LucideIcon 
 /**
  * Étape courante + plus haute étape atteinte (sert à cocher les étapes déjà parcourues).
  * Toutes les étapes sont cliquables dans `Wizard`, même si des champs obligatoires sont vides ;
- * l'enregistrement reste bloqué tant que le formulaire est incomplet (`submitDisabled` + `ChampsManquants`).
+ * l'enregistrement reste bloqué tant que le formulaire est incomplet (`submitDisabled`).
  * `toutesAccessibles` (modification d'un élément existant) : toutes les étapes sont considérées comme parcourues.
  */
 export function useWizard(count: number, { toutesAccessibles = false }: { toutesAccessibles?: boolean } = {}) {

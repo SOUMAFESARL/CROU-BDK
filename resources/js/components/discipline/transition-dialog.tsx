@@ -5,7 +5,6 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Button } from '@/components/ui/button';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -220,7 +219,6 @@ export function TransitionDialog({ rapport, action, onClose, sanctions, resident
 
                         {(!decider || etape === 1) && (
                             <>
-                                {decider && <ChampsManquants manquants={manquants} etapes={etapes} onAller={setEtape} />}
                                 {decider && (
                                     <Lignes
                                         lignes={[

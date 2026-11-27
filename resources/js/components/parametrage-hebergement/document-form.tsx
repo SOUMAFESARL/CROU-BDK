@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Controller, useForm, type Path } from 'react-hook-form';
 import { ErreurGenerale, PiedAssistant, Recap, useAssistant } from '@/components/parametrage-hebergement/shared';
 import { ToggleCard } from '@/components/parc-immobilier/form/inputs';
-import { ChampsManquants } from '@/components/ui/champs-manquants';
 import { repartirErreurs } from '@/components/vie-residentielle/shared';
 import { Badge } from '@/components/ui/badge';
 import { DialogBody, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -180,7 +179,6 @@ export function DocumentFormulaire({
 
                 {etape === 2 && (
                     <>
-                        <ChampsManquants manquants={manquants} etapes={ETAPES} onAller={aller} />
                         <Recap
                             lignes={[
                                 { label: 'Nom', valeur: <span className="font-medium">{v.name.trim()}</span> },
