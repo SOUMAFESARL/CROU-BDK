@@ -180,6 +180,7 @@ class CalendrierLoyer
         $assignations = AssignationChambre::query()->select('id_assignation')->where('campagne_id', $campagne->getKey());
         $factures = Loyer::query()->whereIn('assignation_id', $assignations)->where('total_paye', '>', 0)
             ->get(['mois_facturation', 'annee_facturation'])
+            ->toBase() // vide, une Eloquent Collection resterait Eloquent et son merge() appellerait getKey() sur des chaînes
             ->map(fn (Loyer $loyer) => sprintf('%04d-%02d', $loyer->annee_facturation, $loyer->mois_facturation));
         $couverts = Paiement::query()->deCampagne((string) $campagne->getKey())->where('statut_paiement', 'valide')
             ->where(fn ($q) => $q->whereIn('type_paiement', PaiementService::TYPES_LOYER)->orWhereNull('type_paiement'))

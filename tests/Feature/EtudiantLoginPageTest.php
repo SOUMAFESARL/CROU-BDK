@@ -96,7 +96,7 @@ class EtudiantLoginPageTest extends TestCase
         $this->assertNotEmpty($page['props']['csrfToken']);
     }
 
-    public function test_home_page_shows_login_space_choice(): void
+    public function test_accueil_affiche_uniquement_l_espace_etudiant(): void
     {
         $this->withoutVite();
         $this->withoutMiddleware([EnforceSystemSecurity::class, LogUserActivity::class]);
@@ -105,16 +105,41 @@ class EtudiantLoginPageTest extends TestCase
         preg_match('/data-page="([^"]+)"/', $html, $matches);
         $page = json_decode(html_entity_decode($matches[1] ?? ''), true);
 
-        $this->assertSame('Auth/Choix', $page['component'] ?? null);
-        $this->assertSame(route('admin.login'), $page['props']['adminLoginUrl']);
+        $this->assertSame('Etudiant/Auth/Accueil', $page['component'] ?? null);
         $this->assertSame(route('etudiant.login'), $page['props']['etudiantLoginUrl']);
-        $this->assertNotSame('/admin', parse_url($page['props']['adminLoginUrl'], PHP_URL_PATH));
+        // Aucun accès à l'administration depuis l'accueil étudiant.
+        $this->assertArrayNotHasKey('adminLoginUrl', $page['props']);
+        $this->assertStringNotContainsString(route('admin.login'), json_encode($page['props'], JSON_UNESCAPED_SLASHES));
+        // Hors période : les accès demande / résultats / réclamation ne sont pas proposés.
+        $this->assertArrayHasKey('registerUrl', $page['props']);
+        $this->assertNull($page['props']['registerUrl']);
+        $this->assertNull($page['props']['resultatsUrl']);
+        $this->assertNull($page['props']['reclamationUrl']);
     }
 
-    public function test_admin_root_redirects_to_home(): void
+    public function test_accueil_propose_la_demande_pendant_une_campagne_ouverte(): void
+    {
+        DB::table('campagne')->insert([
+            'id_campagne' => 'c1',
+            'statut' => 'active',
+            'periode_debut' => today()->subDay()->toDateString(),
+            'periode_fin' => today()->addDay()->toDateString(),
+        ]);
+
+        $this->withoutVite();
+        $this->withoutMiddleware([EnforceSystemSecurity::class, LogUserActivity::class]);
+
+        $html = $this->get('/')->assertOk()->getContent();
+        preg_match('/data-page="([^"]+)"/', $html, $matches);
+        $props = json_decode(html_entity_decode($matches[1] ?? ''), true)['props'] ?? [];
+
+        $this->assertSame(route('etudiant.register'), $props['registerUrl']);
+    }
+
+    public function test_admin_root_redirects_to_admin_login(): void
     {
         $this->withoutMiddleware([EnforceSystemSecurity::class, LogUserActivity::class]);
 
-        $this->get('/admin')->assertRedirect('/');
+        $this->get('/admin')->assertRedirect(route('admin.login'));
     }
 }

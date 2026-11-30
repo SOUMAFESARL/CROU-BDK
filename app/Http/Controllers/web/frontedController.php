@@ -49,17 +49,37 @@ class  frontedController extends Controller
         $this->etudiantService = $etudiantService;
         $this->campagneService = $campagneService;
     }
-    // Page d'accueil : choix de l'espace de connexion (administration ou étudiant).
+    // Page d'accueil « / » : espace étudiant uniquement (connexion, demande, résultats, réclamation).
+    // L'administration a son propre point d'entrée (/admin → /admin/connexion), sans lien depuis cette page.
     public function index(): InertiaResponse
     {
-        return Inertia::render('Auth/Choix', [
-            'adminLoginUrl' => route('admin.login'),
+        return Inertia::render('Etudiant/Auth/Accueil', [
             'etudiantLoginUrl' => route('etudiant.login'),
+            // Accès directs de l'espace étudiant (null hors période : l'accès n'est alors pas affiché).
+            ...$this->liensPublicsEtudiant(),
             'logoUrl' => systemLogo('admin/assets/images/logos/crou_bdk.jpeg'),
             'backgroundUrl' => asset('files/assets/images/auth/crou_bondoukou.jpg'),
             'year' => now()->year,
         ]);
     }
+
+    /**
+     * Liens publics de l'espace étudiant, proposés uniquement quand l'action est possible :
+     * - demande : période d'admission ouverte, sauf si l'administration a masqué le lien depuis le détail de la campagne ;
+     * - réclamation : période de réclamation ouverte ;
+     * - résultats : au moins une campagne publiée consultable.
+     *
+     * @return array{registerUrl: ?string, reclamationUrl: ?string, resultatsUrl: ?string}
+     */
+    private function liensPublicsEtudiant(): array
+    {
+        return [
+            'registerUrl' => Campagne::lienDemandeVisible()->exists() ? route('etudiant.register') : null,
+            'reclamationUrl' => app(\App\Http\Services\ReclamationService::class)->periodeOuverte() ? route('etudiant.reclamation') : null,
+            'resultatsUrl' => app(\App\Http\Services\Eligibilite\ResultatsAdmission::class)->campagnesConsultables()->isNotEmpty() ? route('etudiant.resultats') : null,
+        ];
+    }
+
     public function about(){
         $result = $this->campagneService->getListeCampagnesWithStats($this->etat );
         return view('web.a-propos.index',compact('result'));
@@ -79,13 +99,7 @@ class  frontedController extends Controller
         return Inertia::render('Etudiant/Auth/Login', [
             'loginUrl' => route('login.etudiant'),
             'forgotUrl' => route('etudiant.password.request'),
-            // Lien vers le formulaire de demande, proposé uniquement pendant une période d'admission ouverte,
-            // sauf si l'administration l'a masqué depuis le détail de la campagne.
-            'registerUrl' => Campagne::lienDemandeVisible()->exists() ? route('etudiant.register') : null,
-            // Lien vers le formulaire de réclamation, proposé uniquement pendant une période de réclamation ouverte.
-            'reclamationUrl' => app(\App\Http\Services\ReclamationService::class)->periodeOuverte() ? route('etudiant.reclamation') : null,
-            // Lien vers les résultats d'admission, quand au moins une campagne publiée y est visible.
-            'resultatsUrl' => app(\App\Http\Services\Eligibilite\ResultatsAdmission::class)->campagnesConsultables()->isNotEmpty() ? route('etudiant.resultats') : null,
+            ...$this->liensPublicsEtudiant(),
             'csrfToken' => csrf_token(),
             'oldEmail' => old('email'),
             'logoUrl' => systemLogo('admin/assets/images/logos/crou_bdk.jpeg'),

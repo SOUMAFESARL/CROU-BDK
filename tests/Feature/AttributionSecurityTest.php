@@ -264,7 +264,7 @@ class AttributionSecurityTest extends \Tests\Support\DossierTestCase
         $this->withoutMiddleware([\App\Http\Middleware\EnforceSystemSecurity::class, \App\Http\Middleware\LogUserActivity::class]);
         $this->post(route('admin.hebergement.residents_contrat.attribution.pmr', 'campaign'), [
             'etudiant_id' => 'student', 'pmr_confirme' => 1,
-        ])->assertRedirect('/');
+        ])->assertRedirect(route('admin.login'));
         $this->assertFalse(Etudiant::findOrFail('student')->pmr_confirme);
     }
 

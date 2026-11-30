@@ -18,7 +18,7 @@ class RedirectIfNotAdmin
     {
 
          if (!Auth::guard($guard)->check()) {
-           return redirect('/')->with('errors',"Votre session a expiré.");
+           return redirect()->route('admin.login')->with('errors',"Votre session a expiré.");
         }
 
         return $next($request);

@@ -845,6 +845,15 @@ class PaiementsPageTest extends TestCase
         $this->assertSame(['2026-09'], $props['calendrier']['mois_payes']);
     }
 
+    public function test_mois_payes_sans_loyer_paye_mais_avec_un_paiement_valide(): void
+    {
+        // Aucun loyer facturé payé : seul le paiement validé couvre octobre (la page plantait sur ce cas).
+        DB::table('paiements')->where('id_paiement', 'p1')->update(['statut_paiement' => 'valide', 'mois' => json_encode(['10-2026'])]);
+
+        $props = $this->page('index', 'Admin/Hebergement/Paiements/Index');
+        $this->assertSame(['2026-10'], $props['calendrier']['mois_payes']);
+    }
+
     public function test_recherche_propose_les_mois_restants_du_calendrier(): void
     {
         $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]]);

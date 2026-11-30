@@ -112,6 +112,7 @@ class AuthController extends Controller
 
         $request->session()->regenerateToken();
 
-        return redirect('/');
+        // Retour à la connexion admin (« / » est l'espace étudiant).
+        return redirect()->route('admin.login');
     }
 }

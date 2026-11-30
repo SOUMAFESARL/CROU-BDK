@@ -10,8 +10,9 @@ use App\Http\Controllers\web\ResultatPublicController;
 use App\Http\Controllers\MapController;
 // Routes d'authentification admin
 Route::get('/admin/login', [AuthController::class, 'index'])->name('login');
-// « /admin » seul (ex. rafraîchissement après une coupure) renvoie vers la page de choix de connexion.
-Route::redirect('/admin', '/');
+// L'administration a son propre point d'entrée : « /admin » seul renvoie vers la connexion admin
+// (la page d'accueil « / » est réservée à l'espace étudiant et ne propose aucun lien vers l'administration).
+Route::redirect('/admin', '/admin/connexion');
 
 // Routes publiques du site
 
