@@ -97,6 +97,7 @@ class DepartEtatDesLieuxController extends Controller
                 'id' => $departure->id_demande_sortie,
                 'etudiant_id' => $departure->etudiant_id,
                 'etudiant' => $departure->etudiant?->name ?? 'Étudiant indisponible',
+                ...($departure->etudiant?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
                 'matricule' => $departure->etudiant?->matricule,
                 'chambre' => $departure->chambre?->numero_chambre,
                 'cite' => $departure->chambre?->cite?->name,
@@ -146,6 +147,7 @@ class DepartEtatDesLieuxController extends Controller
                 'id' => $edl->etat_des_lieux_id,
                 'date' => $edl->date_etat?->format('Y-m-d'),
                 'etudiant' => $edl->etudiant?->name ?? 'Étudiant indisponible',
+                ...($edl->etudiant?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
                 'matricule' => $edl->etudiant?->matricule,
                 'cite' => $edl->cite?->name,
                 'cite_id' => $edl->id_cite,
@@ -284,6 +286,7 @@ class DepartEtatDesLieuxController extends Controller
             $etudiants[$key] ??= [
                 'id' => $etudiant->id_etudiant,
                 'name' => $etudiant->name,
+                ...$etudiant->nomPrenoms(),
                 'email' => $etudiant->email1,
                 'matricule' => $etudiant->matricule,
                 'cite' => $edl->cite->name ?? null,

@@ -79,6 +79,7 @@ class AttributionChambreController extends Controller
             'etudiants' => $etudiants->map(fn (Etudiant $etudiant) => [
                 'id' => (string) $etudiant->id_etudiant,
                 'name' => $etudiant->name,
+                ...$etudiant->nomPrenoms(),
                 'matricule' => $etudiant->matricule,
                 'email' => $etudiant->email1,
                 'niveau' => $this->niveau($etudiant),

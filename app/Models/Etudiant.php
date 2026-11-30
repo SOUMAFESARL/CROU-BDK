@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Support\NomEtudiant;
 use Illuminate\Support\Str;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -156,6 +157,58 @@ class Etudiant extends Authenticatable
             }
 
         });
+
+        static::saving(fn (Etudiant $etudiant) => $etudiant->synchroniserNomPrenoms());
+    }
+
+    /**
+     * `name` (« NOM Prénoms », lu par l'API mobile, les e-mails et les PDF) suit le nom et les prénoms saisis séparément.
+     * À l'inverse, un nom complet modifié seul (API mobile) sur une fiche qui a déjà les colonnes séparées est redécoupé.
+     */
+    public function synchroniserNomPrenoms(): void
+    {
+        if ($this->isDirty('nom') || $this->isDirty('prenoms')) {
+            if ($this->isDirty('nom')) {
+                $this->attributes['nom'] = NomEtudiant::normaliserNom($this->attributes['nom'] ?? null) ?: null;
+            }
+            if ($this->isDirty('prenoms')) {
+                $this->attributes['prenoms'] = NomEtudiant::nettoyer($this->attributes['prenoms'] ?? null) ?: null;
+            }
+            $complet = NomEtudiant::composer($this->attributes['nom'] ?? null, $this->attributes['prenoms'] ?? null);
+            if ($complet !== '') {
+                $this->attributes['name'] = $complet;
+            }
+
+            return;
+        }
+
+        if ($this->exists && $this->isDirty('name') && array_key_exists('nom', $this->attributes)) {
+            $parties = NomEtudiant::separer($this->attributes['name'] ?? null);
+            $this->attributes['nom'] = $parties['nom'] ?: null;
+            $this->attributes['prenoms'] = $parties['prenoms'] ?: null;
+        }
+    }
+
+    /**
+     * Nom et prénoms à afficher, séparés (`['nom' => …, 'prenoms' => …]`), pour les listes et les fiches.
+     *
+     * @return array{nom: string, prenoms: string}
+     */
+    public function nomPrenoms(): array
+    {
+        return NomEtudiant::parties($this->attributes['nom'] ?? null, $this->attributes['prenoms'] ?? null, $this->attributes['name'] ?? null);
+    }
+
+    /** Nom de famille à afficher (découpé du nom complet pour une fiche sans nom séparé). */
+    public function getNomAfficheAttribute(): string
+    {
+        return $this->nomPrenoms()['nom'];
+    }
+
+    /** Prénoms à afficher (découpés du nom complet pour une fiche sans nom séparé). */
+    public function getPrenomsAfficheAttribute(): string
+    {
+        return $this->nomPrenoms()['prenoms'];
     }
 
     /**

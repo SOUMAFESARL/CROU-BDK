@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input';
 import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { dateFr, initiales, nombre } from '@/lib/text';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
+import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
@@ -21,6 +22,8 @@ type Filtre = 'admis_a_loger' | 'residents';
 type Resident = {
     id: string;
     name: string;
+    nom: string;
+    prenoms: string;
     numero_demande: string | null;
     date: string | null;
     personnel: { telephone: string | null; date_naissance: string | null } | null;
@@ -98,21 +101,7 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
 
     const colonnesTableau: DataTableColumn<Resident>[] = [
         { key: 'num', header: '#', headClassName: 'w-12', className: 'text-muted tabular-nums', cell: (r) => (residents.from ?? 1) + residents.data.indexOf(r) },
-        {
-            key: 'etudiant',
-            header: 'Étudiant',
-            cell: (r) => (
-                <div className="flex min-w-48 items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-soft text-xs font-medium text-primary" aria-hidden>
-                        {initiales(r.name)}
-                    </span>
-                    <div className="min-w-0">
-                        <p className="font-medium text-gray-900">{r.name}</p>
-                        {r.numero_demande && <p className="text-xs text-muted">Demande #{r.numero_demande}</p>}
-                    </div>
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<Resident>((r) => r, { avatar: true, sous: (r) => r.numero_demande && `Demande #${r.numero_demande}` }),
         {
             key: 'date',
             header: 'Date de demande',

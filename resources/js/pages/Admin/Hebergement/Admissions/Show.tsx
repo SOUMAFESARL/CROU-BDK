@@ -83,7 +83,7 @@ type ProfilDemande = {
 };
 
 type Props = {
-    etudiant: { id: string; name: string; matricule: string | null; statut_inscription: string | null; is_validation: boolean; is_rejet: boolean };
+    etudiant: { id: string; name: string; nom: string; prenoms: string; matricule: string | null; statut_inscription: string | null; is_validation: boolean; is_rejet: boolean };
     demande: { id: string; numero: string | null; etat: string | null; date: string | null } | null;
     discipline: { label: string; bloquant: boolean } | null;
     /** Critères de rejet du volet de la demande, comparés aux valeurs saisies (`ConformiteDemande`). */
@@ -643,7 +643,8 @@ function Profil({ etudiant, profil, documents }: { etudiant: Props['etudiant']; 
                     {initiales(etudiant.name)}
                 </span>
                 <div className="min-w-0">
-                    <p className="font-medium text-gray-900">{etudiant.name}</p>
+                    <p className="font-medium text-gray-900">{etudiant.nom}</p>
+                    <p className="text-sm text-gray-900">{etudiant.prenoms}</p>
                     <p className="text-xs text-muted">{etudiant.matricule ?? 'Matricule non renseigné'}</p>
                 </div>
             </div>
@@ -666,6 +667,8 @@ function Profil({ etudiant, profil, documents }: { etudiant: Props['etudiant']; 
             </div>
 
             <Groupe etape={1} titre="Identité">
+                <Ligne terme="Nom">{valeur(etudiant.nom)}</Ligne>
+                <Ligne terme="Prénoms">{valeur(etudiant.prenoms, 'Non renseignés')}</Ligne>
                 <Ligne terme="Civilité">{valeur(identite.civilite, 'Non renseignée')}</Ligne>
                 <Ligne terme="Date de naissance">{identite.date_naissance ? dateFr(identite.date_naissance) : valeur(null, 'Non renseignée')}</Ligne>
                 <Ligne terme="Lieu de naissance">{valeur(identite.lieu_naissance)}</Ligne>

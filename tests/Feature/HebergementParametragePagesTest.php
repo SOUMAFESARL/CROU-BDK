@@ -92,7 +92,7 @@ class HebergementParametragePagesTest extends TestCase
             $t->string('created_by')->nullable(); $t->string('updated_by')->nullable(); $t->timestamps();
         });
         Schema::create('document_campagne', function (Blueprint $t) { $t->string('id_document_campagne')->primary(); $t->string('id_campagne'); $t->string('document_id'); $t->timestamps(); });
-        Schema::create('etudiants', function (Blueprint $t) { $t->string('id_etudiant')->primary(); $t->string('name')->nullable(); $t->integer('genre_id')->nullable(); });
+        Schema::create('etudiants', function (Blueprint $t) { $t->string('nom')->nullable(); $t->string('prenoms')->nullable(); $t->string('id_etudiant')->primary(); $t->string('name')->nullable(); $t->integer('genre_id')->nullable(); });
         Schema::create('genre', function (Blueprint $t) { $t->id(); $t->string('name'); });
         Schema::create('demande', function (Blueprint $t) {
             $t->string('id_demande')->primary(); $t->string('etudiant_id'); $t->string('campagne_id'); $t->boolean('boursier')->default(false);

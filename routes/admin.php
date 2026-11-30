@@ -46,6 +46,7 @@ use App\Http\Controllers\admin\immobilier\residents_contrat\AttributionChambreCo
 use App\Http\Controllers\admin\immobilier\ReportingHebergementController;
 use App\Http\Controllers\admin\immobilier\reclamations\ReclamationController;
 use App\Http\Controllers\admin\immobilier\resultats\ResultatController;
+use App\Http\Controllers\admin\immobilier\proces_verbaux\ProcesVerbalController;
 use App\Http\Controllers\MapController;
 use App\Http\Controllers\admin\ActivityLogController;
 
@@ -284,6 +285,19 @@ Route::middleware(['admin'])->group(function () {
         });
 
 
+
+    // Procès-verbaux de délibération importés depuis Excel (docs/proces-verbaux.md).
+    Route::prefix('gestion-hebergement/proces-verbaux')
+        ->name('hebergement.proces_verbaux.')
+        ->controller(ProcesVerbalController::class)
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/modele', 'modele')->name('modele');
+            Route::post('/import', 'import')->name('import');
+            // Historique : retrait d'une liste importée et de toutes ses lignes.
+            Route::delete('/imports/{import}', 'destroyImport')->name('destroy_import');
+            Route::delete('/{procesVerbal}', 'destroy')->name('destroy');
+        });
 
     // Résultats d'admission publiés, par statut, et visibilité de la page publique (docs/resultats-admission.md).
     Route::prefix('gestion-hebergement/resultats')

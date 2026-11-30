@@ -42,6 +42,8 @@ export type Demande = {
     id: string;
     etudiant_id: string;
     etudiant: string;
+    nom: string | null;
+    prenoms: string | null;
     matricule: string | null;
     chambre: string | null;
     cite: string | null;

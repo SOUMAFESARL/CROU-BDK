@@ -161,6 +161,8 @@ class ConfigurationMessagesPageTest extends TestCase
             $table->timestamps();
         });
         Schema::create('etudiants', function (Blueprint $table) {
+            $table->string('nom')->nullable();
+            $table->string('prenoms')->nullable();
             $table->string('id_etudiant')->primary();
             $table->string('email1')->nullable();
             $table->string('password')->nullable();

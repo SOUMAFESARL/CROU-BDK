@@ -106,6 +106,7 @@ class ResidentContratControler extends Controller
                 return [
                     'id' => (string) $etudiant->id_etudiant,
                     'name' => $etudiant->name,
+                    ...$etudiant->nomPrenoms(),
                     'numero_demande' => $etudiant->derniereDemande?->numero_demande,
                     'date' => $etudiant->created_at?->format('Y-m-d H:i'),
                     'personnel' => $personnel ? [

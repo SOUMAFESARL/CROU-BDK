@@ -28,6 +28,8 @@ class EtudiantPasswordResetTest extends TestCase
 
         Schema::create('config_app', fn (Blueprint $t) => $t->string('config_id')->primary());
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('name')->nullable();
             $t->string('email1')->nullable();

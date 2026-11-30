@@ -30,6 +30,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 
@@ -102,12 +103,6 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
     const pagesDemandes = usePaginationLocale(enCours);
     const pagesHistorique = usePaginationLocale(historique);
 
-    const etudiant = (nom: string, matricule: string | null) => (
-        <div className="min-w-36">
-            <p className="font-medium text-gray-900">{nom}</p>
-            {matricule && <p className="text-xs text-muted">{matricule}</p>}
-        </div>
-    );
     const logement = (chambre: string | null, batiment: string | null, cite: string | null) => (
         <div className="min-w-32">
             <p>{chambre ? `Chambre ${chambre}` : '—'}</p>
@@ -116,7 +111,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
     );
 
     const colonnesDemandes: DataTableColumn<Demande>[] = [
-        { key: 'etudiant', header: 'Étudiant', cell: (d) => etudiant(d.etudiant, d.matricule) },
+        ...colonnesNomPrenoms<Demande>((d) => (d.nom || d.prenoms ? d : null), { sous: (d) => d.matricule, absent: 'Étudiant indisponible' }),
         { key: 'logement', header: 'Logement', cell: (d) => logement(d.chambre, d.batiment, d.cite) },
         {
             key: 'sortie',
@@ -173,16 +168,10 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
     ];
 
     const colonnesHistorique: DataTableColumn<Demande>[] = [
-        {
-            key: 'etudiant',
-            header: 'Étudiant',
-            cell: (d) => (
-                <div className="min-w-36">
-                    <p className="font-medium text-gray-900">{d.etudiant}</p>
-                    <p className="text-xs text-muted">{[d.matricule, d.date_demande && `demande du ${dateFr(d.date_demande)}`].filter(Boolean).join(' · ')}</p>
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<Demande>((d) => (d.nom || d.prenoms ? d : null), {
+            sous: (d) => [d.matricule, d.date_demande && `demande du ${dateFr(d.date_demande)}`].filter(Boolean).join(' · '),
+            absent: 'Étudiant indisponible',
+        }),
         { key: 'logement', header: 'Logement', cell: (d) => logement(d.chambre, d.batiment, d.cite) },
         { key: 'statut', header: 'Statut', cell: (d) => <StatutDemandeBadge statut={d.statut} /> },
         { key: 'retenues', header: 'Retenues', className: 'text-right tabular-nums whitespace-nowrap', headClassName: 'text-right', cell: (d) => (d.decompte ? fcfa(d.decompte.total_retenues) : '—') },

@@ -36,7 +36,7 @@ abstract class DossierTestCase extends TestCase
             Schema::create($name, function (Blueprint $t) use ($key) {
                 $t->string($key)->primary();
                 foreach (['statut', 'etat', 'cite_id', 'batiment_id', 'type_cite_id', 'type_occupation_id',
-                    'numero_chambre', 'type_chambre_id', 'name', 'updated_by', 'statut_inscription'] as $column) {
+                    'numero_chambre', 'type_chambre_id', 'name', 'nom', 'prenoms', 'updated_by', 'statut_inscription'] as $column) {
                     $t->string($column)->nullable();
                 }
                 $t->integer('genre_id')->nullable();

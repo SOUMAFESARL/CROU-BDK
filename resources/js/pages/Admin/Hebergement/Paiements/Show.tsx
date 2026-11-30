@@ -27,7 +27,7 @@ type Props = {
         cree_par: string | null;
         notes: string | null;
         mois: string[];
-        resident: { name: string | null; matricule: string | null; telephone: string | null; email: string | null; residence: string | null; chambre: string | null };
+        resident: { name: string | null; nom: string | null; prenoms: string | null; matricule: string | null; telephone: string | null; email: string | null; residence: string | null; chambre: string | null };
     };
     /** `recu` : reçu PDF du paiement (document dédié, une page A4). */
     urls: { index: string | null; valider: string | null; recu: string | null };
@@ -121,7 +121,8 @@ export default function PaiementShow({ paiement, urls }: Props) {
 
                 <Carte titre="Résident" icone={<UserRound {...ICON} aria-hidden />}>
                     <dl className="grid grid-cols-1 gap-y-4 sm:grid-cols-2 lg:grid-cols-1">
-                        <Info terme="Nom complet" valeur={paiement.resident.name} />
+                        <Info terme="Nom" valeur={paiement.resident.nom} />
+                        <Info terme="Prénoms" valeur={paiement.resident.prenoms} />
                         <Info terme="Matricule" valeur={paiement.resident.matricule} />
                         <Info terme="Téléphone" valeur={paiement.resident.telephone} />
                         <Info terme="E-mail" valeur={paiement.resident.email} />

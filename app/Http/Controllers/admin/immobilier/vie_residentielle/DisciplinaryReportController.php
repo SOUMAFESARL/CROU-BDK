@@ -57,6 +57,7 @@ class DisciplinaryReportController extends Controller
             'source' => $report->source === 'etudiant' ? 'Espace étudiant' : 'Administration',
             'confidentiel' => (bool) $report->confidentiel,
             'resident' => $report->etudiant?->name,
+            ...($report->etudiant?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
             'matricule' => $report->etudiant?->matricule,
             'localisation' => collect([$report->cite?->name, $report->batiment?->name, $report->chambre ? 'Ch. '.$report->chambre->numero_chambre : null])->filter()->implode(' · '),
             'nature' => $report->nature,

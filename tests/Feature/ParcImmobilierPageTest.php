@@ -66,6 +66,8 @@ class ParcImmobilierPageTest extends TestCase
             $t->increments('id_niveau_aile'); $t->string('niveau_aile_code'); $t->string('code_aile')->nullable(); $t->integer('niveau_numero'); $t->timestamps();
         });
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary(); $t->string('name'); $t->string('matricule')->nullable(); $t->timestamps(); $t->softDeletes();
         });
         Schema::create('assignation_chambres', function (Blueprint $t) {

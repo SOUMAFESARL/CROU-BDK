@@ -57,6 +57,8 @@ class ParametrageReferentielsPagesTest extends TestCase
             $t->integer('region_id')->nullable(); $t->integer('ville_id')->nullable(); $t->timestamps(); $t->softDeletes();
         });
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary(); $t->string('departement_code')->nullable();
             $t->integer('countrie_id')->nullable(); $t->integer('regions_id')->nullable(); $t->integer('ville_id')->nullable(); $t->timestamps(); $t->softDeletes();
         });

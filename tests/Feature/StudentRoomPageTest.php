@@ -56,6 +56,8 @@ class StudentRoomPageTest extends TestCase
             $t->timestamps();
         });
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('name')->nullable();
             $t->string('faculte')->nullable();

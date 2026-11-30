@@ -21,6 +21,7 @@ use App\Models\Ville;
 use App\Models\NiveauEtude;
 use App\Models\Filiere;
 use App\Models\Departement;
+use App\Support\NomEtudiant;
 use App\Support\Telephone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -120,11 +121,17 @@ class etudiantController extends Controller
             'ville_id' => $this->lookupNamedId(Ville::class, $request->input('ville')),
         ]);
         Telephone::normaliserRequete($request, ['telephone1', 'telephone2', 'telephone_tuteur']);
+        // Nom et prénoms saisis séparément ; `name` (« NOM Prénoms ») est recomposé à l'enregistrement.
+        $request->merge([
+            'nom' => NomEtudiant::normaliserNom(is_string($request->input('nom')) ? $request->input('nom') : ''),
+            'prenoms' => NomEtudiant::nettoyer(is_string($request->input('prenoms')) ? $request->input('prenoms') : ''),
+        ]);
         $identity = $request->validate(['telephone1'=>['nullable', Telephone::regle()],'numero_piece'=>'nullable|string|max:100']);
         $existing = app(\App\Http\Services\StudentIdentityResolver::class)->existingForAdmin($identity);
         $this->ensureSameStudent($existing, $request->only('matricule', 'telephone1'));
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'nom' => ['required', 'string', 'max:100'],
+            'prenoms' => ['required', 'string', 'max:150'],
             'genre_id' => ['required', 'integer', Rule::exists('genre', 'id')],
             'nouveau_resident' => ['sometimes', 'boolean'],
             'matricule' => ['required', 'string', 'max:100', Rule::unique('etudiants', 'matricule')->ignore($existing?->getKey(), 'id_etudiant')],
@@ -174,6 +181,8 @@ class etudiantController extends Controller
             'credit_valider' => ['nullable', 'numeric', 'min:0', 'max:'.\App\Models\DemandeEtudiant::CREDITS_PAR_AN],
             'periode' => ['nullable', 'string', 'max:100'],
         ], [
+            'nom.required' => 'Le nom est obligatoire.',
+            'prenoms.required' => 'Les prénoms sont obligatoires.',
             'matricule.unique' => 'Un étudiant possède déjà ce matricule.',
             'telephone1.unique' => 'Un étudiant possède déjà ce numéro de téléphone.',
             'filiere_code.required' => 'Choisissez une filière.',
@@ -208,7 +217,8 @@ class etudiantController extends Controller
             }
 
             $etudiant = $existing ?? Etudiant::create([
-                'name' => $data['name'],
+                'nom' => $data['nom'],
+                'prenoms' => $data['prenoms'],
                 'genre_id' => $data['genre_id'],
                 'matricule' => $data['matricule'],
                 'numero_etudiant' => ($data['numero_etudiant'] ?? null) ?: $data['matricule'],
@@ -295,8 +305,11 @@ class etudiantController extends Controller
             . " est déjà utilisé par l'étudiant « {$existing->name} » (matricule {$existing->matricule}). Vérifiez le numéro de téléphone ou le matricule."]);
     }
 
-    /** En-têtes du modèle d'import, en français (les anciens en-têtes `name`/`telephone1` restent acceptés à l'import). */
-    private const IMPORT_HEADERS = ['nom_prenoms', 'civilite', 'matricule', 'telephone', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'numero_lit', 'email', 'filiere', 'niveau_etude_actuel', 'nouveau_resident'];
+    /**
+     * En-têtes du modèle d'import, en français : nom et prénoms en deux colonnes (l'ancienne colonne unique `nom_prenoms`
+     * et les anciens en-têtes `name`/`telephone1` restent acceptés à l'import).
+     */
+    private const IMPORT_HEADERS = ['nom', 'prenoms', 'civilite', 'matricule', 'telephone', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'numero_lit', 'email', 'filiere', 'niveau_etude_actuel', 'nouveau_resident'];
 
     /** Une ligne dont le nom commence par ce préfixe est un exemple : l'import l'ignore. */
     private const IMPORT_EXAMPLE_PREFIX = 'EXEMPLE';
@@ -317,7 +330,8 @@ class etudiantController extends Controller
         $campagne = Campagne::query()->where('statut', 'active')->orderByDesc('annee_campagne')->value('annee_campagne');
 
         return [
-            'nom_prenoms' => self::IMPORT_EXAMPLE_PREFIX . ' - Kouassi Jean (ligne à remplacer)',
+            'nom' => self::IMPORT_EXAMPLE_PREFIX,
+            'prenoms' => 'Kouassi Jean (ligne à remplacer)',
             'civilite' => Genre::query()->orderBy('name')->value('name') ?? 'Masculin',
             'matricule' => 'MAT-0001',
             'telephone' => '0700000000',
@@ -426,20 +440,20 @@ class etudiantController extends Controller
             };
         }
         $sheetRows .= '</row>';
-        $cols = '<cols><col min="1" max="1" width="32" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/>'
-            . '<col min="3" max="4" width="16" style="1" customWidth="1"/><col min="5" max="8" width="20" customWidth="1"/>'
-            . '<col min="9" max="9" width="14" style="2" customWidth="1"/><col min="10" max="10" width="12" customWidth="1"/>'
-            . '<col min="11" max="11" width="32" style="1" customWidth="1"/><col min="12" max="13" width="28" customWidth="1"/>'
-            . '<col min="14" max="14" width="22" customWidth="1"/></cols>';
+        $cols = '<cols><col min="1" max="1" width="22" customWidth="1"/><col min="2" max="2" width="28" customWidth="1"/><col min="3" max="3" width="14" customWidth="1"/>'
+            . '<col min="4" max="5" width="16" style="1" customWidth="1"/><col min="6" max="9" width="20" customWidth="1"/>'
+            . '<col min="10" max="10" width="14" style="2" customWidth="1"/><col min="11" max="11" width="12" customWidth="1"/>'
+            . '<col min="12" max="12" width="32" style="1" customWidth="1"/><col min="13" max="14" width="28" customWidth="1"/>'
+            . '<col min="15" max="15" width="22" customWidth="1"/></cols>';
         $validations = [
-            'B' => '=Genres',
-            'E' => '=Cites',
-            'F' => '=INDIRECT("CITE_"&MATCH($E2,Listes!$K$2:$K$1000,0))',
-            'G' => '=Campagnes',
-            'L' => '=Filieres',
-            'M' => '=NiveauxEtude',
-            'N' => '=NouveauResident',
-            'H' => '=INDIRECT("BAT_"&MATCH($E2&"|"&$F2,Listes!$O$2:$O$1000,0))',
+            'C' => '=Genres',
+            'F' => '=Cites',
+            'G' => '=INDIRECT("CITE_"&MATCH($F2,Listes!$K$2:$K$1000,0))',
+            'H' => '=Campagnes',
+            'M' => '=Filieres',
+            'N' => '=NiveauxEtude',
+            'O' => '=NouveauResident',
+            'I' => '=INDIRECT("BAT_"&MATCH($F2&"|"&$G2,Listes!$O$2:$O$1000,0))',
         ];
         // Listes déroulantes à titre de suggestion uniquement : showErrorMessage="0" laisse saisir ou coller
         // n'importe quelle valeur (le contrôle se fait côté serveur à l'import).
@@ -507,7 +521,9 @@ class etudiantController extends Controller
         }
 
         $colonnes = array_keys($this->normalizeImportRow(array_fill_keys(array_keys($rows[0]), '')));
-        $manquantes = array_values(array_diff(['name', 'genre', 'matricule', 'telephone1', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'email1', 'filiere_code', 'niveau_etude_actuel_code'], $colonnes));
+        // Nom et prénoms en deux colonnes, ou l'ancienne colonne unique `nom_prenoms` (découpée : premier mot = nom).
+        $colonnesNom = in_array('nom', $colonnes, true) || in_array('prenoms', $colonnes, true) || !in_array('name', $colonnes, true) ? ['nom', 'prenoms'] : ['name'];
+        $manquantes = array_values(array_diff([...$colonnesNom, 'genre', 'matricule', 'telephone1', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'email1', 'filiere_code', 'niveau_etude_actuel_code'], $colonnes));
         if ($manquantes) {
             $libelles = [
                 'name' => 'nom_prenoms', 'genre' => 'civilite', 'telephone1' => 'telephone',
@@ -523,8 +539,16 @@ class etudiantController extends Controller
         foreach ($rows as $index => $row) {
             $line = $index + 2;
             $data = $this->normalizeImportRow($row);
+            if ($colonnesNom === ['name']) {
+                $parties = NomEtudiant::separer($data['name'] ?? null);
+                $data['nom'] = $parties['nom'] ?: null;
+                $data['prenoms'] = $parties['prenoms'] ?: null;
+            }
+            $data['nom'] = NomEtudiant::normaliserNom($data['nom'] ?? null) ?: null;
+            $data['prenoms'] = NomEtudiant::nettoyer($data['prenoms'] ?? null) ?: null;
+            unset($data['name']);
             // Ligne d'exemple du modèle laissée en place : ignorée.
-            if (str_starts_with(mb_strtoupper(trim((string) ($data['name'] ?? ''))), self::IMPORT_EXAMPLE_PREFIX)) continue;
+            if (str_starts_with((string) $data['nom'], self::IMPORT_EXAMPLE_PREFIX)) continue;
             foreach (['telephone1', 'telephone2', 'telephone_tuteur'] as $champ) {
                 if (!array_key_exists($champ, $data)) continue;
                 // Cellule numérique d'Excel : le 0 initial est perdu (« 700000000 »).
@@ -540,7 +564,8 @@ class etudiantController extends Controller
                 continue;
             }
             $validator = Validator::make($data, [
-                'name' => ['required', 'string', 'max:255'],
+                'nom' => ['required', 'string', 'max:100'],
+                'prenoms' => ['required', 'string', 'max:150'],
                 'genre_id' => ['required', 'integer', Rule::exists('genre', 'id')],
                 'matricule' => ['required', 'string', 'max:100', Rule::unique('etudiants', 'matricule')->ignore($existing?->getKey(), 'id_etudiant')],
                 'numero_etudiant' => ['nullable', 'string', 'max:100', Rule::unique('etudiants', 'numero_etudiant')->ignore($existing?->getKey(), 'id_etudiant')],
@@ -596,7 +621,7 @@ class etudiantController extends Controller
                 'date_entree.before_or_equal' => "La date d'entrée ne peut pas être future.",
                 'date_entree.date' => "La date d'entrée doit être au format jj/mm/aaaa.",
             ], [
-                'name' => 'nom_prenoms', 'genre_id' => 'civilite', 'telephone1' => 'telephone',
+                'nom' => 'nom', 'prenoms' => 'prenoms', 'genre_id' => 'civilite', 'telephone1' => 'telephone',
                 'cite_id' => 'cite', 'batiment_id' => 'batiment', 'campagne_id' => 'campagne',
                 'chambre_id' => 'chambre', 'date_entree' => 'date_entree', 'numero_lit' => 'numero_lit',
                 'email1' => 'email', 'filiere_code' => 'filiere', 'niveau_etude_actuel_code' => 'niveau_etude_actuel',
@@ -662,7 +687,8 @@ class etudiantController extends Controller
                 $existing->update(['email1' => $data['email1']]);
             }
             $etudiant = $existing ?? Etudiant::create([
-                'name' => $data['name'],
+                'nom' => $data['nom'],
+                'prenoms' => $data['prenoms'],
                 'genre_id' => $data['genre_id'],
                 'matricule' => $data['matricule'],
                 'numero_etudiant' => ($data['numero_etudiant'] ?? null) ?: $data['matricule'],
@@ -735,7 +761,8 @@ class etudiantController extends Controller
     private function normalizeImportRow(array $row): array
     {
         $aliases = [
-            'nom' => 'name', 'nom et prenoms' => 'name', 'nom et prénoms' => 'name',
+            'nom' => 'nom', 'noms' => 'nom', 'nom de famille' => 'nom', 'prenoms' => 'prenoms', 'prénoms' => 'prenoms', 'prenom' => 'prenoms', 'prénom' => 'prenoms',
+            'nom et prenoms' => 'name', 'nom et prénoms' => 'name',
             'nom_prenoms' => 'name', 'nom_prénoms' => 'name', 'nom_et_prenoms' => 'name', 'nom_et_prénoms' => 'name', 'nom prenoms' => 'name', 'nom prénoms' => 'name',
             'civilite' => 'genre', 'civilité' => 'genre', 'genre' => 'genre', 'genre_id' => 'genre', 'telephone' => 'telephone1', 'téléphone' => 'telephone1',
             'numéro lit' => 'numero_lit', 'numero lit' => 'numero_lit', 'numéro_lit' => 'numero_lit', 'lit' => 'numero_lit',

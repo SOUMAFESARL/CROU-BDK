@@ -42,7 +42,8 @@ const creerSchema = (terminales: string[]) =>
     z
         .object({
             // Identité
-            name: requis('Le nom et les prénoms sont obligatoires.').max(255, '255 caractères au maximum.'),
+            nom: requis('Le nom est obligatoire.').max(100, '100 caractères au maximum.'),
+            prenoms: requis('Les prénoms sont obligatoires.').max(150, '150 caractères au maximum.'),
             genre_id: requis('Choisissez la civilité.'),
             date_naissance: z.string(),
             lieu_naissance: optionnel(255),
@@ -101,7 +102,7 @@ export type OptionsEtudiant = {
 type Champ = FieldPath<Schema>;
 
 const CHAMPS_ETAPES: Champ[][] = [
-    ['name', 'genre_id', 'date_naissance', 'lieu_naissance', 'nationalite', 'groupe_sanguin_id'],
+    ['nom', 'prenoms', 'genre_id', 'date_naissance', 'lieu_naissance', 'nationalite', 'groupe_sanguin_id'],
     ['type_piece_id', 'numero_piece', 'date_expiration'],
     ['telephone1', 'email1', 'regions_id', 'ville_id', 'adresse', 'distance'],
     ['matricule', 'niveau_etude_precedent_code', 'niveau_etude_actuel_code', 'filiere_code', 'moyenne', 'credit_valider', 'boursier'],
@@ -258,7 +259,8 @@ export function EtudiantEditDialog({ etudiant, options, onClose }: Props) {
 
                         {etape === 0 && (
                             <Grille>
-                                <div className="sm:col-span-2">{champ('name', 'Nom et prénoms', { required: true })}</div>
+                                {champ('nom', 'Nom', { required: true, placeholder: 'Ex. : Kouassi' })}
+                                {champ('prenoms', 'Prénoms', { required: true, placeholder: 'Ex. : Aya Marie' })}
                                 {liste('genre_id', 'Civilité', options.genres, { required: true })}
                                 {date('date_naissance', 'Date de naissance', { max: aujourdhui() })}
                                 {champ('lieu_naissance', 'Lieu de naissance')}

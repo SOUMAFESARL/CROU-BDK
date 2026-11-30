@@ -10,7 +10,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Field } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { envoyer } from '@/lib/inertia-form';
-import { dateFr, initiales, nombre } from '@/lib/text';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
+import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
@@ -29,6 +30,8 @@ export type LigneClassement = {
     volet: Volet;
     rang: number;
     name: string;
+    nom: string;
+    prenoms: string;
     numero_demande: string | null;
     matricule: string | null;
     civilite: string | null;
@@ -377,16 +380,7 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
               rang,
               { key: 'matricule', header: 'Matricule', className: 'whitespace-nowrap tabular-nums', cell: (l) => vide(l.matricule) },
               { key: 'civilite', header: 'Civilité', cell: (l) => vide(l.civilite) },
-              {
-                  key: 'nom',
-                  header: 'Nom & prénoms',
-                  cell: (l) => (
-                      <span className="inline-flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-gray-900">{l.name}</span>
-                          {derogee(l)}
-                      </span>
-                  ),
-              },
+              ...colonnesNomPrenoms<LigneClassement>((l) => l, { apres: derogee }),
               ...(classement.colonnes.age
                   ? ([
                         { key: 'date_naissance', header: 'Date de naissance', className: 'whitespace-nowrap tabular-nums', cell: (l) => (l.date_naissance ? dateFr(l.date_naissance) : vide(null)) },
@@ -398,24 +392,7 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
           ]
         : [
               rang,
-              {
-                  key: 'etudiant',
-                  header: 'Étudiant',
-                  cell: (l) => (
-                      <div className="flex min-w-48 items-center gap-3">
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-soft text-xs font-medium text-primary" aria-hidden>
-                              {initiales(l.name)}
-                          </span>
-                          <div className="min-w-0">
-                              <p className="flex flex-wrap items-center gap-2 font-medium text-gray-900">
-                                  {l.name}
-                                  {derogee(l)}
-                              </p>
-                              {l.numero_demande && <p className="text-xs text-muted">#{l.numero_demande}</p>}
-                          </div>
-                      </div>
-                  ),
-              },
+              ...colonnesNomPrenoms<LigneClassement>((l) => l, { avatar: true, apres: derogee, sous: (l) => l.numero_demande && `#${l.numero_demande}` }),
               // Admissions et réadmissions mêlées : type de la demande (le rang est propre à chaque volet).
               ...(volet === null
                   ? ([

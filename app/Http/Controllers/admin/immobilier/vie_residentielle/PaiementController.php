@@ -98,6 +98,7 @@ class PaiementController extends Controller
             'id' => (string) $paiement->id_paiement,
             'numero' => $paiement->numero_paiement,
             'resident' => $paiement->resident?->name,
+            ...($paiement->resident?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
             'telephone' => $paiement->resident?->telephone1 ?? $paiement->resident?->telephone2,
             'residence' => $paiement->cite?->name,
             'chambre' => $paiement->chambre?->numero_chambre,
@@ -999,6 +1000,7 @@ public function show(Request $request, string $id)
             'mois' => $paiement->mois ? array_values(array_map('strval', (array) $moisListe)) : [],
             'resident' => [
                 'name' => $paiement->resident?->name,
+                ...($paiement->resident?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
                 'matricule' => $paiement->resident?->matricule,
                 'telephone' => $paiement->resident?->telephone1,
                 'email' => $paiement->resident?->email1,

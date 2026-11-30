@@ -109,7 +109,7 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
         $this->assertArrayNotHasKey('options', $props);
         $this->assertNotNull($props['urls']['admissionDirecte']);
 
-        $donnees = ['name' => 'Konan Awa Marie', 'genre_id' => 2, 'matricule' => 'M-001', 'telephone1' => '0700000001',
+        $donnees = ['nom' => 'Konan', 'prenoms' => 'Awa Marie', 'genre_id' => 2, 'matricule' => 'M-001', 'telephone1' => '0700000001',
             'email1' => 'awa@example.com', 'date_naissance' => '2003-05-12', 'lieu_naissance' => 'Bondoukou'];
         $this->put(route('admin.hebergement.residents_contrat.update_etudiant', ['etudiant' => 'student']), $donnees)
             ->assertSessionHasNoErrors()->assertSessionHas('success');
@@ -131,7 +131,7 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
         $this->agent(['hebergement.residents.view', 'hebergement.residents.update']);
         $etatAvant = DB::table('demande')->where('etudiant_id', 'student')->value('etat_dossier');
 
-        $donnees = ['name' => 'Konan Awa', 'genre_id' => 2, 'matricule' => 'M-001', 'telephone1' => '0700000001',
+        $donnees = ['nom' => 'Konan', 'prenoms' => 'Awa', 'genre_id' => 2, 'matricule' => 'M-001', 'telephone1' => '0700000001',
             'groupe_sanguin_id' => 1, 'type_piece_id' => 1, 'numero_piece' => 'CI0001', 'date_expiration' => '2034-01-10',
             'regions_id' => 1, 'ville_id' => 10, 'distance' => 120, 'boursier' => true,
             'niveau_etude_precedent_code' => 'L1', 'niveau_etude_actuel_code' => 'L2',

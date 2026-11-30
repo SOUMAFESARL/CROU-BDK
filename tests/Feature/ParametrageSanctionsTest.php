@@ -47,6 +47,8 @@ class ParametrageSanctionsTest extends TestCase
         Role::create(['id' => 1, 'name' => 'Administrateur']);
         Role::create(['id' => 2, 'name' => 'Agent']);
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('name')->nullable();
             $t->softDeletes();

@@ -10,6 +10,7 @@ use App\Models\DemandeEtudiant;
 use App\Models\User;
 use App\Services\AdminAccess;
 use App\Services\AdmissionPermissions;
+use App\Support\NomEtudiant;
 use App\Support\SimpleXlsx;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Query\Builder;
@@ -89,14 +90,14 @@ class ResultatController extends Controller
         $lignes = $this->onglet($this->requete($campagne, $type, $recherche), $statut)->get()->values()
             ->map(fn (object $ligne, int $index) => [
                 $index + 1,
-                (string) $ligne->name,
+                ...array_values(NomEtudiant::deLigne($ligne)),
                 (string) $ligne->matricule,
                 (string) $ligne->num_table_bac,
                 (string) $ligne->numero_demande,
                 $ligne->volet === 'readmission' ? 'Réadmission' : 'Admission',
                 DossierWorkflow::LABELS[$ligne->etat_dossier] ?? '',
             ])->all();
-        $entetes = ['N°', 'Nom et prénoms', 'Matricule', 'N° de table bac', 'N° de demande', 'Type de demande', 'État du dossier'];
+        $entetes = ['N°', 'Nom', 'Prénoms', 'Matricule', 'N° de table bac', 'N° de demande', 'Type de demande', 'État du dossier'];
         $fichier = 'resultats-'.str_replace('_', '-', $statut).($type !== '' ? '-'.$type : '').'-'.Str::slug($libelle);
         if ($format === 'excel') {
             return SimpleXlsx::download($fichier.'.xlsx', self::LIBELLES[$statut], $entetes, $lignes);
@@ -191,7 +192,7 @@ class ResultatController extends Controller
     {
         return $requete->where('r.resultat', self::STATUTS[$statut])
             ->orderBy('e.name')->orderBy('r.id')
-            ->select(['r.id', 'r.etudiant_id', 'r.volet', 'r.resultat', 'r.publie_at', 'd.id_demande', 'd.numero_demande', 'd.num_table_bac', 'd.etat_dossier', 'e.id_etudiant', 'e.name', 'e.matricule']);
+            ->select(['r.id', 'r.etudiant_id', 'r.volet', 'r.resultat', 'r.publie_at', 'd.id_demande', 'd.numero_demande', 'd.num_table_bac', 'd.etat_dossier', 'e.id_etudiant', 'e.name', 'e.nom', 'e.prenoms', 'e.matricule']);
     }
 
     /** @return array{0: LengthAwarePaginator, 1: Collection<string, int>} page de l'onglet et nombre de demandes par résultat */
@@ -210,6 +211,8 @@ class ResultatController extends Controller
         $lignes = $page->through(fn (object $ligne) => [
                 'id' => (string) $ligne->id,
                 'etudiant' => $ligne->name,
+                // Null si la fiche de l'étudiant a été supprimée.
+                ...($ligne->id_etudiant ? NomEtudiant::deLigne($ligne) : ['nom' => null, 'prenoms' => null]),
                 'matricule' => $ligne->matricule,
                 'num_table_bac' => $ligne->num_table_bac,
                 'numero_demande' => $ligne->numero_demande,

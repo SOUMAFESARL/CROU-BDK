@@ -24,6 +24,8 @@ class DisciplinePagesTest extends TestCase
         DB::purge('sqlite');
         (require database_path('migrations/2026_08_10_000003_create_disciplinary_reports_tables.php'))->up();
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('name')->nullable();
             $t->string('matricule')->nullable();

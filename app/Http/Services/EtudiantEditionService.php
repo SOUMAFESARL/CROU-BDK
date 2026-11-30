@@ -37,7 +37,7 @@ use Illuminate\Validation\Rule;
 class EtudiantEditionService
 {
     /** Champs de la fiche étudiant (table `etudiants`). */
-    private const CHAMPS_ETUDIANT = ['name', 'genre_id', 'date_naissance', 'lieu_naissance', 'nationalite', 'groupe_sanguin_id',
+    private const CHAMPS_ETUDIANT = ['nom', 'prenoms', 'genre_id', 'date_naissance', 'lieu_naissance', 'nationalite', 'groupe_sanguin_id',
         'type_piece_id', 'numero_piece', 'date_expiration',
         'telephone1', 'email1', 'regions_id', 'ville_id', 'adresse', 'distance',
         'matricule', 'boursier'];
@@ -58,6 +58,9 @@ class EtudiantEditionService
         $valeurs = collect(self::CHAMPS_ETUDIANT)->mapWithKeys(fn ($champ) => [$champ => match (true) {
             in_array($champ, self::BOOLEENS, true) => (bool) $etudiant->{$champ},
             in_array($champ, self::DATES, true) => $etudiant->{$champ}?->toDateString() ?? '',
+            // Fiche sans nom séparé : découpage du nom complet (premier mot = nom).
+            $champ === 'nom' => $etudiant->nom_affiche,
+            $champ === 'prenoms' => $etudiant->prenoms_affiche,
             default => $texte($etudiant->{$champ}),
         }])->all();
 
@@ -108,13 +111,20 @@ class EtudiantEditionService
         $demande = $etudiant->derniereDemande;
 
         Telephone::normaliserRequete($request, ['telephone1']);
+        foreach (['nom', 'prenoms'] as $champ) {
+            if (is_string($request->input($champ))) {
+                $request->merge([$champ => \App\Support\NomEtudiant::nettoyer($request->input($champ))]);
+            }
+        }
         // Niveau précédent saisi (ou celui de la demande) : Terminale = nouveau bachelier.
         $precedent = $request->has('niveau_etude_precedent_code') ? $request->input('niveau_etude_precedent_code') : $demande?->niveau_etude_precedent_code;
         $bachelier = $demande instanceof DemandeEtudiant && $this->bachelier($precedent);
         $noteMax = $bachelier ? DemandeHebergementRequest::NOTE_BAC_MAX : 20;
         $messageMoyenne = $bachelier ? 'La note au bac doit être comprise entre 1 et '.$noteMax.'.' : 'La moyenne doit être comprise entre 1 et 20.';
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            // `name` (« NOM Prénoms ») est recomposé par le modèle Etudiant.
+            'nom' => ['required', 'string', 'max:100'],
+            'prenoms' => ['required', 'string', 'max:150'],
             'genre_id' => ['required', 'integer', Rule::exists('genre', 'id')],
             'date_naissance' => ['nullable', 'date', 'before:today'],
             'lieu_naissance' => ['nullable', 'string', 'max:255'],
@@ -151,6 +161,8 @@ class EtudiantEditionService
             'moyenne' => ['nullable', 'numeric', 'min:1', 'max:'.$noteMax],
             'credit_valider' => $bachelier ? ['exclude'] : ['nullable', 'integer', 'min:0', 'max:'.DemandeEtudiant::CREDITS_PAR_AN],
         ], [
+            'nom.required' => 'Le nom est obligatoire.',
+            'prenoms.required' => 'Les prénoms sont obligatoires.',
             'matricule.unique' => 'Un autre étudiant possède déjà ce matricule.',
             'numero_piece.unique' => 'Un autre étudiant possède déjà ce numéro de pièce.',
             'telephone1.unique' => 'Un autre étudiant possède déjà ce numéro de téléphone.',

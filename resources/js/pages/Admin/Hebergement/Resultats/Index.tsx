@@ -7,6 +7,7 @@ import { EtatDossierBadge } from '@/components/dossier/etat-dossier-badge';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { CampagnesVisiblesDialog, type CampagneResultats } from '@/components/resultats/campagnes-visibles-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -26,6 +27,8 @@ type Ligne = {
     id: string;
     /** Null si la fiche de l'étudiant a été supprimée. */
     etudiant: string | null;
+    nom: string | null;
+    prenoms: string | null;
     matricule: string | null;
     num_table_bac: string | null;
     numero_demande: string | null;
@@ -114,18 +117,9 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
     };
 
     const colonnes: DataTableColumn<Ligne>[] = [
-        {
-            key: 'etudiant',
-            header: 'Étudiant',
-            cell: (r) => (
-                <div className="min-w-40">
-                    <p className="font-medium text-gray-900">{r.etudiant ?? 'Étudiant supprimé'}</p>
-                    <p className="text-xs text-muted">
-                        {[r.matricule, r.num_table_bac && r.num_table_bac !== r.matricule ? `N° table bac : ${r.num_table_bac}` : null].filter(Boolean).join(' · ')}
-                    </p>
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<Ligne>((r) => (r.etudiant === null ? null : r), {
+            sous: (r) => [r.matricule, r.num_table_bac && r.num_table_bac !== r.matricule ? `N° table bac : ${r.num_table_bac}` : null].filter(Boolean).join(' · '),
+        }),
         {
             key: 'demande',
             header: 'Demande',

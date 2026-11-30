@@ -81,7 +81,8 @@ class FicheDemandeTest extends \Tests\Support\DossierTestCase
 
         $this->assertSame($demande->numero_demande, $donnees['reference']);
         $this->assertSame('2026-2027', $donnees['campagne']);
-        $this->assertSame('KOUASSI Aya', $donnees['rubriques']['Identité']['Nom et prénoms']);
+        $this->assertSame('KOUASSI', $donnees['rubriques']['Identité']['Nom']);
+        $this->assertSame('Aya', $donnees['rubriques']['Identité']['Prénoms']);
         $this->assertSame('12/05/2006', $donnees['rubriques']['Identité']['Date et lieu de naissance']);
         $this->assertSame('250 / 400', $donnees['rubriques']['Études']['Note obtenue au bac']);
         $this->assertArrayNotHasKey('Moyenne générale', $donnees['rubriques']['Études']);

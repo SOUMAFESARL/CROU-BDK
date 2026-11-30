@@ -138,6 +138,8 @@ class DemandeHebergementPageTest extends TestCase
         $this->campagneOuverte();
         DB::table('type_piece')->insert(['id' => 1, 'name' => 'CNI', 'description' => 'Carte Nationale d’Identité']);
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('email1')->nullable();
             $t->string('telephone1')->nullable();
@@ -188,6 +190,8 @@ class DemandeHebergementPageTest extends TestCase
     {
         $this->campagneOuverte();
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('email1')->nullable();
             $t->string('telephone1')->nullable();
@@ -218,6 +222,8 @@ class DemandeHebergementPageTest extends TestCase
         DB::table('niveau_etude')->where('id_niveau_etude', 'l1')->update(['ordre' => 2]);
         DB::table('niveau_etude')->insert(['id_niveau_etude' => 'l2', 'name' => 'Licence 2', 'ordre' => 3]);
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('email1')->nullable();
             $t->string('telephone1')->nullable();
@@ -280,6 +286,8 @@ class DemandeHebergementPageTest extends TestCase
     {
         Notification::fake();
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('email1');
             $t->string('password')->nullable();

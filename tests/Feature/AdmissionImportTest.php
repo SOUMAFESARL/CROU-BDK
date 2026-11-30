@@ -67,10 +67,11 @@ class AdmissionImportTest extends \Tests\Support\DossierTestCase
         $this->assertNotFalse($zip->getFromName('xl/styles.xml'));
         $zip->close();
 
-        foreach (['nom_prenoms', 'civilite', 'matricule', 'telephone', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'numero_lit'] as $header) {
+        foreach (['nom', 'prenoms', 'civilite', 'matricule', 'telephone', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'numero_lit'] as $header) {
             $this->assertStringContainsString('<t>' . $header . '</t>', $sheet);
         }
         $this->assertStringNotContainsString('<t>name</t>', $sheet);
+        $this->assertStringNotContainsString('<t>nom_prenoms</t>', $sheet);
         $this->assertStringNotContainsString('<t>telephone1</t>', $sheet);
         $this->assertStringNotContainsString('freezePane', $sheet);
         // Chambres indexées par « cité|bâtiment » : pas de mélange entre bâtiments homonymes.
@@ -81,7 +82,7 @@ class AdmissionImportTest extends \Tests\Support\DossierTestCase
         $rows = (new \ReflectionMethod(\App\Http\Controllers\admin\Etudiant\etudiantController::class, 'readImportRows'))
             ->invoke(app(\App\Http\Controllers\admin\Etudiant\etudiantController::class), new UploadedFile($path, 'modele.xlsx', null, null, true));
         $this->assertCount(1, $rows);
-        $this->assertStringStartsWith('EXEMPLE', $rows[0]['nom_prenoms']);
+        $this->assertStringStartsWith('EXEMPLE', $rows[0]['nom']);
         $this->assertSame('Cité Universitaire', $rows[0]['cite']);
         $this->assertSame('Bâtiment A', $rows[0]['batiment']);
         $this->assertSame('101', $rows[0]['chambre']);
@@ -108,6 +109,8 @@ class AdmissionImportTest extends \Tests\Support\DossierTestCase
 
         $student = Etudiant::where('matricule', 'MAT001')->firstOrFail();
         $this->assertSame('Kouassi Jean', $student->name);
+        // Ancienne colonne unique `nom_prenoms` : premier mot = nom.
+        $this->assertSame(['Kouassi', 'Jean'], [$student->nom, $student->prenoms]);
         $this->assertSame('residents', $student->statut_inscription);
         $this->assertSame('attribue_definitif', DemandeEtudiant::where('etudiant_id', $student->getKey())->firstOrFail()->etat_dossier);
         $assignment = AssignationChambre::where('etudiant_id', $student->getKey())->firstOrFail();
@@ -166,5 +169,46 @@ class AdmissionImportTest extends \Tests\Support\DossierTestCase
         $this->import($this->csv("nom_prenoms;matricule\nKouassi;MAT030\n"))
             ->assertSessionHasErrors(['fichier' => 'Colonnes manquantes : civilite, telephone, cite, batiment, campagne, chambre, date_entree. Téléchargez le modèle et conservez ses en-têtes.']);
         $this->assertNull(Etudiant::where('matricule', 'MAT030')->first());
+    }
+
+    public function test_import_with_separate_nom_and_prenoms_columns(): void
+    {
+        // Filière et niveau : colonnes obligatoires du modèle.
+        if (! Schema::hasTable('filiere')) {
+            Schema::create('filiere', function (Blueprint $t) {
+                $t->string('id_filiere')->primary();
+                $t->string('name');
+            });
+        }
+        if (! Schema::hasTable('niveau_etude')) {
+            Schema::create('niveau_etude', function (Blueprint $t) {
+                $t->string('id_niveau_etude')->primary();
+                $t->string('name');
+                $t->integer('ordre')->nullable();
+                $t->string('abreviation')->nullable();
+            });
+        }
+        // Mot de passe provisoire envoyé à l'étudiant après l'attribution.
+        if (! Schema::hasColumn('etudiants', 'password')) {
+            Schema::table('etudiants', fn (Blueprint $t) => $t->string('password')->nullable());
+        }
+        // Notification du résultat (identifiants) préparée après l'attribution.
+        foreach (['2026_11_23_000002_create_admission_result_deliveries_table.php', '2026_11_24_000004_add_body_html_to_admission_result_deliveries.php',
+            '2026_11_27_000002_add_temporary_password_to_admission_result_deliveries.php'] as $migration) {
+            (require database_path('migrations/'.$migration))->up();
+        }
+        // Identifiants numériques : les modèles Filiere et NiveauEtude ont des clés entières.
+        DB::table('filiere')->insert(['id_filiere' => '7', 'name' => 'Informatique']);
+        DB::table('niveau_etude')->insert(['id_niveau_etude' => '3', 'name' => 'Licence 1', 'ordre' => 1]);
+        // Loyer et paiement d'admission directe hors du périmètre de ce test (tables non créées ici).
+        $this->mock(\App\Http\Services\LoyerService::class, fn ($mock) => $mock->shouldReceive('genererLoyerPourAssignation')->andReturn(new \App\Models\Loyer()));
+        $this->mock(\App\Http\Services\PaiementAdmissionDirecte::class, fn ($mock) => $mock->shouldReceive('enregistrer'));
+
+        $this->import($this->csv("nom;prenoms;civilite;matricule;telephone;email;filiere;niveau_etude_actuel;cite;batiment;campagne;chambre;date_entree;numero_lit\n"
+            . "N'Guessan Koffi;Aya Marie;Masculin;MAT050;0700000050;aya@example.com;Informatique;Licence 1;Cité Universitaire;Bâtiment A;2026-2027;101;01/10/2026;\n"))
+            ->assertSessionHas('success')->assertSessionMissing('warning');
+
+        $student = Etudiant::where('matricule', 'MAT050')->firstOrFail();
+        $this->assertSame(["N'Guessan Koffi", 'Aya Marie', "N'Guessan Koffi Aya Marie"], [$student->nom, $student->prenoms, $student->name]);
     }
 }

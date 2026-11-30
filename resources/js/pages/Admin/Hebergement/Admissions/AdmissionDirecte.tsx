@@ -37,11 +37,12 @@ type Props = {
     urls: { admissions: string | null; store: string | null; template: string | null; import: string | null };
 };
 
-const COLONNES_OBLIGATOIRES = ['nom_prenoms', 'civilite', 'matricule', 'telephone', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'email', 'filiere', 'niveau_etude_actuel'];
+const COLONNES_OBLIGATOIRES = ['nom', 'prenoms', 'civilite', 'matricule', 'telephone', 'cite', 'batiment', 'campagne', 'chambre', 'date_entree', 'email', 'filiere', 'niveau_etude_actuel'];
 
 const schema = (aujourdhui: string) =>
     z.object({
-        name: z.string().trim().min(1, 'Le nom et les prénoms sont obligatoires.').max(255, '255 caractères au maximum.'),
+        nom: z.string().trim().min(1, 'Le nom est obligatoire.').max(100, '100 caractères au maximum.'),
+        prenoms: z.string().trim().min(1, 'Les prénoms sont obligatoires.').max(150, '150 caractères au maximum.'),
         genre_id: z.string().min(1, 'Choisissez une civilité.'),
         matricule: z.string().trim().min(1, 'Le matricule est obligatoire.').max(100, '100 caractères au maximum.'),
         telephone1: telephoneObligatoire('Le téléphone est obligatoire.'),
@@ -65,7 +66,7 @@ type Valeurs = z.output<ReturnType<typeof schema>>;
 
 const ETAPES = ['Identité', 'Logement'];
 const CHAMPS: (keyof Saisie)[][] = [
-    ['name', 'genre_id', 'matricule', 'telephone1', 'email1', 'filiere_code', 'niveau_etude_actuel_code', 'nouveau_resident'],
+    ['nom', 'prenoms', 'genre_id', 'matricule', 'telephone1', 'email1', 'filiere_code', 'niveau_etude_actuel_code', 'nouveau_resident'],
     ['cite_id', 'batiment_id', 'chambre_id', 'numero_lit', 'campagne_id', 'date_entree'],
 ];
 
@@ -126,7 +127,8 @@ function Formulaire({ campagnes, campagneActuelle, genres, filieres, niveauxEtud
         resolver: zodResolver(schema(aujourdhui)),
         mode: 'onTouched',
         defaultValues: {
-            name: '',
+            nom: '',
+            prenoms: '',
             genre_id: '',
             matricule: '',
             telephone1: '',
@@ -153,7 +155,8 @@ function Formulaire({ campagnes, campagneActuelle, genres, filieres, niveauxEtud
     // Navigation libre entre les étapes ; l'enregistrement exige les champs obligatoires (`manquants`).
     const allerA = (cible: number) => setEtape(cible);
     const manquants = champsManquants(schema(aujourdhui), useWatch({ control }), CHAMPS, {
-        name: 'Nom et prénoms',
+        nom: 'Nom',
+        prenoms: 'Prénoms',
         genre_id: 'Civilité',
         matricule: 'Matricule',
         telephone1: 'Téléphone',
@@ -226,11 +229,12 @@ function Formulaire({ campagnes, campagneActuelle, genres, filieres, niveauxEtud
                 {etape === 0 && (
                     <Section icone={UserRound} titre="Identité" description="Si le matricule ou le téléphone correspond à un étudiant existant, son dossier est réutilisé.">
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div className="sm:col-span-2">
-                                <Field id="ad-name" label="Nom et prénoms" required error={errors.name?.message}>
-                                    <Input id="ad-name" autoComplete="name" invalid={!!errors.name} {...register('name')} />
-                                </Field>
-                            </div>
+                            <Field id="ad-nom" label="Nom" required error={errors.nom?.message}>
+                                <Input id="ad-nom" autoComplete="family-name" placeholder="Ex. : Kouassi" invalid={!!errors.nom} {...register('nom')} />
+                            </Field>
+                            <Field id="ad-prenoms" label="Prénoms" required error={errors.prenoms?.message}>
+                                <Input id="ad-prenoms" autoComplete="given-name" placeholder="Ex. : Jean Marc" invalid={!!errors.prenoms} {...register('prenoms')} />
+                            </Field>
                             <Field id="ad-genre_id" label="Civilité" required error={errors.genre_id?.message}>
                                 {combobox('genre_id', genres.map((genre) => ({ value: genre.id, label: genre.name })), 'Sélectionnez une civilité')}
                             </Field>

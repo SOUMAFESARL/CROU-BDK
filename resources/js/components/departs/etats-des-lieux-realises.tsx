@@ -10,12 +10,15 @@ import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr } from '@/lib/text';
 
 export type Inspection = {
     id: string;
     date: string | null;
     etudiant: string;
+    nom: string | null;
+    prenoms: string | null;
     matricule: string | null;
     cite: string | null;
     cite_id: string | null;
@@ -52,16 +55,7 @@ export function EtatsDesLieuxRealises({ inspections, cites }: { inspections: Ins
 
     const colonnes: DataTableColumn<Inspection>[] = [
         { key: 'date', header: 'Date', className: 'whitespace-nowrap tabular-nums', cell: (i) => (i.date ? dateFr(i.date) : <span className="text-muted">Non renseignée</span>) },
-        {
-            key: 'etudiant',
-            header: 'Étudiant',
-            cell: (i) => (
-                <div className="min-w-36">
-                    <p className="font-medium text-gray-900">{i.etudiant}</p>
-                    {i.matricule && <p className="text-xs text-muted">{i.matricule}</p>}
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<Inspection>((i) => (i.nom || i.prenoms ? i : null), { sous: (i) => i.matricule, absent: 'Étudiant indisponible' }),
         {
             key: 'logement',
             header: 'Logement',

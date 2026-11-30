@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
@@ -24,6 +25,8 @@ type Paiement = {
     id: string;
     numero: string | null;
     resident: string | null;
+    nom: string | null;
+    prenoms: string | null;
     telephone: string | null;
     residence: string | null;
     chambre: string | null;
@@ -118,16 +121,7 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
     };
 
     const colonnes: DataTableColumn<Paiement>[] = [
-        {
-            key: 'resident',
-            header: 'Résident',
-            cell: (p) => (
-                <div className="min-w-40">
-                    <p className="font-medium text-gray-900">{p.resident ?? 'N/A'}</p>
-                    <p className="text-xs text-muted">{p.telephone ?? '—'}</p>
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<Paiement>((p) => (p.resident ? p : null), { sous: (p) => p.telephone ?? '—', absent: 'N/A' }),
         {
             key: 'logement',
             header: 'Logement',

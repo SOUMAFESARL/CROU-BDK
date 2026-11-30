@@ -18,7 +18,7 @@ type ResultatProps = {
     /** Campagne de la dernière publication ; null tant qu'aucun résultat n'est publié. */
     campagne: string | null;
     /** Résultat de la demande recherchée (`ResultatsAdmission::consulter`) ; null : formulaire. */
-    resultat: { type: TypeResultat; nom: string; campagne: string; volet: string; titre: string; message: string } | null;
+    resultat: { type: TypeResultat; nom: string; nom_famille: string; prenoms: string; campagne: string; volet: string; titre: string; message: string } | null;
     /** `reclamation` : présent pour une demande non admise, pendant une période de réclamation ouverte. */
     liens: { consulter: string; formulaire: string; connexion: string; reclamation: string | null };
     logoUrl: string;
@@ -120,7 +120,8 @@ function Formulaire({ url }: { url: string }) {
 
 function FicheResultat({ resultat, liens }: { resultat: NonNullable<ResultatProps['resultat']>; liens: ResultatProps['liens'] }) {
     const lignes: [string, string][] = [
-        ['Nom et prénoms', resultat.nom],
+        ['Nom', resultat.nom_famille],
+        ['Prénoms', resultat.prenoms],
         ['Type de demande', resultat.volet],
     ];
 

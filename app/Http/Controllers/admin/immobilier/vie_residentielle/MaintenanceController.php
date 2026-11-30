@@ -86,6 +86,7 @@ class MaintenanceController extends Controller
             'batiment' => $ordre->batiment?->name,
             'chambre' => $ordre->chambre?->numero_chambre,
             'demandeur' => $ordre->resident?->name,
+            ...($ordre->resident?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
             'telephone' => $ordre->resident?->telephone1,
             'categorie' => $ordre->categorie,
             'categorie_label' => $this->libelleCategorie($ordre->categorie),

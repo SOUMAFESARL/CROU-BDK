@@ -221,6 +221,7 @@ class CampagnesAdmissionController extends Controller
             'dossiers' => $dossiers->through(fn (array $ligne) => [
                 'id' => (string) ($etudiant = $ligne[0])->id_etudiant,
                 'name' => $etudiant->name,
+                ...$etudiant->nomPrenoms(),
                 'numero_demande' => ($demande = $ligne[1])?->numero_demande,
                 'demande_id' => $demande ? (string) $demande->getKey() : null,
                 'type_demande' => $types[(string) $etudiant->id_etudiant] ?? null,
@@ -313,6 +314,7 @@ class CampagnesAdmissionController extends Controller
             'etudiant' => [
                 'id' => (string) $etudiant->id_etudiant,
                 'name' => $etudiant->name,
+                ...$etudiant->nomPrenoms(),
                 'matricule' => $etudiant->matricule,
                 'statut_inscription' => $etudiant->statut_inscription,
                 'is_validation' => (bool) $etudiant->is_validation,
@@ -685,6 +687,7 @@ class CampagnesAdmissionController extends Controller
                     'volet' => $ligne['volet'],
                     'rang' => $ligne['rang'],
                     'name' => $etudiant->name,
+                    ...$etudiant->nomPrenoms(),
                     'numero_demande' => $demande?->numero_demande,
                     'matricule' => filled($etudiant->matricule) ? (string) $etudiant->matricule : null,
                     'civilite' => $etudiant->civilite?->name,
@@ -1042,7 +1045,7 @@ class CampagnesAdmissionController extends Controller
             ->flatMap(fn (string $v) => collect($listes['definitives'][$v])->where('commission', $origine)->map(fn (array $ligne) => $ligne + ['volet' => $v]))
             ->values();
         $unVolet = count($exportes) === 1 ? $exportes[0] : null;
-        // PDF des demandes validées : mêmes colonnes que l'écran (rang, matricule, nom et prénoms, filière, niveau), A4
+        // PDF des demandes validées : mêmes colonnes que l'écran (rang, matricule, nom, prénoms, filière, niveau), A4
         // portrait ; l'Excel garde le détail complet.
         $pdfValidees = $format === 'pdf' && $origine === 'validee';
         [$entetes, $lignes] = $pdfValidees ? $this->lignesExportValidees($lignes, $personnel) : $this->lignesExport($lignes, $unVolet, $personnel);
@@ -1078,7 +1081,7 @@ class CampagnesAdmissionController extends Controller
             $demande = $etudiant->derniereDemande;
 
             return array_merge(
-                [$ligne['rang'], (string) $etudiant->matricule, (string) $etudiant->civilite?->name, (string) $etudiant->name],
+                [$ligne['rang'], (string) $etudiant->matricule, (string) $etudiant->civilite?->name, ...array_values($etudiant->nomPrenoms())],
                 $personnel ? [(string) $etudiant->date_naissance?->format('d/m/Y')] : [],
                 [
                     filled($demande?->filiere_code) ? (string) ($filieres[$demande->filiere_code] ?? '') : '',
@@ -1086,7 +1089,7 @@ class CampagnesAdmissionController extends Controller
                 ],
             );
         })->all();
-        $entetes = array_merge(['Rang', 'Matricule', 'Civilité', 'Nom & prénoms'], $personnel ? ['Date de naissance'] : [], ['Filière', 'Niveau']);
+        $entetes = array_merge(['Rang', 'Matricule', 'Civilité', 'Nom', 'Prénoms'], $personnel ? ['Date de naissance'] : [], ['Filière', 'Niveau']);
 
         return [$entetes, $donnees];
     }
@@ -1105,7 +1108,7 @@ class CampagnesAdmissionController extends Controller
         $boursier = fn (array $ligne) => ($ligne['boursier'] ?? false) ? 'Oui' : 'Non';
         $note = fn (array $ligne) => ($merite = $ligne['merite'] ?? null) ? $nombre($merite['valeur']).' / '.$merite['max'] : '';
         $entetes = array_merge(
-            ['Rang', 'Nom et prénoms', 'Matricule', 'N° de demande'],
+            ['Rang', 'Nom', 'Prénoms', 'Matricule', 'N° de demande'],
             $volet === null ? ['Type de demande'] : [],
             ['Niveau'],
             match ($volet) {
@@ -1124,7 +1127,7 @@ class CampagnesAdmissionController extends Controller
             $credits = $ligne['credits'] ?? null;
 
             return array_merge(
-                [$ligne['rang'], (string) $etudiant->name, (string) $etudiant->matricule, (string) $demande?->numero_demande],
+                [$ligne['rang'], ...array_values($etudiant->nomPrenoms()), (string) $etudiant->matricule, (string) $demande?->numero_demande],
                 $volet === null ? [$readmission ? 'Réadmission' : 'Admission'] : [],
                 [(string) $demande?->niveauEtudiantActuel?->name],
                 match ($volet) {

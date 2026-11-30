@@ -27,6 +27,8 @@ type ProfilProps = {
     onglet: Onglet;
     etudiant: {
         nom: string | null;
+        nomFamille: string | null;
+        prenoms: string | null;
         initiales: string;
         matricule: string | null;
         numeroEtudiant: string | null;
@@ -146,7 +148,8 @@ function Notice({ icone, children }: { icone: ReactNode; children: ReactNode }) 
 
 function Identite({ etudiant }: { etudiant: ProfilProps['etudiant'] }) {
     const lignes: [string, string | null][] = [
-        ['Nom complet', etudiant.nom],
+        ['Nom', etudiant.nomFamille],
+        ['Prénoms', etudiant.prenoms],
         ['Matricule', etudiant.matricule],
         ['Numéro étudiant', etudiant.numeroEtudiant],
         ['Genre', etudiant.genre],

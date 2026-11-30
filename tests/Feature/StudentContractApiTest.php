@@ -19,6 +19,8 @@ class StudentContractApiTest extends TestCase
         DB::purge('sqlite');
         $this->withoutMiddleware(\App\Http\Middleware\LogUserActivity::class);
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary(); $t->string('name'); $t->integer('statut'); $t->softDeletes();
         });
         DB::table('etudiants')->insert(['id_etudiant'=>'student','name'=>'Étudiant test','statut'=>1]);

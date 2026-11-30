@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 
@@ -110,16 +111,7 @@ export function EtatsDesLieuxPanel({ residents, cites, grille, preavisJours, url
     };
 
     const colonnes: DataTableColumn<ResidentEdl>[] = [
-        {
-            key: 'etudiant',
-            header: 'Étudiant',
-            cell: (r) => (
-                <div className="min-w-40">
-                    <p className="font-medium text-gray-900">{r.name}</p>
-                    <p className="text-xs text-muted">{[r.matricule, r.email].filter(Boolean).join(' · ') || '—'}</p>
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<ResidentEdl>((r) => r, { sous: (r) => [r.matricule, r.email].filter(Boolean).join(' · ') || '—' }),
         {
             key: 'logement',
             header: 'Logement',

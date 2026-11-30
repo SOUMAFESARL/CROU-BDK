@@ -27,6 +27,8 @@ class AdminStudentContractTest extends TestCase
         $settings->setRelation('region', null)->setRelation('ville', null);
         $this->mock(ConfigAppRepositoryInterface::class)->shouldReceive('getConfig')->andReturn($settings);
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary(); $t->string('name'); $t->string('matricule');
             $t->date('date_naissance')->nullable(); $t->string('adresse')->nullable(); $t->softDeletes();
         });

@@ -18,7 +18,8 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { envoyer } from '@/lib/inertia-form';
-import { dateFr, initiales, nombre } from '@/lib/text';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
+import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
@@ -33,6 +34,8 @@ type Filtre = 'toutes' | 'recevables' | 'rejetees' | 'refusees' | 'validees' | '
 type Dossier = {
     id: string;
     name: string;
+    nom: string;
+    prenoms: string;
     numero_demande: string | null;
     demande_id: string | null;
     /** Volet de la demande dans sa campagne : admission (nouvel étudiant) ou réadmission (ancien résident). */
@@ -238,21 +241,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
         etat === 'rejetees'
             ? { key: 'rang', header: 'Rang', headClassName: 'w-16', className: 'font-medium tabular-nums', cell: (d) => vide(d.rang === null ? null : String(d.rang)) }
             : { key: 'num', header: '#', headClassName: 'w-12', className: 'text-muted tabular-nums', cell: (d) => (dossiers.from ?? 1) + dossiers.data.indexOf(d) },
-        {
-            key: 'etudiant',
-            header: 'Étudiant',
-            cell: (d) => (
-                <div className="flex min-w-48 items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-soft text-xs font-medium text-primary" aria-hidden>
-                        {initiales(d.name)}
-                    </span>
-                    <div className="min-w-0">
-                        <p className="font-medium text-gray-900">{d.name}</p>
-                        {d.numero_demande && <p className="text-xs text-muted">#{d.numero_demande}</p>}
-                    </div>
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<Dossier>((d) => d, { avatar: true, sous: (d) => d.numero_demande && `#${d.numero_demande}` }),
         {
             key: 'date',
             header: 'Date de demande',

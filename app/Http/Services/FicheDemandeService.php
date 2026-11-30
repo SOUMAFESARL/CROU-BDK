@@ -94,13 +94,15 @@ class FicheDemandeService
 
     private function identite(Etudiant $etudiant, bool $restreinte): array
     {
+        $nom = $etudiant->nomPrenoms();
         if ($restreinte) {
-            return $this->lignes(['Nom et prénoms' => $etudiant->name]);
+            return $this->lignes(['Nom' => $nom['nom'], 'Prénoms' => $nom['prenoms']]);
         }
 
         return $this->lignes([
             'Civilité' => $etudiant->civilite?->name,
-            'Nom et prénoms' => $etudiant->name,
+            'Nom' => $nom['nom'],
+            'Prénoms' => $nom['prenoms'],
             'Date et lieu de naissance' => collect([
                 $etudiant->date_naissance?->format('d/m/Y'),
                 filled($etudiant->lieu_naissance) ? 'à '.$etudiant->lieu_naissance : null,

@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { StatCard } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { dateHeure, type Structure } from '@/components/vie-residentielle/shared';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
@@ -30,6 +31,8 @@ type Ordre = {
     batiment: string | null;
     chambre: string | null;
     demandeur: string | null;
+    nom: string | null;
+    prenoms: string | null;
     telephone: string | null;
     categorie: string;
     categorie_label: string;
@@ -130,19 +133,8 @@ export default function MaintenanceIndex({ ordres, ordresTermines, stats, statsP
                 </div>
             ),
         },
-        {
-            key: 'demandeur',
-            header: 'Demandeur',
-            cell: (o) =>
-                o.demandeur ? (
-                    <div className="min-w-32">
-                        <p>{o.demandeur}</p>
-                        {o.telephone && <p className="text-xs text-muted">{o.telephone}</p>}
-                    </div>
-                ) : (
-                    <span className="text-muted">Administration</span>
-                ),
-        },
+        // Demandeur : l'étudiant (nom et prénoms), sinon l'administration.
+        ...colonnesNomPrenoms<Ordre>((o) => (o.demandeur ? o : null), { sous: (o) => o.telephone, absent: 'Administration' }),
         {
             key: 'categorie',
             header: 'Type',

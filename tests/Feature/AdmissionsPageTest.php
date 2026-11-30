@@ -603,11 +603,12 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
     {
         $this->agentLimite(['hebergement.admissions.update']);
 
-        $this->put(route('admin.hebergement.campagnes_admission.update_etudiant', ['etudiant' => 'student']), ['name' => 'Konan Awa Marie', 'genre_id' => 2, 'matricule' => 'M-001', 'telephone1' => '0700000001',
+        $this->put(route('admin.hebergement.campagnes_admission.update_etudiant', ['etudiant' => 'student']), ['nom' => 'Konan', 'prenoms' => 'Awa Marie', 'genre_id' => 2, 'matricule' => 'M-001', 'telephone1' => '0700000001',
             'niveau_etude_actuel_code' => 'L1', 'moyenne' => '12'])
             ->assertSessionHasNoErrors()->assertSessionHas('success');
 
         $this->assertSame('Konan Awa Marie', DB::table('etudiants')->where('id_etudiant', 'student')->value('name'));
+        $this->assertSame(['Konan', 'Awa Marie'], array_values((array) DB::table('etudiants')->where('id_etudiant', 'student')->first(['nom', 'prenoms'])));
         $demande = DB::table('demande')->where('etudiant_id', 'student')->first();
         $this->assertSame('L1', $demande->niveau_etude_actuel_code);
         $this->assertEquals(12, (float) $demande->moyenne);
@@ -624,7 +625,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         DB::table('niveau_etude')->where('id_niveau_etude', 'L2')->update(['ordre' => 3]);
         DB::table('etudiants')->where('id_etudiant', 'student')->update(['matricule' => null]);
         $url = route('admin.hebergement.campagnes_admission.update_etudiant', ['etudiant' => 'student']);
-        $base = ['name' => 'Konan Awa', 'genre_id' => 2, 'telephone1' => '0700000001', 'matricule' => ''];
+        $base = ['nom' => 'Konan', 'prenoms' => 'Awa', 'genre_id' => 2, 'telephone1' => '0700000001', 'matricule' => ''];
         $demande = fn () => DB::table('demande')->where('etudiant_id', 'student')->first();
 
         // Matricule non renseigné au départ : la modification passe sans matricule.

@@ -318,6 +318,8 @@ class ResultatsAdmission
         return [
             'type' => $resultat->resultat,
             'nom' => trim((string) $demande->etudiant?->name),
+            'nom_famille' => $demande->etudiant?->nom_affiche ?? '',
+            'prenoms' => $demande->etudiant?->prenoms_affiche ?? '',
             'campagne' => collect([$demande->campagne?->libelle, $demande->campagne?->annee_campagne])->filter()->implode(' · '),
             'volet' => $resultat->volet === 'readmission' ? 'Réadmission' : 'Admission',
             'titre' => $titre,

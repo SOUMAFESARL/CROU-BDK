@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
@@ -19,6 +20,8 @@ import type { Paginated } from '@/types/global';
 type Ligne = Reclamation & {
     /** Nom de la fiche étudiant (null si elle a été supprimée : le nom saisi est affiché). */
     etudiant: string | null;
+    nom: string;
+    prenoms: string;
     matricule: string | null;
     /** Date de naissance de la fiche étudiant. */
     date_naissance: string | null;
@@ -85,19 +88,14 @@ export default function ReclamationsListe({ reclamations, compteurs, filters, ca
                 </div>
             ),
         },
-        {
-            key: 'etudiant',
-            header: 'Étudiant',
-            cell: (r) => (
-                <div className="min-w-40">
-                    <p className="font-medium text-gray-900">{r.etudiant ?? r.nom_prenoms}</p>
-                    <p className="text-xs text-muted">
-                        {[r.date_naissance ? `Né(e) le ${dateFr(r.date_naissance)}` : null, r.matricule].filter(Boolean).join(' · ')}
-                    </p>
-                    {r.num_bac_matricule && r.num_bac_matricule !== r.matricule && <p className="text-xs text-muted">N° table bac / matricule saisi : {r.num_bac_matricule}</p>}
-                </div>
+        ...colonnesNomPrenoms<Ligne>((r) => r, {
+            sous: (r) => (
+                <>
+                    {[r.date_naissance ? `Né(e) le ${dateFr(r.date_naissance)}` : null, r.matricule].filter(Boolean).join(' · ')}
+                    {r.num_bac_matricule && r.num_bac_matricule !== r.matricule && <span className="block">N° table bac / matricule saisi : {r.num_bac_matricule}</span>}
+                </>
             ),
-        },
+        }),
         {
             key: 'demande',
             header: 'Demande',

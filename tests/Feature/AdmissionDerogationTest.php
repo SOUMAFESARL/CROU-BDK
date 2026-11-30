@@ -31,6 +31,8 @@ class AdmissionDerogationTest extends TestCase
         (require database_path('migrations/2026_08_11_000002_create_modules_table.php'))->up();
         (require database_path('migrations/2026_09_23_000001_create_admission_derogations.php'))->up();
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary(); $t->string('statut_inscription'); $t->boolean('is_rejet')->default(0); $t->softDeletes(); $t->timestamps();
         });
         Schema::create('demande', function (Blueprint $t) {

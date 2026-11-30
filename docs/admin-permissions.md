@@ -53,6 +53,14 @@ La migration `2026_11_25_000004_add_resultats_permissions.php` ajoute le module 
 | `admin.hebergement.resultats.admettre` (file d'attente → « Admis à loger ») | `hebergement.resultats.admettre` |
 | `admin.hebergement.resultats.export` (Excel, PDF) | `hebergement.resultats.export` |
 
+La migration `2026_11_30_000003_add_proces_verbaux_permissions.php` ajoute le module **« Procès-verbaux »** (`hebergement.proces_verbaux`) et ses droits `.view`, `.import` et `.delete`, accordés au seul rôle 1 (voir `docs/proces-verbaux.md`). Importer et supprimer exigent aussi `.view` (la page).
+
+| Route | Permission(s) |
+| --- | --- |
+| `admin.hebergement.proces_verbaux.index` | `hebergement.proces_verbaux.view` |
+| `admin.hebergement.proces_verbaux.modele`, `.import` (modèle Excel, import) | `hebergement.proces_verbaux.import` |
+| `admin.hebergement.proces_verbaux.destroy`, `.destroy_import` (une ligne, une liste importée de l’historique) | `hebergement.proces_verbaux.delete` |
+
 La migration `2026_11_25_000001_ranger_droits_admissions_en_sous_modules.php` range les droits du module **« Campagnes et admissions »** (`hebergement.admissions`) : le module ne garde que ses droits de base (`view`, `create`, `update`, `delete`, `validate`, `personal`, `documents`, `history`) et chaque onglet devient un sous-module, comme « Dérogations d’admission » (sauf « Campagnes » : la liste des campagnes s’ouvre avec « Consulter » du module, `hebergement.admissions.view`). Les droits existants sont déplacés (les rôles les gardent) : `hebergement.admissions.commission_validees_view` devient `hebergement.admissions.commission-validees.view`, et « Valider » y est l’action commune `validate`. Les slugs se lisent toujours par `App\Services\AdmissionPermissions::slug($onglet, $action)`.
 
 | Sous-module (`hebergement.admissions.…`) | Droits |

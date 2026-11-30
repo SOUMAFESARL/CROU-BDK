@@ -36,6 +36,8 @@ export type Constat = {
 export type ResidentEdl = {
     id: string;
     name: string;
+    nom: string;
+    prenoms: string;
     email: string | null;
     matricule: string | null;
     cite: string | null;

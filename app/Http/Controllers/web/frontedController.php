@@ -267,6 +267,11 @@ class  frontedController extends Controller
         if (!$result['success']) {
             throw new \DomainException($result['message']);
         }
+        if (! $existant) {
+            // Nom et prénoms saisis séparément (EtudiantService, partagé avec l'API mobile, n'enregistre que `name`).
+            \App\Models\Etudiant::whereKey($result['data']['id_etudiant'])->first()
+                ?->update(['nom' => $request->input('nom'), 'prenoms' => $request->input('prenoms')]);
+        }
 
         $demandeService = new DemandeService(
             app()->make(DemandeRepositoryInterface::class)

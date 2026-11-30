@@ -44,6 +44,8 @@ class AnnonceDiffusionTest extends TestCase
             $t->timestamps(); $t->softDeletes();
         });
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             foreach (['email1','email2','telephone1','telephone2'] as $f) $t->string($f)->nullable();
             $t->softDeletes();

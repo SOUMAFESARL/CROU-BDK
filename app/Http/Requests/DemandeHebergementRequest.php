@@ -9,6 +9,7 @@ use App\Models\Campagne;
 use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
 use App\Models\NiveauEtude;
+use App\Support\NomEtudiant;
 use Illuminate\Validation\Rule;
 
 /**
@@ -54,6 +55,10 @@ class DemandeHebergementRequest extends EtudiantRequest
         parent::prepareForValidation();
         $precedent = (string) $this->input('niveau_precedent', '');
         $donnees = ['redoublement' => $precedent !== '' && $precedent === (string) $this->input('niveau', '') ? 1 : 0];
+        // Nom et prénoms saisis séparément ; `name` (« NOM Prénoms ») reste attendu par EtudiantRequest et EtudiantService.
+        $nom = NomEtudiant::normaliserNom(is_string($this->input('nom')) ? $this->input('nom') : '');
+        $prenoms = NomEtudiant::nettoyer(is_string($this->input('prenoms')) ? $this->input('prenoms') : '');
+        $donnees += ['nom' => $nom, 'prenoms' => $prenoms, 'name' => NomEtudiant::composer($nom, $prenoms)];
         if (preg_match('/^(\d{4})-(\d{4})$/', (string) $this->input('annee_academique_actuel', ''), $annee)) {
             $donnees['annee_academique_precedent'] = ($annee[1] - 1).'-'.($annee[2] - 1);
         }
@@ -107,6 +112,8 @@ class DemandeHebergementRequest extends EtudiantRequest
     public function rules()
     {
         $rules = parent::rules();
+        $rules['nom'] = ['required', 'string', 'max:100'];
+        $rules['prenoms'] = ['required', 'string', 'max:150'];
         // Matricule universitaire obligatoire, sauf après la Terminale (un nouveau bachelier n'en a pas encore : numéro de table au bac).
         // Le champ n'est affiché qu'une fois le niveau précédent choisi.
         $rules['matricule'] = [$this->filled('niveau_precedent') && ! $this->apresTerminale() ? 'required' : 'nullable', 'string', 'max:50', 'unique:etudiants,matricule'];
@@ -164,6 +171,10 @@ class DemandeHebergementRequest extends EtudiantRequest
             'telephone.unique' => $existant,
             'num_piece.unique' => $existant,
             'matricule.unique' => $existant,
+            'nom.required' => 'Le nom est obligatoire.',
+            'nom.max' => 'Le nom ne doit pas dépasser 100 caractères.',
+            'prenoms.required' => 'Les prénoms sont obligatoires.',
+            'prenoms.max' => 'Les prénoms ne doivent pas dépasser 150 caractères.',
             'niveau.required' => 'Choisissez votre niveau d’étude actuel.',
             'type_piece.required' => 'Choisissez le type de pièce.',
             'type_piece.in' => 'Choisissez un type de pièce parmi ceux proposés.',

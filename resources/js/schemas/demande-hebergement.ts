@@ -53,7 +53,8 @@ export const demandeHebergementSchema = (documents: DocumentDemande[], terminale
     z.object({
         // Identité
         genre: requis('Choisissez la civilité.'),
-        name: requis('Le nom et les prénoms sont obligatoires.').max(255, '255 caractères au maximum.'),
+        nom: requis('Le nom est obligatoire.').max(100, '100 caractères au maximum.'),
+        prenoms: requis('Les prénoms sont obligatoires.').max(150, '150 caractères au maximum.'),
         date_naissance: requis('La date de naissance est obligatoire.'),
         lieu_naissance: requis('Le lieu de naissance est obligatoire.').max(255, '255 caractères au maximum.'),
         telephone: telephoneObligatoire(),
@@ -118,7 +119,7 @@ export const ETAPES = ['Identité', 'Études', 'Situation', 'Adresse', 'Document
 
 /** Champs validés à chaque étape de l'assistant (et utilisés pour replacer les erreurs serveur). */
 export const CHAMPS_ETAPE: (keyof DemandeHebergement)[][] = [
-    ['genre', 'name', 'date_naissance', 'lieu_naissance', 'nationalite', 'telephone', 'email', 'type_piece', 'num_piece', 'date_exp_piece', 'groupe_sanguin'],
+    ['genre', 'nom', 'prenoms', 'date_naissance', 'lieu_naissance', 'nationalite', 'telephone', 'email', 'type_piece', 'num_piece', 'date_exp_piece', 'groupe_sanguin'],
     ['matricule', 'niveau_precedent', 'niveau', 'filiere', 'moyenne', 'credit_valider', 'ville_bac', 'num_table_bac'],
     ['boursier'],
     ['region', 'ville', 'adresse', 'distance'],

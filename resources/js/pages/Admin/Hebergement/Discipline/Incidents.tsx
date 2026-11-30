@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { StatCard } from '@/components/ui/stat-card';
 import { Chronologie, dateHeure, type Structure, type Variante } from '@/components/vie-residentielle/shared';
+import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
@@ -25,6 +26,8 @@ type Rapport = {
     source: string;
     confidentiel: boolean;
     resident: string | null;
+    nom: string | null;
+    prenoms: string | null;
     matricule: string | null;
     localisation: string;
     nature: string;
@@ -108,16 +111,7 @@ export default function IncidentsIndex({ rapports, stats, filters, structure, sa
                 </div>
             ),
         },
-        {
-            key: 'resident',
-            header: 'Résident',
-            cell: (r) => (
-                <div className="min-w-40">
-                    <p className="font-medium text-gray-900">{r.resident ?? 'Inconnu'}</p>
-                    <p className="text-xs text-muted">{r.localisation || '—'}</p>
-                </div>
-            ),
-        },
+        ...colonnesNomPrenoms<Rapport>((r) => (r.resident ? r : null), { sous: (r) => r.localisation || '—', absent: 'Inconnu' }),
         {
             key: 'incident',
             header: 'Incident',

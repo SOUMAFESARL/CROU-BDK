@@ -205,6 +205,8 @@ class dashboardController extends Controller
             'conduite' => app(\App\Services\EtudiantConduite::class)->props($student),
             'etudiant' => [
                 'nom' => $student->name,
+                'nomFamille' => $student->nom_affiche,
+                'prenoms' => $student->prenoms_affiche,
                 'initiales' => \App\Services\EtudiantMenu::initiales($student->name),
                 'matricule' => $student->matricule,
                 'numeroEtudiant' => $student->numero_etudiant,

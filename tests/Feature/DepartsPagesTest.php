@@ -45,6 +45,8 @@ class DepartsPagesTest extends TestCase
             $t->softDeletes();
         });
         Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
             $t->string('id_etudiant')->primary();
             $t->string('name');
             $t->string('matricule')->nullable();

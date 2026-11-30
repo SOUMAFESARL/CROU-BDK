@@ -13,6 +13,7 @@ import {
     DoorOpen,
     FilePenLine,
     FilePlus,
+    FileSpreadsheet,
     FileText,
     Flag,
     FolderOpen,
@@ -106,6 +107,7 @@ const ICONS: Record<string, LucideIcon> = {
     'clipboard-check': ClipboardCheck,
     'triangle-alert': TriangleAlert,
     'file-text': FileText,
+    'file-spreadsheet': FileSpreadsheet,
     'folder-open': FolderOpen,
 };
 

@@ -216,7 +216,8 @@ function Formulaire({
         mode: 'onTouched',
         defaultValues: {
             genre: '',
-            name: '',
+            nom: '',
+            prenoms: '',
             date_naissance: '',
             lieu_naissance: '',
             telephone: '',
@@ -376,8 +377,11 @@ function Formulaire({
                 {etape === 0 && (
                     <Grille>
                         <ChampListe control={control} name="genre" id="dh-genre" label="Civilité" options={genres} placeholder="Choisir la civilité" erreur={errors.genre?.message} requis />
-                        <Field id="dh-nom" label="Nom et prénoms" required error={errors.name?.message}>
-                            <Input id="dh-nom" autoComplete="name" placeholder="Ex. : Kouassi Aya Marie" invalid={!!errors.name} {...register('name')} />
+                        <Field id="dh-nom" label="Nom" required error={errors.nom?.message} hint="Nom de famille, comme sur votre pièce d’identité.">
+                            <Input id="dh-nom" autoComplete="family-name" placeholder="Ex. : Kouassi" invalid={!!errors.nom} {...register('nom')} />
+                        </Field>
+                        <Field id="dh-prenoms" label="Prénoms" required error={errors.prenoms?.message}>
+                            <Input id="dh-prenoms" autoComplete="given-name" placeholder="Ex. : Aya Marie" invalid={!!errors.prenoms} {...register('prenoms')} />
                         </Field>
                         <ChampDate control={control} name="date_naissance" id="dh-naissance" label="Date de naissance" max={aujourdhui()} erreur={errors.date_naissance?.message} />
                         <Field id="dh-lieu" label="Lieu de naissance" required error={errors.lieu_naissance?.message}>

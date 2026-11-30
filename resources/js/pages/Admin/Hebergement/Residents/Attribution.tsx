@@ -23,6 +23,8 @@ type SexeRequis = 'm' | 'f' | 'mixte' | 'conflit' | 'incomplet';
 type EtudiantOption = {
     id: string;
     name: string;
+    nom: string;
+    prenoms: string;
     matricule: string | null;
     email: string | null;
     niveau: string | null;
@@ -357,7 +359,8 @@ export default function ResidentsAttribution({ campagne, etudiants, chambres, et
                     <section className="overflow-hidden rounded-brand border bg-white">
                         <h2 className="border-b px-4 py-3 text-base font-medium text-gray-900">Résumé</h2>
                         <div className="divide-y px-4">
-                            <Resume terme="Étudiant" valeur={etudiant?.name} vide="Non sélectionné" detail={etudiant && `${etudiant.matricule ?? ''} · ${etudiant.niveau ?? 'Non renseigné'}`} />
+                            <Resume terme="Nom" valeur={etudiant?.nom} vide="Non sélectionné" detail={etudiant && `${etudiant.matricule ?? ''} · ${etudiant.niveau ?? 'Non renseigné'}`} />
+                            <Resume terme="Prénoms" valeur={etudiant?.prenoms} vide="Non sélectionné" />
                             <Resume
                                 terme="Chambre"
                                 valeur={mode === 'automatique' ? 'Choix automatique' : chambre && `Chambre ${chambre.numero}`}

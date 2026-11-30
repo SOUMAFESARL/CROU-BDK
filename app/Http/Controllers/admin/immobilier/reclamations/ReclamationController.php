@@ -70,6 +70,8 @@ class ReclamationController extends Controller
         return Inertia::render('Admin/Hebergement/Reclamations/Liste', [
             'reclamations' => $liste->through(fn (Reclamation $reclamation) => $this->reclamations->presenter($reclamation, $admin) + [
                 'etudiant' => $reclamation->etudiant?->name,
+                // Étudiant non retrouvé : nom et prénoms saisis dans la réclamation (premier mot = nom).
+                ...($reclamation->etudiant?->nomPrenoms() ?? \App\Support\NomEtudiant::separer($reclamation->nom_prenoms)),
                 'matricule' => $reclamation->etudiant?->matricule,
                 'date_naissance' => $reclamation->etudiant?->date_naissance?->toDateString(),
                 'demande' => $reclamation->demande ? [

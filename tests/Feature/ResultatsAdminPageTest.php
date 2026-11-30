@@ -258,7 +258,8 @@ class ResultatsAdminPageTest extends \Tests\Support\DossierTestCase
         $zip->open($excel->baseResponse->getFile()->getPathname());
         $contenu = $zip->getFromName('xl/worksheets/sheet1.xml').$zip->getFromName('xl/sharedStrings.xml');
         $zip->close();
-        foreach (['KONÉ Awa', 'M-student', '2501', 'Admis à loger'] as $attendu) {
+        // Nom et prénoms dans deux colonnes.
+        foreach (['>KONÉ</t>', '>Awa</t>', '>Prénoms</t>', 'M-student', '2501', 'Admis à loger'] as $attendu) {
             $this->assertStringContainsString($attendu, $contenu);
         }
         $this->assertStringNotContainsString('YAO Jean', $contenu);
