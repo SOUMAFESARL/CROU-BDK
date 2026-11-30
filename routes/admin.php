@@ -272,6 +272,9 @@ Route::middleware(['admin'])->group(function () {
             Route::delete('/campagnes/{id}', 'destroyCampagne')->name('destroy_campagne');
             // Affiche ou masque le lien « Faire une demande d'hébergement » de la page de connexion, sans changer les dates.
             Route::patch('/campagnes/{id}/lien-demande', 'lienDemandeCampagne')->name('lien_demande_campagne');
+            // Suspension d'une campagne (motif, date de clôture avancée au plus tard à aujourd'hui) et reprise : le lien de la page de connexion est désactivé pendant la suspension.
+            Route::patch('/campagnes/{id}/suspendre', 'suspendreCampagne')->name('suspendre_campagne');
+            Route::patch('/campagnes/{id}/reprendre', 'reprendreCampagne')->name('reprendre_campagne');
             Route::get('/validateDocument/{documentId}/{statut}/{message?}', 'valideDocument')->name('validate_document');
             Route::put('/etudiants/{etudiant}', 'updateEtudiant')->name('update_etudiant');
             // Fiche de demande (PDF), la même que celle proposée à l'étudiant.
@@ -293,6 +296,7 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('/modele', 'modele')->name('modele');
+            Route::get('/export/{format}', 'export')->whereIn('format', ['excel', 'pdf'])->name('export');
             Route::post('/import', 'import')->name('import');
             // Historique : retrait d'une liste importée et de toutes ses lignes.
             Route::delete('/imports/{import}', 'destroyImport')->name('destroy_import');

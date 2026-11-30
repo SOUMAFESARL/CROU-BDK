@@ -23,6 +23,7 @@ class ProcesVerbal extends Model
         'rang' => 'integer',
         'moyenne' => 'float',
         'pourcentage_ue' => 'float',
+        'credits_valides' => 'integer',
     ];
 
     protected static function boot()

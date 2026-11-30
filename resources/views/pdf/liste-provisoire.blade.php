@@ -48,6 +48,9 @@
             Campagne {{ $campagne }}
             · {{ count($lignes) }} {{ $resume ?? 'demande(s) recevable(s)' }} · Édité le {{ now()->format('d/m/Y à H:i') }}
         </p>
+        @if (! empty($precisions))
+            <p>{{ $precisions }}</p>
+        @endif
     </div>
 
     <table>

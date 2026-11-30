@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import type { MouseEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { DataTablePagination } from '@/components/data-table/data-table-pagination';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
@@ -22,7 +22,35 @@ type DataTableProps<T> = {
     emptyMessage?: ReactNode;
     /** Page ouverte au clic sur la ligne (null : ligne non cliquable). */
     rowHref?: (row: T) => string | null;
+    /** Nombre de lignes visibles avant défilement vertical (en-tête figé) ; sans valeur : tableau sur toute sa hauteur. */
+    visibleRows?: number;
 };
+
+/** Hauteur maximale du conteneur : en-tête + `rows` premières lignes, mesurées (lignes de hauteur variable). */
+function useHauteurVisible(rows: number | undefined, deps: unknown) {
+    const ref = useRef<HTMLDivElement>(null);
+    const [hauteur, setHauteur] = useState<number | undefined>(undefined);
+
+    useLayoutEffect(() => {
+        const conteneur = ref.current;
+        if (!rows || !conteneur) return;
+
+        const mesurer = () => {
+            const entete = conteneur.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+            const lignes = Array.from(conteneur.querySelectorAll(':scope > table > tbody > tr'));
+            if (lignes.length <= rows) return setHauteur(undefined);
+            const corps = lignes.slice(0, rows).reduce((total, ligne) => total + ligne.getBoundingClientRect().height, 0);
+            setHauteur(Math.ceil(entete + corps));
+        };
+
+        mesurer();
+        const observateur = new ResizeObserver(mesurer);
+        observateur.observe(conteneur.querySelector('table') ?? conteneur);
+        return () => observateur.disconnect();
+    }, [rows, deps]);
+
+    return { ref, hauteur };
+}
 
 /** Éléments de la ligne qui gardent leur propre action (case à cocher, bouton, lien, champ). */
 const INTERACTIF = 'a, button, input, select, textarea, label, [role="checkbox"], [role="button"], [role="menuitem"]';
@@ -41,13 +69,19 @@ function ouvrirLigne(event: MouseEvent<HTMLTableRowElement>, href: string) {
  * Tableau paginé commun à tout l'espace admin : shadcn `Table` + `Pagination`,
  * pagination côté serveur (10 lignes par page, `->paginate(10)->withQueryString()`).
  */
-export function DataTable<T>({ columns, data, rowKey, toolbar, emptyMessage = 'Aucun résultat.', rowHref }: DataTableProps<T>) {
+export function DataTable<T>({ columns, data, rowKey, toolbar, emptyMessage = 'Aucun résultat.', rowHref, visibleRows }: DataTableProps<T>) {
+    const { ref, hauteur } = useHauteurVisible(visibleRows, data.data);
+
     return (
         <div className="overflow-hidden rounded-brand border bg-white">
             {toolbar && <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center">{toolbar}</div>}
 
-            <Table>
-                <TableHeader>
+            <Table
+                containerRef={ref}
+                containerClassName={cn(visibleRows && 'overflow-y-auto')}
+                containerStyle={hauteur ? { maxHeight: hauteur } : undefined}
+            >
+                <TableHeader className={cn(visibleRows && 'sticky top-0 z-[1] shadow-[inset_0_-1px_0_var(--color-border)]')}>
                     <TableRow className="hover:bg-transparent">
                         {columns.map((column) => (
                             <TableHead key={column.key} className={column.headClassName}>

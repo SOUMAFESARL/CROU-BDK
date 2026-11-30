@@ -4,6 +4,7 @@ namespace App\Http\Services\Eligibilite;
 
 use App\Http\Requests\DemandeHebergementRequest;
 use App\Http\Services\NoteConduite;
+use App\Http\Services\ProcesVerbaux\ConcordanceProcesVerbal;
 use App\Models\Campagne;
 use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
@@ -20,11 +21,12 @@ use Illuminate\Support\Str;
  *   défaut) ; mérite du public de l'étudiant, en % du maximum (note du bac sur 400 pour un nouveau bachelier,
  *   crédits validés sur 60 de la Licence 2 au doctorat), décroissant ; puis le départage dans l'ordre paramétré
  *   (bac obtenu hors de la ville de référence, puis le plus jeune) ;
- * - **réadmission** : catégorie (C1 écoles sur concours au-delà du seuil de la filière, puis C6 places restantes),
- *   boursiers devant les non-boursiers si la priorité est retenue (paramétrage général), mérite de la catégorie (C1 :
- *   % des crédits puis moyenne ; C6 : moyenne), puis le départage paramétré (le plus jeune, comportement = note de conduite).
- *   Les catégories C2 à C5 (rang du PV, clubs, cas sociaux, comité) demandent des listes qui ne sont pas encore
- *   saisies : leurs candidats figurent en C6. Le départage « excellence » n'a pas encore de donnée et est ignoré.
+ * - **réadmission** : catégorie (C1 écoles sur concours au-delà du seuil de la filière, C2 rang par filière : les N
+ *   candidats les mieux classés au procès-verbal de chaque filière (et niveau), puis C6 places restantes), boursiers
+ *   devant les non-boursiers si la priorité est retenue (paramétrage général), mérite de la catégorie (C1 : % des crédits
+ *   puis moyenne ; C2 : rang du PV puis moyenne ; C6 : moyenne), puis le départage paramétré (le plus jeune,
+ *   comportement = note de conduite). Les catégories C3 à C5 (clubs, cas sociaux, comité) demandent des listes qui ne
+ *   sont pas encore saisies : leurs candidats figurent en C6. Le départage « excellence » n'a pas encore de donnée et est ignoré.
  *
  * En dernier recours, la demande déposée la première passe devant. Le classement est indicatif : il ne change pas
  * l'état du dossier (`DossierWorkflow`). La longueur de la liste de chaque volet est limitée (`capaciteListe`) sur le total
@@ -32,7 +34,11 @@ use Illuminate\Support\Str;
  */
 class ClassementProvisoire
 {
-    public function __construct(private CriteresCampagne $criteres, private NoteConduite $conduite) {}
+    public function __construct(
+        private CriteresCampagne $criteres,
+        private NoteConduite $conduite,
+        private ConcordanceProcesVerbal $procesVerbal,
+    ) {}
 
     /**
      * @param  iterable<Etudiant>  $etudiants  demandes recevables, avec `derniereDemande` (campagne, niveaux) chargée
@@ -120,22 +126,45 @@ class ClassementProvisoire
         $filieres = collect($regles['readmission']['credits']['filieres'] ?? [])->keyBy(fn ($ligne) => (string) ($ligne['filiere_id'] ?? ''));
         $seuilDefaut = (float) ($regles['readmission']['credits']['seuil_defaut'] ?? 100);
         $conduite = in_array('comportement', $departage, true) && Schema::hasTable('sanctions');
+        $rangFiliere = $general['rang_filiere'] ?? [];
+        $c2Actif = ($categories['C2']['actif'] ?? false) && (int) ($rangFiliere['n'] ?? 0) > 0;
 
-        return $etudiants->map(function (Etudiant $etudiant) use ($boursiers, $departage, $categories, $filieres, $seuilDefaut, $conduite) {
+        // Mérite de chaque candidat : crédits (en %), moyenne, école sur concours (C1), rang du PV (C2, hors C1).
+        $donnees = $etudiants->mapWithKeys(function (Etudiant $etudiant) use ($categories, $filieres, $seuilDefaut, $c2Actif) {
             $demande = $etudiant->derniereDemande;
             $credits = is_numeric($demande->credit_valider) ? DemandeEtudiant::pourcentageCredits($demande->credit_valider) : null;
-            $moyenne = is_numeric($demande->moyenne) ? (float) $demande->moyenne : null;
             $filiere = $filieres->get((string) $demande->filiere_code);
             $concours = ($categories['C1']['actif'] ?? false) && ! empty($filiere['concours']) && $credits !== null
                 && $credits >= (float) ($filiere['seuil'] ?? $seuilDefaut);
-            $categorie = $concours ? 'C1' : 'C6';
+
+            return [(string) $etudiant->getKey() => [
+                'credits' => $credits,
+                'moyenne' => is_numeric($demande->moyenne) ? (float) $demande->moyenne : null,
+                'concours' => $concours,
+                'rang_pv' => $c2Actif && ! $concours ? $this->procesVerbal->ligne($etudiant, $demande)?->rang : null,
+            ]];
+        })->all();
+        $retenusC2 = $c2Actif ? $this->retenusC2($etudiants, $donnees, $rangFiliere) : [];
+
+        return $etudiants->map(function (Etudiant $etudiant) use ($boursiers, $departage, $conduite, $donnees, $retenusC2) {
+            $demande = $etudiant->derniereDemande;
+            ['credits' => $credits, 'moyenne' => $moyenne, 'concours' => $concours, 'rang_pv' => $rangPv] = $donnees[(string) $etudiant->getKey()];
+            $categorie = match (true) {
+                $concours => 'C1',
+                isset($retenusC2[(string) $etudiant->getKey()]) => 'C2',
+                default => 'C6',
+            };
             $boursier = (bool) $demande->boursier;
 
             // Clés de même longueur pour toutes les lignes (PHP compare d'abord la taille des tableaux).
             $cles = [
-                $categorie === 'C1' ? 0 : 1,
+                (int) substr($categorie, 1),
                 $boursiers ? ($boursier ? 0 : 1) : 0,
-                $categorie === 'C1' ? -$credits : 0,
+                match ($categorie) {
+                    'C1' => -$credits,
+                    'C2' => $rangPv,
+                    default => 0,
+                },
                 $moyenne === null ? INF : -$moyenne,
             ];
             foreach ($departage as $critere) {
@@ -153,10 +182,40 @@ class ClassementProvisoire
                 'boursier' => $boursier,
                 'moyenne' => $moyenne,
                 'credits' => $credits,
+                // Rang du PV : affiché pour les candidats retenus en C2.
+                'rang_pv' => $categorie === 'C2' ? $rangPv : null,
                 'cles' => $cles,
             ];
         })->sort(fn (array $a, array $b) => $a['cles'] <=> $b['cles'])
             ->map(fn (array $ligne) => collect($ligne)->except('cles')->all());
+    }
+
+    /**
+     * C2 « Rang par filière » (paramétrage général, « Rangs et places réservées ») : dans chaque groupe (filière et
+     * niveau précédent de la demande, ou filière seule), les N candidats les mieux classés au PV (rang croissant, puis
+     * moyenne décroissante, puis dépôt) ; un premier du PV sans demande laisse sa place au suivant.
+     *
+     * @param  array<string, array{credits: ?float, moyenne: ?float, concours: bool, rang_pv: ?int}>  $donnees
+     * @return array<string, int> identifiants des candidats retenus (en clés)
+     */
+    private function retenusC2(Collection $etudiants, array $donnees, array $rangFiliere): array
+    {
+        $n = (int) $rangFiliere['n'];
+        $parFiliere = ($rangFiliere['groupe'] ?? 'filiere_niveau') === 'filiere';
+
+        return $etudiants
+            ->filter(fn (Etudiant $etudiant) => $donnees[(string) $etudiant->getKey()]['rang_pv'] !== null && filled($etudiant->derniereDemande->filiere_code))
+            ->groupBy(fn (Etudiant $etudiant) => (string) $etudiant->derniereDemande->filiere_code
+                .($parFiliere ? '' : '|'.$etudiant->derniereDemande->niveau_etude_precedent_code))
+            ->flatMap(fn (Collection $groupe) => $groupe
+                ->sortBy(fn (Etudiant $etudiant) => [
+                    $donnees[(string) $etudiant->getKey()]['rang_pv'],
+                    -($donnees[(string) $etudiant->getKey()]['moyenne'] ?? -INF),
+                    $this->cleDepot($etudiant->derniereDemande),
+                ])
+                ->take($n)
+                ->map(fn (Etudiant $etudiant) => (string) $etudiant->getKey()))
+            ->flip()->all();
     }
 
     /** Mérite du public de l'étudiant : note du bac (sur 400) pour un nouveau bachelier, crédits validés (sur 60) sinon. */

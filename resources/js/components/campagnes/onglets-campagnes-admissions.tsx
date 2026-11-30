@@ -9,7 +9,7 @@ type Onglet = 'campagnes' | 'admissions' | 'validees' | 'definitives';
 const ONGLETS: { cle: Onglet; label: string; icone: typeof CalendarDays }[] = [
     { cle: 'campagnes', label: 'Campagnes', icone: CalendarDays },
     { cle: 'admissions', label: 'Liste des demandes', icone: ClipboardList },
-    { cle: 'validees', label: 'Décision de la commission', icone: ClipboardCheck },
+    { cle: 'validees', label: 'Rapport de la commission', icone: ClipboardCheck },
     { cle: 'definitives', label: 'Listes définitives', icone: ListChecks },
 ];
 

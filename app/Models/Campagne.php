@@ -29,6 +29,7 @@ class Campagne extends Model
         'date_validation_auto' => 'date',
         'validation_auto_effectuee_at' => 'datetime',
         'lien_demande_masque' => 'boolean',
+        'suspendue_at' => 'datetime',
         'admission' => 'boolean',
         //'old_bachelier' => 'boolean',
         'readmission' => 'boolean',
@@ -67,6 +68,9 @@ class Campagne extends Model
         'date_validation_auto',
         'validation_auto_effectuee_at',
         'lien_demande_masque',
+        'suspendue_at',
+        'motif_suspension',
+        'suspendue_par',
         'statut',
         'admission',
        // 'old_bachelier',
@@ -184,13 +188,25 @@ class Campagne extends Model
             ->whereDate('periode_fin', '>=', today());
     }
 
-    /** Campagnes ouvertes dont le lien « Faire une demande d'hébergement » est affiché sur la page de connexion. */
+    /**
+     * Campagnes ouvertes dont le lien « Faire une demande d'hébergement » est affiché sur la page de connexion :
+     * ni masqué par l'administration, ni campagne suspendue.
+     */
     public function scopeLienDemandeVisible($query)
     {
         return $query->admissionsOuvertes()->when(
             \Illuminate\Support\Facades\Schema::hasColumn('campagne', 'lien_demande_masque'),
             fn ($q) => $q->where(fn ($q) => $q->whereNull('lien_demande_masque')->orWhere('lien_demande_masque', false)),
+        )->when(
+            \Illuminate\Support\Facades\Schema::hasColumn('campagne', 'suspendue_at'),
+            fn ($q) => $q->whereNull('suspendue_at'),
         );
+    }
+
+    /** Campagne suspendue depuis la liste des campagnes (motif dans `motif_suspension`). */
+    public function estSuspendue(): bool
+    {
+        return $this->suspendue_at !== null;
     }
 
     /** Validation automatique différée : la date fixée par l'admin n'est pas encore atteinte. */

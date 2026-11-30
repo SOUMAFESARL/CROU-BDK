@@ -45,6 +45,8 @@ return [
         'admin.hebergement.campagnes_admission.destroy_campagne' => 'hebergement.admissions.delete',
         'admin.hebergement.campagnes_admission.edit_campagne' => 'hebergement.admissions.update',
         'admin.hebergement.campagnes_admission.lien_demande_campagne' => 'hebergement.admissions.update',
+        'admin.hebergement.campagnes_admission.suspendre_campagne' => 'hebergement.admissions.update',
+        'admin.hebergement.campagnes_admission.reprendre_campagne' => 'hebergement.admissions.update',
         // Mêmes droits que la page du dossier (show) ; le contrôleur exige aussi ceux sur les informations personnelles et les documents.
         'admin.hebergement.campagnes_admission.fiche_demande' => [...AdmissionPermissions::slugs('view'), 'hebergement.admissions.view', 'hebergement.reclamations.view', 'hebergement.residents.view'],
         'admin.hebergement.campagnes_admission.lever_refus_automatiques' => 'hebergement.admissions.derogations.deroger',
@@ -87,6 +89,7 @@ return [
         'admin.hebergement.proces_verbaux.index' => 'hebergement.proces_verbaux.view',
         'admin.hebergement.proces_verbaux.modele' => 'hebergement.proces_verbaux.import',
         'admin.hebergement.proces_verbaux.import' => 'hebergement.proces_verbaux.import',
+        'admin.hebergement.proces_verbaux.export' => 'hebergement.proces_verbaux.export',
         'admin.hebergement.proces_verbaux.destroy' => 'hebergement.proces_verbaux.delete',
         'admin.hebergement.proces_verbaux.destroy_import' => 'hebergement.proces_verbaux.delete',
         'admin.hebergement.resultats.index' => 'hebergement.resultats.view',

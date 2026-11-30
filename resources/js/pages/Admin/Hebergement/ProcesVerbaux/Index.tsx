@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { FileSpreadsheet, History, ListFilter, Search, Trash2, X } from 'lucide-react';
+import { ChevronDown, Download, FileSpreadsheet, FileText, History, ListFilter, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -9,6 +9,7 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { RapportImportDialog, type RapportImport } from '@/components/parametrage-hebergement/import-referentiel';
 import { ImportProcesVerbalDialog, type CampagneOption } from '@/components/proces-verbaux/import-dialog';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
@@ -19,6 +20,8 @@ import type { Paginated } from '@/types/global';
 type Ligne = {
     id: string;
     matricule: string;
+    /** « Homme » ou « Femme » ; null pour les listes importées avant l'ajout de la colonne. */
+    civilite: string | null;
     nom: string;
     prenoms: string;
     filiere: string;
@@ -26,6 +29,8 @@ type Ligne = {
     rang: number | null;
     moyenne: number;
     pourcentage_ue: number;
+    /** Sur 60 ; null pour les listes importées avant l'ajout de la colonne. */
+    credits_valides: number | null;
     annee: string;
     /** Titre de la liste importée d'origine. */
     liste: string | null;
@@ -36,7 +41,8 @@ type Ligne = {
 type ListeImportee = {
     id: string;
     titre: string;
-    campagne: string;
+    /** Libellés des campagnes de la liste (une ou plusieurs). */
+    campagnes: string[];
     fichier: string | null;
     lignes: number;
     importe_par: string | null;
@@ -57,6 +63,8 @@ type Props = {
     lignes: Paginated<Ligne> | null;
     /** Listes importées (vue « Listes importées » seulement). */
     historique: Paginated<ListeImportee> | null;
+    /** Téléchargement de la liste globale filtrée (vue « Étudiants ») ; null sans le droit. */
+    exports: { excel: string; pdf: string } | null;
     compteurs: { lignes: number; listes: number };
     filters: Filtres;
     options: { campagnes: CampagneOption[]; listes: { id: string; titre: string }[]; filieres: string[]; niveaux: string[] };
@@ -73,7 +81,7 @@ const decimal = (valeur: number | null) => (valeur === null ? '—' : nombre(val
  * Procès-verbaux de délibération (docs/proces-verbaux.md) : chaque import est une liste (titre, campagne) ; toutes les
  * listes forment la liste globale ; l'historique permet de retirer une liste importée avec ses lignes.
  */
-export default function ProcesVerbauxIndex({ lignes, historique, compteurs, filters, options, import: rapport, urls }: Props) {
+export default function ProcesVerbauxIndex({ lignes, historique, exports, compteurs, filters, options, import: rapport, urls }: Props) {
     const [recherche, setRecherche] = useState(filters.q);
     const [aSupprimer, setASupprimer] = useState<Ligne | null>(null);
     const [aRetirer, setARetirer] = useState<ListeImportee | null>(null);
@@ -116,6 +124,7 @@ export default function ProcesVerbauxIndex({ lignes, historique, compteurs, filt
 
     const colonnes: DataTableColumn<Ligne>[] = [
         { key: 'matricule', header: 'Matricule', cell: (l) => <span className="whitespace-nowrap text-gray-900">{l.matricule}</span> },
+        { key: 'civilite', header: 'Civilité', cell: (l) => l.civilite ?? <span className="text-gray-400">—</span> },
         { key: 'nom', header: 'Nom', cell: (l) => <span className="font-medium whitespace-nowrap text-gray-900">{l.nom}</span> },
         { key: 'prenoms', header: 'Prénoms', cell: (l) => <span className="text-gray-900">{l.prenoms}</span> },
         { key: 'filiere', header: 'Filière', cell: (l) => <span className="min-w-32">{l.filiere}</span> },
@@ -123,6 +132,12 @@ export default function ProcesVerbauxIndex({ lignes, historique, compteurs, filt
         { key: 'rang', header: 'Rang', className: 'text-right tabular-nums', cell: (l) => (l.rang === null ? <span className="text-gray-400">—</span> : nombre(l.rang)) },
         { key: 'moyenne', header: 'Moyenne', className: 'text-right tabular-nums', cell: (l) => decimal(l.moyenne) },
         { key: 'ue', header: '% d’UE validées', className: 'text-right tabular-nums whitespace-nowrap', cell: (l) => `${decimal(l.pourcentage_ue)} %` },
+        {
+            key: 'credits',
+            header: 'Crédits validés',
+            className: 'text-right tabular-nums whitespace-nowrap',
+            cell: (l) => (l.credits_valides === null ? <span className="text-gray-400">—</span> : `${nombre(l.credits_valides)}/60`),
+        },
         {
             key: 'actions',
             header: <span className="sr-only">Actions</span>,
@@ -147,7 +162,19 @@ export default function ProcesVerbauxIndex({ lignes, historique, compteurs, filt
                 </div>
             ),
         },
-        { key: 'campagne', header: 'Campagne', cell: (i) => <span className="whitespace-nowrap">{i.campagne}</span> },
+        {
+            key: 'campagnes',
+            header: 'Campagnes',
+            cell: (i) => (
+                <ul className="space-y-0.5">
+                    {i.campagnes.map((campagne) => (
+                        <li key={campagne} className="whitespace-nowrap">
+                            {campagne}
+                        </li>
+                    ))}
+                </ul>
+            ),
+        },
         { key: 'lignes', header: 'Étudiants', className: 'text-right tabular-nums', cell: (i) => nombre(i.lignes) },
         {
             key: 'import',
@@ -194,13 +221,36 @@ export default function ProcesVerbauxIndex({ lignes, historique, compteurs, filt
                 title="Procès-verbaux"
                 description="Listes de délibération importées par campagne, regroupées dans une liste globale."
                 actions={
-                    urls.import && (
-                        <>
-                            <ImportProcesVerbalDialog url={urls.import} modele={urls.modele} campagnes={options.campagnes} campagneParDefaut={filters.campagne} />
-                            {/* `key` : un nouvel import rouvre le rapport même si le précédent a été fermé. */}
-                            <RapportImportDialog key={JSON.stringify(rapport)} rapport={rapport} />
-                        </>
-                    )
+                    <>
+                        {exports && (
+                            <DropdownMenu modal={false}>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline" size="sm" className="h-10 px-4" disabled={lignes?.total === 0}>
+                                        <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-48">
+                                    <DropdownMenuItem asChild className="cursor-pointer">
+                                        <a href={exports.excel}>
+                                            <FileSpreadsheet {...ICON} aria-hidden /> Excel
+                                        </a>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild className="cursor-pointer">
+                                        <a href={exports.pdf} target="_blank" rel="noreferrer">
+                                            <FileText {...ICON} aria-hidden /> PDF
+                                        </a>
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        )}
+                        {urls.import && (
+                            <>
+                                <ImportProcesVerbalDialog url={urls.import} modele={urls.modele} campagnes={options.campagnes} campagneParDefaut={filters.campagne} />
+                                {/* `key` : un nouvel import rouvre le rapport même si le précédent a été fermé. */}
+                                <RapportImportDialog key={JSON.stringify(rapport)} rapport={rapport} />
+                            </>
+                        )}
+                    </>
                 }
             />
 
@@ -221,6 +271,7 @@ export default function ProcesVerbauxIndex({ lignes, historique, compteurs, filt
                         columns={colonnes}
                         data={lignes}
                         rowKey={(l) => l.id}
+                        visibleRows={10}
                         toolbar={
                             <>
                                 <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -328,7 +379,7 @@ export default function ProcesVerbauxIndex({ lignes, historique, compteurs, filt
                 open={aRetirer !== null}
                 onOpenChange={(ouvert) => !ouvert && setARetirer(null)}
                 title="Retirer cette liste importée ?"
-                description={aRetirer && `La liste « ${aRetirer.titre} » (${aRetirer.campagne}) et ses ${nombre(aRetirer.lignes)} étudiant(s) seront retirés de la liste globale. Vous pourrez la réimporter.`}
+                description={aRetirer && `La liste « ${aRetirer.titre} » (${aRetirer.campagnes.join(', ')}) et ses ${nombre(aRetirer.lignes)} étudiant(s) seront retirés de la liste globale. Vous pourrez la réimporter.`}
                 confirmLabel="Retirer la liste"
                 confirmIcon={<Trash2 {...ICON} aria-hidden />}
                 danger

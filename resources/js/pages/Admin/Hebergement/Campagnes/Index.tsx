@@ -1,9 +1,10 @@
  import { Link, router } from '@inertiajs/react';
-import { CalendarDays, CircleDot, Eye, Pencil, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { CalendarDays, CircleDot, Eye, PauseCircle, Pencil, PlayCircle, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Volet } from '@/components/campagnes/criteres';
 import { CampagneDetailsSheet, StatutCampagneBadge } from '@/components/campagnes/details-sheet';
 import { OngletsCampagnesAdmissions } from '@/components/campagnes/onglets-campagnes-admissions';
+import { SuspendreCampagneDialog } from '@/components/campagnes/suspendre-campagne-dialog';
 import { nomCampagne, STATUTS_CAMPAGNE, typeCampagne, type CampagneItem, type CampagnesProps, type FiltreCampagne, type StatutCampagne } from '@/components/campagnes/types';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -32,6 +33,8 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
     const details = campagnes.data.find((campagne) => campagne.id === detailsId) ?? null;
     const setDetails = (campagne: CampagneItem | null) => setDetailsId(campagne?.id ?? null);
     const [suppression, setSuppression] = useState<CampagneItem | null>(null);
+    const [suspension, setSuspension] = useState<CampagneItem | null>(null);
+    const [reprise, setReprise] = useState<CampagneItem | null>(null);
     const [traitement, setTraitement] = useState(false);
     const filtre = FILTRES.find((item) => item.filtre === etat) ?? FILTRES[0];
     const [recherche, setRecherche] = useState(filters.q);
@@ -73,7 +76,16 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
             ),
         },
         { key: 'type', header: 'Type', cell: (campagne) => <Badge variant="success">{typeCampagne(campagne.conditions)}</Badge> },
-        { key: 'statut', header: 'Statut', cell: (campagne) => <StatutCampagneBadge statut={campagne.statut} /> },
+        {
+            key: 'statut',
+            header: 'Statut',
+            cell: (campagne) => (
+                <div className="flex flex-wrap gap-1">
+                    <StatutCampagneBadge statut={campagne.statut} />
+                    {campagne.suspension && <Badge variant="danger">Suspendue</Badge>}
+                </div>
+            ),
+        },
         {
             key: 'criteres',
             header: 'Critères',
@@ -92,7 +104,7 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
         {
             key: 'actions',
             header: <span className="sr-only">Actions</span>,
-            headClassName: 'w-40',
+            headClassName: 'w-48',
             className: 'text-right',
             cell: (campagne) => (
                 <RowActions>
@@ -103,6 +115,8 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
                     {campagne.urls.edit && (
                         <RowAction label="Modifier la campagne" icon={Pencil} tone="edit" onClick={() => router.visit(campagne.urls.edit!)} />
                     )}
+                    {campagne.urls.suspendre && <RowAction label="Suspendre la campagne" icon={PauseCircle} tone="edit" onClick={() => setSuspension(campagne)} />}
+                    {campagne.urls.reprendre && <RowAction label="Reprendre la campagne" icon={PlayCircle} tone="success" onClick={() => setReprise(campagne)} />}
                     {campagne.urls.destroy && (
                         <RowAction label="Supprimer" icon={Trash2} tone="danger" onClick={() => setSuppression(campagne)} />
                     )}
@@ -119,6 +133,18 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
             onFinish: () => {
                 setTraitement(false);
                 setSuppression(null);
+            },
+        });
+    };
+
+    const reprendre = () => {
+        if (!reprise?.urls.reprendre) return;
+        router.patch(reprise.urls.reprendre, {}, {
+            preserveScroll: true,
+            onStart: () => setTraitement(true),
+            onFinish: () => {
+                setTraitement(false);
+                setReprise(null);
             },
         });
     };
@@ -234,6 +260,26 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
             </section>
 
             <CampagneDetailsSheet campagne={details} onClose={() => setDetails(null)} />
+
+            <SuspendreCampagneDialog campagne={suspension} onClose={() => setSuspension(null)} />
+
+            <ConfirmDialog
+                open={reprise !== null}
+                onOpenChange={(ouvert) => !ouvert && setReprise(null)}
+                title="Reprendre cette campagne ?"
+                description={
+                    reprise && (
+                        <>
+                            La suspension de « {nomCampagne(reprise)} » est levée : le lien « Faire une demande d’hébergement » suit de nouveau la période d’admission. Les
+                            dates ne changent pas ; modifiez la campagne pour prolonger sa clôture si besoin.
+                        </>
+                    )
+                }
+                confirmLabel="Reprendre"
+                confirmIcon={<PlayCircle className="size-4" aria-hidden />}
+                processing={traitement}
+                onConfirm={reprendre}
+            />
 
             <ConfirmDialog
                 open={suppression !== null}

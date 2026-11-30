@@ -62,6 +62,8 @@ export type CampagneItem = {
     date_validation_auto: string | null;
     /** Lien « Faire une demande d'hébergement » masqué sur la page de connexion étudiant (dates inchangées). */
     lien_demande_masque: boolean;
+    /** Suspension de la campagne (null : non suspendue) ; elle désactive le lien de la page de connexion. */
+    suspension: { date: string; motif: string } | null;
     criteres: {
         moyenne_min: number | null;
         pourcentage_validate: number | null;
@@ -82,6 +84,10 @@ export type CampagneItem = {
         criteres: string | null;
         /** Affiche ou masque le lien de demande de la page de connexion (PATCH `masque`). */
         lienDemande: string | null;
+        /** Suspension (PATCH `motif`, `periode_fin` facultative) : null si la campagne est suspendue, terminée ou sans droit. */
+        suspendre: string | null;
+        /** Reprise d'une campagne suspendue (PATCH). */
+        reprendre: string | null;
     };
 };
 

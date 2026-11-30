@@ -52,6 +52,8 @@ export type LigneClassement = {
     categorie: { code: string; libelle: string } | null;
     moyenne: number | null;
     credits: number | null;
+    /** Réadmission, catégorie C2 « Mérite par filière » : rang de l'étudiant au procès-verbal ; null ailleurs. */
+    rang_pv?: number | null;
     /** État des pièces du dossier ; envoyé seulement avec le droit de voir les documents (null : aucune pièce demandée ni déposée). */
     documents: PiecesDossier | null;
     url: string | null;
@@ -146,7 +148,7 @@ const ONGLETS: { cle: Exclude<ListeRecevables, 'toutes'>; label: string }[] = [
 
 const NOMS_LISTE: Record<TypeClassement, string> = {
     provisoire: 'Demandes recevables',
-    validee: 'Décision de la commission',
+    validee: 'Rapport de la commission',
     definitive: 'Listes définitives',
 };
 
@@ -291,7 +293,7 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
         header: 'Catégorie',
         cell: (l) =>
             l.categorie ? (
-                <Badge variant={l.categorie.code === 'C1' ? 'success' : 'neutral'} title={l.categorie.libelle}>
+                <Badge variant={l.categorie.code === 'C6' ? 'neutral' : 'success'} title={l.categorie.libelle}>
                     {l.categorie.code} · {l.categorie.libelle}
                 </Badge>
             ) : (
@@ -306,6 +308,7 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
             l.volet === 'readmission' ? (
                 <>
                     {l.moyenne === null ? vide(null) : `${nombre(l.moyenne, 2)}/20`}
+                    {l.rang_pv != null && <p className="text-xs text-muted">Rang {l.rang_pv} au PV</p>}
                     {l.credits !== null && <p className="text-xs text-muted">{nombre(l.credits, 2)} % des crédits</p>}
                 </>
             ) : l.merite ? (
@@ -380,7 +383,7 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
               rang,
               { key: 'matricule', header: 'Matricule', className: 'whitespace-nowrap tabular-nums', cell: (l) => vide(l.matricule) },
               { key: 'civilite', header: 'Civilité', cell: (l) => vide(l.civilite) },
-              ...colonnesNomPrenoms<LigneClassement>((l) => l, { apres: derogee }),
+              ...colonnesNomPrenoms<LigneClassement>((l) => l, { apres: derogee, uneLigne: true }),
               ...(classement.colonnes.age
                   ? ([
                         { key: 'date_naissance', header: 'Date de naissance', className: 'whitespace-nowrap tabular-nums', cell: (l) => (l.date_naissance ? dateFr(l.date_naissance) : vide(null)) },
@@ -392,7 +395,7 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
           ]
         : [
               rang,
-              ...colonnesNomPrenoms<LigneClassement>((l) => l, { avatar: true, apres: derogee, sous: (l) => l.numero_demande && `#${l.numero_demande}` }),
+              ...colonnesNomPrenoms<LigneClassement>((l) => l, { avatar: true, apres: derogee, uneLigne: true, sous: (l) => l.numero_demande && `#${l.numero_demande}` }),
               // Admissions et réadmissions mêlées : type de la demande (le rang est propre à chaque volet).
               ...(volet === null
                   ? ([
@@ -431,13 +434,13 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
                 texte:
                     aDecider?.ligne.commission?.decision === 'validee'
                         ? `La validation du dossier de ${nom} est retirée : il revient en « Soumis » et la demande passe dans la file d’attente, où elle est classée avec les autres demandes en attente. Elle pourra y être validée ou rejetée.`
-                        : `La demande de ${nom} passe dans la file d’attente de la décision de la commission, où elle est classée avec les autres demandes en attente ; l’état du dossier ne change pas. Elle pourra y être validée ou rejetée.`,
+                        : `La demande de ${nom} passe dans la file d’attente du rapport de la commission, où elle est classée avec les autres demandes en attente ; l’état du dossier ne change pas. Elle pourra y être validée ou rejetée.`,
                 bouton: 'Mettre en attente',
                 icone: <CirclePause className="size-4" aria-hidden />,
             }
           : {
                 titre: 'Valider ce dossier ?',
-                texte: `Le dossier de ${nom} passe en « Recevable » et rejoint les demandes validées de la décision de la commission.`,
+                texte: `Le dossier de ${nom} passe en « Recevable » et rejoint les demandes validées du rapport de la commission.`,
                 bouton: 'Valider',
                 icone: <CircleCheck className="size-4" aria-hidden />,
             };

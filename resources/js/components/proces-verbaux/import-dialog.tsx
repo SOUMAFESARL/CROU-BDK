@@ -9,7 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Field } from '@/components/ui/field';
 import { FileDrop } from '@/components/ui/file-drop';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { MultiCombobox } from '@/components/ui/multi-combobox';
 import { envoyer } from '@/lib/inertia-form';
 import { cn } from '@/lib/utils';
 
@@ -21,7 +21,7 @@ const TAILLE_MAX = 10 * 1024 * 1024;
 /** Mêmes règles que `ProcesVerbalController::import` (le serveur revérifie tout, lignes du fichier comprises). */
 const schema = z.object({
     titre: z.string().trim().min(1, 'Donnez un titre à la liste.').max(150, 'Le titre ne doit pas dépasser 150 caractères.'),
-    campagne_id: z.string().min(1, 'Choisissez la campagne concernée.'),
+    campagnes: z.array(z.string()).min(1, 'Choisissez au moins une campagne.').max(50, 'Choisissez 50 campagnes au maximum.'),
     fichier: z
         .custom<File | null>((valeur) => valeur === null || valeur instanceof File)
         .refine((valeur) => valeur !== null, 'Choisissez un fichier .xlsx ou .csv.')
@@ -32,10 +32,10 @@ const schema = z.object({
 type Saisie = z.input<typeof schema>;
 type Valeurs = z.output<typeof schema>;
 
-/** Bouton « Importer » et fenêtre d'import d'une liste de procès-verbal : titre, campagne, modèle Excel puis fichier. */
+/** Bouton « Importer » et fenêtre d'import d'une liste de procès-verbal : modèle Excel, titre, campagnes (une ou plusieurs) puis fichier. */
 export function ImportProcesVerbalDialog({ url, modele, campagnes, campagneParDefaut }: { url: string; modele: string | null; campagnes: CampagneOption[]; campagneParDefaut: string }) {
     const [ouvert, setOuvert] = useState(false);
-    const valeursInitiales = (): Saisie => ({ titre: '', campagne_id: campagnes.some((c) => c.id === campagneParDefaut) ? campagneParDefaut : '', fichier: null });
+    const valeursInitiales = (): Saisie => ({ titre: '', campagnes: campagnes.some((c) => c.id === campagneParDefaut) ? [campagneParDefaut] : [], fichier: null });
     const {
         register,
         control,
@@ -51,7 +51,7 @@ export function ImportProcesVerbalDialog({ url, modele, campagnes, campagneParDe
     };
 
     const importer = async (valeurs: Valeurs) => {
-        const ok = await envoyer(url, valeurs, { forceFormData: true, setError, champs: ['titre', 'campagne_id', 'fichier'] });
+        const ok = await envoyer(url, valeurs, { forceFormData: true, setError, champs: ['titre', 'campagnes', 'fichier'] });
         if (ok) fermer();
     };
 
@@ -75,29 +75,6 @@ export function ImportProcesVerbalDialog({ url, modele, campagnes, campagneParDe
                             <DialogDescription>Les champs marqués d’un astérisque sont obligatoires.</DialogDescription>
                         </DialogHeader>
                         <DialogBody className="space-y-4">
-                            <Field id="pv-titre" label="Titre de la liste" required error={errors.titre?.message}>
-                                <Input id="pv-titre" placeholder="Ex. : PV Licence 1 Informatique — 2025-2026" invalid={!!errors.titre} {...register('titre')} />
-                            </Field>
-                            <Field id="pv-campagne" label="Campagne concernée" required error={errors.campagne_id?.message}>
-                                <Controller
-                                    control={control}
-                                    name="campagne_id"
-                                    render={({ field }) => (
-                                        <Select value={field.value} onValueChange={field.onChange}>
-                                            <SelectTrigger id="pv-campagne" className="h-10 w-full" aria-invalid={!!errors.campagne_id} onBlur={field.onBlur}>
-                                                <SelectValue placeholder="Choisir la campagne" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {campagnes.map((campagne) => (
-                                                    <SelectItem key={campagne.id} value={campagne.id}>
-                                                        {campagne.libelle}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                    )}
-                                />
-                            </Field>
                             <div className="flex items-center justify-between gap-3 rounded-brand border bg-surface/50 px-4 py-3">
                                 <div>
                                     <p className="text-sm font-medium text-gray-900">Modèle Excel</p>
@@ -109,6 +86,28 @@ export function ImportProcesVerbalDialog({ url, modele, campagnes, campagneParDe
                                     </a>
                                 )}
                             </div>
+                            <Field id="pv-titre" label="Titre de la liste" required error={errors.titre?.message}>
+                                <Input id="pv-titre" placeholder="Ex. : PV Licence 1 Informatique — 2025-2026" invalid={!!errors.titre} {...register('titre')} />
+                            </Field>
+                            <Field id="pv-campagnes" label="Campagnes concernées" required error={errors.campagnes?.message} hint="Plusieurs choix possibles.">
+                                <Controller
+                                    control={control}
+                                    name="campagnes"
+                                    render={({ field }) => (
+                                        <MultiCombobox
+                                            id="pv-campagnes"
+                                            value={field.value}
+                                            onChange={field.onChange}
+                                            onBlur={field.onBlur}
+                                            options={campagnes.map((campagne) => ({ value: campagne.id, label: campagne.libelle }))}
+                                            placeholder="Choisir les campagnes"
+                                            searchPlaceholder="Rechercher une campagne…"
+                                            emptyMessage="Aucune campagne."
+                                            invalid={!!errors.campagnes}
+                                        />
+                                    )}
+                                />
+                            </Field>
                             <Field id="pv-fichier" label="Fichier à importer" required error={errors.fichier?.message}>
                                 <Controller
                                     control={control}

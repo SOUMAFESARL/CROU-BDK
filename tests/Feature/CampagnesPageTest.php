@@ -33,6 +33,7 @@ class CampagnesPageTest extends TestCase
                 $t->boolean($column)->nullable()->default(false);
             }
             $t->float('moyenne_min')->nullable(); $t->float('distance_min')->nullable(); $t->integer('pourcentage_validate')->nullable();
+            $t->dateTime('suspendue_at')->nullable(); $t->text('motif_suspension')->nullable(); $t->string('suspendue_par')->nullable();
             foreach (['L1', 'L2', 'L3', 'M1', 'M2', 'D1', 'D2', 'D3'] as $niveau) {
                 $t->integer("age_{$niveau}_max")->nullable();
             }
@@ -373,6 +374,94 @@ class CampagnesPageTest extends TestCase
 
         $this->patch(route('admin.hebergement.campagnes_admission.lien_demande_campagne', 'k1'), ['masque' => false]);
         $this->assertEquals(0, DB::table('campagne')->where('id_campagne', 'k1')->value('lien_demande_masque'));
+    }
+
+    public function test_suspendre_une_campagne_avec_motif_et_date_de_cloture_avancee(): void
+    {
+        $this->withoutMiddleware();
+        DB::table('campagne')->where('id_campagne', 'k1')->update(['periode_debut' => today()->subMonth()->toDateString(), 'periode_fin' => today()->addMonth()->toDateString()]);
+
+        $this->assertNotNull($this->ligne('k1')['urls']['suspendre']);
+        $this->assertNull($this->ligne('k1')['urls']['reprendre']);
+
+        $this->from(route('admin.hebergement.campagnes_admission.campagnes'))
+            ->patch(route('admin.hebergement.campagnes_admission.suspendre_campagne', 'k1'), ['motif' => 'Révision des critères', 'periode_fin' => today()->toDateString()])
+            ->assertRedirect(route('admin.hebergement.campagnes_admission.campagnes'))
+            ->assertSessionHas('success');
+
+        $campagne = DB::table('campagne')->where('id_campagne', 'k1')->first();
+        $this->assertNotNull($campagne->suspendue_at);
+        $this->assertSame('Révision des critères', $campagne->motif_suspension);
+        $this->assertSame('actor', $campagne->suspendue_par);
+        $this->assertSame(today()->toDateString(), substr((string) $campagne->periode_fin, 0, 10));
+
+        // Liste : suspension affichée, lien de la page de connexion désactivé, reprise proposée.
+        $ligne = $this->ligne('k1');
+        $this->assertSame('Révision des critères', $ligne['suspension']['motif']);
+        $this->assertNull($ligne['urls']['lienDemande']);
+        $this->assertNull($ligne['urls']['suspendre']);
+        $this->assertNotNull($ligne['urls']['reprendre']);
+
+        // L'interrupteur de la page de connexion est refusé pendant la suspension.
+        $this->from(route('admin.hebergement.campagnes_admission.campagnes'))
+            ->patch(route('admin.hebergement.campagnes_admission.lien_demande_campagne', 'k1'), ['masque' => false])
+            ->assertSessionHas('error');
+
+        $this->patch(route('admin.hebergement.campagnes_admission.reprendre_campagne', 'k1'))->assertSessionHas('success');
+        $campagne = DB::table('campagne')->where('id_campagne', 'k1')->first();
+        $this->assertNull($campagne->suspendue_at);
+        $this->assertSame(today()->toDateString(), substr((string) $campagne->periode_fin, 0, 10));
+    }
+
+    public function test_suspension_sans_changer_la_date_de_cloture(): void
+    {
+        $this->withoutMiddleware();
+        $fin = today()->addMonth()->toDateString();
+        DB::table('campagne')->where('id_campagne', 'k1')->update(['periode_debut' => today()->subMonth()->toDateString(), 'periode_fin' => $fin]);
+
+        $this->patch(route('admin.hebergement.campagnes_admission.suspendre_campagne', 'k1'), ['motif' => 'Incident technique'])
+            ->assertSessionHas('success');
+
+        $campagne = DB::table('campagne')->where('id_campagne', 'k1')->first();
+        $this->assertNotNull($campagne->suspendue_at);
+        $this->assertSame($fin, substr((string) $campagne->periode_fin, 0, 10));
+    }
+
+    public function test_suspension_refusee_sans_motif_ou_avec_une_date_apres_aujourd_hui(): void
+    {
+        $this->withoutMiddleware();
+        DB::table('campagne')->where('id_campagne', 'k1')->update(['periode_debut' => today()->subMonth()->toDateString(), 'periode_fin' => today()->addMonth()->toDateString()]);
+
+        $this->from(route('admin.hebergement.campagnes_admission.campagnes'))
+            ->patch(route('admin.hebergement.campagnes_admission.suspendre_campagne', 'k1'), ['motif' => '', 'periode_fin' => today()->addDay()->toDateString()])
+            ->assertSessionHasErrors(['motif', 'periode_fin']);
+
+        // Date antérieure à l'ouverture de la campagne : refusée par le service.
+        $this->from(route('admin.hebergement.campagnes_admission.campagnes'))
+            ->patch(route('admin.hebergement.campagnes_admission.suspendre_campagne', 'k1'), ['motif' => 'Révision des critères', 'periode_fin' => today()->subMonths(2)->toDateString()])
+            ->assertSessionHasErrors(['periode_fin']);
+
+        $this->assertNull(DB::table('campagne')->where('id_campagne', 'k1')->value('suspendue_at'));
+    }
+
+    public function test_une_campagne_terminee_ne_peut_pas_etre_suspendue(): void
+    {
+        $this->withoutMiddleware();
+        // k1 s'est terminée le 31/10/2025.
+        $this->assertNull($this->ligne('k1')['urls']['suspendre']);
+
+        $this->from(route('admin.hebergement.campagnes_admission.campagnes'))
+            ->patch(route('admin.hebergement.campagnes_admission.suspendre_campagne', 'k1'), ['motif' => 'Révision des critères'])
+            ->assertSessionHas('error');
+
+        $this->assertNull(DB::table('campagne')->where('id_campagne', 'k1')->value('suspendue_at'));
+    }
+
+    private function ligne(string $id): array
+    {
+        $props = $this->page('campagnes', '/admin/gestion-hebergement/campagnes_admissions/campagnes')['props'];
+
+        return collect($props['campagnes']['data'])->firstWhere('id', $id);
     }
 
     public function test_une_campagne_avec_des_demandes_ne_peut_pas_etre_supprimee(): void

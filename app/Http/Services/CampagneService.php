@@ -154,6 +154,57 @@ class CampagneService
         $this->campagneRepository->delete($id);
     }
 
+    /**
+     * Suspend une campagne non terminée avec un motif. La date de clôture peut être avancée en même temps,
+     * sans dépasser la date du jour ni précéder l'ouverture ; le statut est alors recalculé.
+     * Une campagne suspendue ne propose plus le lien « Faire une demande d'hébergement » sur la page de connexion.
+     */
+    public function suspendreCampagne(string $id, string $motif, ?string $periodeFin = null, ?string $auteur = null): Campagne
+    {
+        $campagne = $this->campagneRepository->findById($id);
+        if (!$campagne) {
+            throw ValidationException::withMessages(['campagne' => 'Campagne introuvable ou déjà supprimée.']);
+        }
+        if ($campagne->estSuspendue()) {
+            throw ValidationException::withMessages(['campagne' => 'Cette campagne est déjà suspendue.']);
+        }
+        if ($campagne->periode_fin !== null && $campagne->periode_fin->lt(today())) {
+            throw ValidationException::withMessages(['campagne' => 'Cette campagne est terminée : elle ne peut pas être suspendue.']);
+        }
+
+        $data = ['suspendue_at' => now(), 'motif_suspension' => trim($motif), 'suspendue_par' => $auteur];
+        if ($periodeFin !== null && $periodeFin !== '') {
+            $fin = \Carbon\Carbon::parse($periodeFin)->startOfDay();
+            if ($fin->gt(today())) {
+                throw ValidationException::withMessages(['periode_fin' => 'La nouvelle date de clôture ne peut pas dépasser la date du jour.']);
+            }
+            if ($campagne->periode_debut !== null && $fin->lt($campagne->periode_debut)) {
+                throw ValidationException::withMessages(['periode_fin' => 'La nouvelle date de clôture ne peut pas précéder l’ouverture de la campagne ('.$campagne->periode_debut->format('d/m/Y').').']);
+            }
+            $data['periode_fin'] = $fin->toDateString();
+        }
+
+        $this->campagneRepository->update($campagne->id_campagne, $data);
+
+        return $campagne->fresh();
+    }
+
+    /** Lève la suspension d'une campagne : les dates ne changent pas (les modifier depuis « Modifier la campagne »). */
+    public function reprendreCampagne(string $id): Campagne
+    {
+        $campagne = $this->campagneRepository->findById($id);
+        if (!$campagne) {
+            throw ValidationException::withMessages(['campagne' => 'Campagne introuvable ou déjà supprimée.']);
+        }
+        if (!$campagne->estSuspendue()) {
+            throw ValidationException::withMessages(['campagne' => 'Cette campagne n’est pas suspendue.']);
+        }
+
+        $this->campagneRepository->update($campagne->id_campagne, ['suspendue_at' => null, 'motif_suspension' => null, 'suspendue_par' => null]);
+
+        return $campagne->fresh();
+    }
+
     /** Remplace les résidences de la campagne par la sélection (ajouts et retraits uniquement). */
     protected function synchroniserResidences(Campagne $campagne, array $citeIds): void
     {

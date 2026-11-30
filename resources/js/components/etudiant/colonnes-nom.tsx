@@ -14,6 +14,8 @@ type Options<T> = {
     avatar?: boolean;
     /** Texte affiché quand l'étudiant n'existe plus. */
     absent?: string;
+    /** Nom et prénoms sans retour à la ligne (chacun reste sur une seule ligne). */
+    uneLigne?: boolean;
 };
 
 /** « Nom Prénoms » en une ligne (confirmations, libellés accessibles). */
@@ -22,12 +24,13 @@ export const nomComplet = (etudiant: Partial<NomPrenoms> | null | undefined, abs
 
 /** Colonnes « Nom » et « Prénoms » d'un tableau de la liste d'étudiants (nom et prénoms toujours séparés). */
 export function colonnesNomPrenoms<T>(acces: (ligne: T) => Partial<NomPrenoms> | null, options: Options<T> = {}): DataTableColumn<T>[] {
-    const { sous, apres, avatar = false, absent = 'Étudiant supprimé' } = options;
+    const { sous, apres, avatar = false, absent = 'Étudiant supprimé', uneLigne = false } = options;
 
     return [
         {
             key: 'nom',
             header: 'Nom',
+            className: uneLigne ? 'whitespace-nowrap' : undefined,
             cell: (ligne) => {
                 const etudiant = acces(ligne);
                 const detail = sous?.(ligne);
@@ -39,7 +42,7 @@ export function colonnesNomPrenoms<T>(acces: (ligne: T) => Partial<NomPrenoms> |
                             </span>
                         )}
                         <div className="min-w-0">
-                            <p className="flex flex-wrap items-center gap-2 font-medium text-gray-900">
+                            <p className={`flex items-center gap-2 font-medium text-gray-900 ${uneLigne ? 'flex-nowrap' : 'flex-wrap'}`}>
                                 {etudiant?.nom || (etudiant?.prenoms ? '—' : absent)}
                                 {apres?.(ligne)}
                             </p>
@@ -52,6 +55,7 @@ export function colonnesNomPrenoms<T>(acces: (ligne: T) => Partial<NomPrenoms> |
         {
             key: 'prenoms',
             header: 'Prénoms',
+            className: uneLigne ? 'whitespace-nowrap' : undefined,
             cell: (ligne) => <span className="text-gray-900">{acces(ligne)?.prenoms || '—'}</span>,
         },
     ];

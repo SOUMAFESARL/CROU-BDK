@@ -13,10 +13,10 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Import d'une liste de procès-verbal (.xlsx ou .csv) pour une campagne, sous un titre : une ligne par étudiant, colonnes
- * matricule, nom, prénoms, filière, niveau, rang, moyenne, % d'UE validées, année. Les lignes rejoignent la liste globale ;
+ * Import d'une liste de procès-verbal (.xlsx ou .csv) pour une ou plusieurs campagnes, sous un titre : une ligne par étudiant, colonnes
+ * matricule, civilité, nom, prénoms, filière, niveau, rang, moyenne, % d'UE validées, crédits validés (sur 60), année. Les lignes rejoignent la liste globale ;
  * la liste peut être retirée d'un bloc depuis l'historique. Un étudiant ne figure qu'une fois par campagne et par année :
- * une ligne déjà présente (même fichier ou autre liste de la campagne) est refusée. Les lignes invalides sont signalées
+ * une ligne déjà présente (même fichier ou autre liste de l'une des campagnes) est refusée. Les lignes invalides sont signalées
  * sans bloquer les autres (docs/proces-verbaux.md).
  */
 class ImportProcesVerbaux
@@ -27,6 +27,7 @@ class ImportProcesVerbaux
     /** En-têtes du modèle, dans l'ordre, et clé interne de chaque colonne. */
     public const COLONNES = [
         'matricule' => 'Matricule',
+        'civilite' => 'Civilité',
         'nom' => 'Nom étudiant',
         'prenoms' => 'Prénoms étudiant',
         'filiere' => 'Filière',
@@ -34,34 +35,50 @@ class ImportProcesVerbaux
         'rang' => 'Rang',
         'moyenne' => 'Moyenne',
         'pourcentage_ue' => '% d’UE validées',
+        'credits_valides' => 'Crédits validés',
         'annee' => 'Année',
     ];
 
+    /** Civilités enregistrées (libellés de la table `genre`) et valeurs acceptées pour chacune (après normalisation). */
+    public const CIVILITES = [
+        'Homme' => ['homme', 'h', 'm', 'mr', 'monsieur', 'masculin', 'garcon'],
+        'Femme' => ['femme', 'f', 'mme', 'mlle', 'madame', 'mademoiselle', 'feminin', 'fille'],
+    ];
+
+    /** Nombre de crédits d'une année académique. */
+    public const CREDITS_ANNUELS = 60;
+
     /** Autres en-têtes acceptés (après normalisation), en plus de ceux du modèle. */
     private const ALIAS = [
+        'civilite' => 'civilite', 'genre' => 'civilite', 'sexe' => 'civilite',
         'nom' => 'nom', 'nom_etudiant' => 'nom', 'noms' => 'nom', 'nom_de_l_etudiant' => 'nom',
         'prenom' => 'prenoms', 'prenoms' => 'prenoms', 'prenom_etudiant' => 'prenoms', 'prenoms_etudiant' => 'prenoms',
         'filiere' => 'filiere', 'niveau' => 'niveau', 'niveau_d_etude' => 'niveau', 'niveau_etude' => 'niveau',
         'rang' => 'rang', 'classement' => 'rang', 'moyenne' => 'moyenne', 'moyenne_generale' => 'moyenne',
         'ue_validees' => 'pourcentage_ue', 'd_ue_validees' => 'pourcentage_ue', 'due_validees' => 'pourcentage_ue',
         'pourcentage_ue' => 'pourcentage_ue', 'pourcentage_d_ue_validees' => 'pourcentage_ue', 'pct_ue_validees' => 'pourcentage_ue',
+        'credits' => 'credits_valides', 'credits_valides' => 'credits_valides', 'nombre_de_credits_valides' => 'credits_valides', 'nb_credits_valides' => 'credits_valides',
         'annee' => 'annee', 'annee_academique' => 'annee', 'annee_universitaire' => 'annee',
     ];
 
     /**
-     * Crée la liste importée et ses lignes valides (aucune liste n'est créée si aucune ligne n'est valide).
+     * Crée la liste importée, rattachée aux campagnes choisies, et ses lignes valides (aucune liste n'est créée si aucune
+     * ligne n'est valide).
      *
+     * @param  list<string>  $campagneIds
      * @return array{import: ProcesVerbalImport|null, ajoutees: int, refusees: list<string>}
      */
-    public function importer(UploadedFile $fichier, string $titre, string $campagneId, ?string $admin): array
+    public function importer(UploadedFile $fichier, string $titre, array $campagneIds, ?string $admin): array
     {
+        $campagneIds = array_values(array_unique($campagneIds));
         $lignes = $this->lire($fichier);
-        // Lignes déjà présentes pour la campagne (autres listes importées) : matricule|année => titre de la liste.
+        // Lignes déjà présentes pour l'une des campagnes (autres listes importées) : matricule|année => titre de la liste.
         $existants = ProcesVerbal::query()->with('import:id_import,titre')
-            ->where('campagne_id', $campagneId)
+            ->whereIn('import_id', DB::table(ProcesVerbalImport::TABLE_CAMPAGNES)->select('import_id')->whereIn('campagne_id', $campagneIds))
             ->whereIn('annee', collect($lignes)->pluck('donnees.annee')->filter()->unique()->values())
             ->get(['import_id', 'matricule', 'annee'])
             ->mapWithKeys(fn (ProcesVerbal $pv) => [$this->cle($pv->matricule, $pv->annee) => (string) $pv->import?->titre]);
+        $portee = count($campagneIds) > 1 ? 'd’une des campagnes choisies' : 'de cette campagne';
 
         $vues = [];
         $refusees = [];
@@ -80,7 +97,7 @@ class ImportProcesVerbaux
             }
             if ($existants->has($cle)) {
                 $refusees[] = 'Ligne '.$numero.' : le matricule '.$donnees['matricule'].' figure déjà pour l’année '.$donnees['annee']
-                    .' dans la liste « '.$existants[$cle].' » de cette campagne (retirez-la de l’historique pour la remplacer).';
+                    .' dans la liste « '.$existants[$cle].' » '.$portee.' (retirez-la de l’historique pour la remplacer).';
 
                 continue;
             }
@@ -92,19 +109,18 @@ class ImportProcesVerbaux
             return ['import' => null, 'ajoutees' => 0, 'refusees' => $refusees];
         }
 
-        $import = DB::transaction(function () use ($aEnregistrer, $fichier, $titre, $campagneId, $admin) {
+        $import = DB::transaction(function () use ($aEnregistrer, $fichier, $titre, $campagneIds, $admin) {
             $import = ProcesVerbalImport::create([
                 'titre' => $titre,
-                'campagne_id' => $campagneId,
                 'fichier' => mb_substr($fichier->getClientOriginalName(), 0, 255),
                 'importe_par' => $admin,
             ]);
+            $import->campagnes()->attach($campagneIds);
             $maintenant = now();
             foreach (array_chunk($aEnregistrer, 500) as $paquet) {
                 ProcesVerbal::insert(array_map(fn (array $donnees) => $donnees + [
                     'id_proces_verbal' => (string) Str::uuid(),
                     'import_id' => $import->id_import,
-                    'campagne_id' => $campagneId,
                     'created_at' => $maintenant,
                     'updated_at' => $maintenant,
                 ], $paquet));
@@ -182,6 +198,13 @@ class ImportProcesVerbaux
             $erreurs[] = 'Le matricule ne doit pas dépasser 50 caractères.';
         }
 
+        $donnees['civilite'] = self::civilite($brut['civilite']);
+        if ($brut['civilite'] === '') {
+            $erreurs[] = 'La civilité est obligatoire.';
+        } elseif ($donnees['civilite'] === null) {
+            $erreurs[] = 'La civilité doit être Homme ou Femme (M., Mme et Mlle acceptés).';
+        }
+
         foreach (['nom' => ['le nom', 100], 'prenoms' => ['les prénoms', 150], 'filiere' => ['la filière', 150], 'niveau' => ['le niveau', 100]] as $cle => [$libelle, $max]) {
             $valeur = $cle === 'nom' ? NomEtudiant::normaliserNom($brut[$cle]) : NomEtudiant::nettoyer($brut[$cle]);
             if ($valeur === '') {
@@ -222,6 +245,15 @@ class ImportProcesVerbaux
         }
         $donnees['pourcentage_ue'] = $pourcentage === null ? null : round($pourcentage, 2);
 
+        // Crédits validés : « 48 » ou « 48/60 », entier entre 0 et 60.
+        $credits = self::nombre((string) preg_replace('/\s*\/\s*'.self::CREDITS_ANNUELS.'\s*$/', '', $brut['credits_valides']));
+        if ($brut['credits_valides'] === '') {
+            $erreurs[] = 'Le nombre de crédits validés est obligatoire.';
+        } elseif ($credits === null || $credits < 0 || $credits > self::CREDITS_ANNUELS || floor($credits) !== $credits) {
+            $erreurs[] = 'Le nombre de crédits validés doit être un entier compris entre 0 et '.self::CREDITS_ANNUELS.'.';
+        }
+        $donnees['credits_valides'] = $credits === null ? null : (int) $credits;
+
         $donnees['annee'] = self::annee($brut['annee']);
         if ($brut['annee'] === '') {
             $erreurs[] = 'L’année est obligatoire.';
@@ -230,6 +262,14 @@ class ImportProcesVerbaux
         }
 
         return ['donnees' => $donnees, 'erreurs' => $erreurs];
+    }
+
+    /** « Homme », « M. », « Monsieur », « Masculin » → Homme ; « Femme », « Mme », « Mlle », « Féminin » → Femme ; sinon null. */
+    public static function civilite(?string $valeur): ?string
+    {
+        $valeur = Str::slug((string) $valeur, '');
+
+        return collect(self::CIVILITES)->search(fn (array $valeurs) => in_array($valeur, $valeurs, true)) ?: null;
     }
 
     /** Nombre saisi avec une virgule ou un point décimal, ou null. */

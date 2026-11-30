@@ -27,6 +27,7 @@ class EtudiantLoginPageTest extends TestCase
             $table->date('periode_debut')->nullable();
             $table->date('periode_fin')->nullable();
             $table->boolean('lien_demande_masque')->default(false);
+            $table->dateTime('suspendue_at')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -63,6 +64,19 @@ class EtudiantLoginPageTest extends TestCase
             'periode_debut' => today()->subDay()->toDateString(),
             'periode_fin' => today()->addDay()->toDateString(),
             'lien_demande_masque' => true,
+        ]);
+
+        $this->assertNull($this->loginPageProps()['registerUrl']);
+    }
+
+    public function test_lien_de_demande_desactive_pendant_la_suspension_de_la_campagne(): void
+    {
+        DB::table('campagne')->insert([
+            'id_campagne' => 'c1',
+            'statut' => 'active',
+            'periode_debut' => today()->subDay()->toDateString(),
+            'periode_fin' => today()->addDay()->toDateString(),
+            'suspendue_at' => now(),
         ]);
 
         $this->assertNull($this->loginPageProps()['registerUrl']);

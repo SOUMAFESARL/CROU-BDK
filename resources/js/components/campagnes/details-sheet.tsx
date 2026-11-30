@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { BedDouble, Building, Building2, CalendarClock, CalendarDays, CircleCheck, CircleX, FileText, FolderOpen, GraduationCap, Houses, ListChecks, Loader2, LogIn, X } from 'lucide-react';
+import { BedDouble, Building, Building2, CalendarClock, CalendarDays, CircleCheck, CircleX, FileText, FolderOpen, GraduationCap, Houses, ListChecks, Loader2, LogIn, PauseCircle, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
@@ -45,6 +45,7 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
                     {campagne.libelle && <p className="text-xs text-muted tabular-nums">Année universitaire {campagne.annee}</p>}
                     <div className="mt-2 flex flex-wrap gap-1.5">
                         <StatutCampagneBadge statut={campagne.statut} />
+                        {campagne.suspension && <Badge variant="danger">Suspendue</Badge>}
                         <Badge variant="success">{typeCampagne(campagne.conditions)}</Badge>
                     </div>
                     <p className="mt-2 flex items-center gap-1.5 text-sm text-gray-700">
@@ -68,6 +69,15 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
                 </div>
 
                 {campagne.description && <p className="text-sm whitespace-pre-line text-gray-700">{campagne.description}</p>}
+
+                {campagne.suspension && (
+                    <Section titre="Suspension" icon={<PauseCircle />}>
+                        <div className="space-y-1 rounded-brand border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800">
+                            <p className="font-medium">Suspendue le {formatDate(campagne.suspension.date)}</p>
+                            <p className="whitespace-pre-line">{campagne.suspension.motif}</p>
+                        </div>
+                    </Section>
+                )}
 
                 <Section titre="Calendrier" icon={<CalendarClock />}>
                     <Lignes
@@ -159,11 +169,13 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
 /**
  * Interrupteur du lien « Faire une demande d'hébergement » de la page de connexion étudiant :
  * le masquer ne change pas les dates de la campagne (le lien n'apparaît de toute façon que pendant la période ouverte).
+ * Désactivé pendant une suspension : le lien n'est alors pas proposé.
  */
 function LienDemande({ campagne }: { campagne: CampagneItem }) {
     const [envoi, setEnvoi] = useState(false);
-    const visible = !campagne.lien_demande_masque;
-    const url = campagne.urls.lienDemande;
+    const suspendue = campagne.suspension !== null;
+    const visible = !suspendue && !campagne.lien_demande_masque;
+    const url = suspendue ? null : campagne.urls.lienDemande;
 
     const basculer = (afficher: boolean) => {
         if (!url) return;
@@ -175,13 +187,15 @@ function LienDemande({ campagne }: { campagne: CampagneItem }) {
     };
 
     return (
-        <div className="flex items-start justify-between gap-4 rounded-brand border px-3.5 py-3">
+        <div className={cn('flex items-start justify-between gap-4 rounded-brand border px-3.5 py-3', suspendue && 'bg-gray-50 opacity-70')}>
             <div className="min-w-0">
                 <label htmlFor={`lien-demande-${campagne.id}`} className="text-sm font-medium text-gray-900">
                     Lien « Faire une demande d’hébergement »
                 </label>
                 <p className="mt-0.5 text-xs text-muted">
-                    {visible
+                    {suspendue
+                        ? 'Désactivé : la campagne est suspendue. Le lien n’est pas proposé sur la page de connexion jusqu’à sa reprise.'
+                        : visible
                         ? 'Affiché sur la page de connexion pendant la période d’admission.'
                         : 'Masqué sur la page de connexion, même pendant la période d’admission. Les dates ne changent pas.'}
                 </p>

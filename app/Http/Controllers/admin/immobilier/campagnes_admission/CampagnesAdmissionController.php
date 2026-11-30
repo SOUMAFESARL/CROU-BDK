@@ -704,6 +704,8 @@ class CampagnesAdmissionController extends Controller
                     'boursier' => $ligne['boursier'] ?? null,
                     'moyenne' => $ligne['moyenne'] ?? null,
                     'credits' => $ligne['credits'] ?? null,
+                    // Réadmission, catégorie C2 « Mérite par filière » : rang de l'étudiant au procès-verbal.
+                    'rang_pv' => $ligne['rang_pv'] ?? null,
                     'documents' => $pieces[(string) $etudiant->id_etudiant] ?? null,
                     'url' => $url('admin.hebergement.campagnes_admission.show', ['id' => $etudiant->id_etudiant]),
                     // Demande rendue recevable par dérogation : en tête de la liste provisoire, badge « Dérogé ».
@@ -1132,7 +1134,8 @@ class CampagnesAdmissionController extends Controller
                 [(string) $demande?->niveauEtudiantActuel?->name],
                 match ($volet) {
                     'readmission' => [
-                        ($ligne['categorie'] ?? null) ? $ligne['categorie']['code'].' · '.$ligne['categorie']['libelle'] : '',
+                        ($ligne['categorie'] ?? null) ? $ligne['categorie']['code'].' · '.$ligne['categorie']['libelle']
+                            .(($ligne['rang_pv'] ?? null) !== null ? ' (rang '.$ligne['rang_pv'].' au PV)' : '') : '',
                         $boursier($ligne),
                         $nombre($moyenne),
                         $nombre($credits),
@@ -1469,7 +1472,7 @@ class CampagnesAdmissionController extends Controller
         $classe = $recevabilite->classe($etudiant);
         if ($classe === $recevabilite::EN_ATTENTE) {
             $this->autoriserListe($request, 'commission_attente', 'view');
-            throw ValidationException::withMessages(['attente' => 'Cette demande est déjà en attente dans la décision de la commission.']);
+            throw ValidationException::withMessages(['attente' => 'Cette demande est déjà en attente dans le rapport de la commission.']);
         }
         if (!in_array($classe, [$recevabilite::VALIDEE, $recevabilite::RECEVABLE], true)) {
             throw ValidationException::withMessages(['attente' => 'Seule une demande recevable d’une liste provisoire ou une demande validée non approuvée peut être mise en attente.']);
@@ -1492,7 +1495,7 @@ class CampagnesAdmissionController extends Controller
             'updated_at' => now(),
         ]);
 
-        return redirect()->back()->with('success', 'Demande mise en attente : elle figure dans la décision de la commission.');
+        return redirect()->back()->with('success', 'Demande mise en attente : elle figure dans le rapport de la commission.');
     }
 
     /**
@@ -1693,7 +1696,11 @@ class CampagnesAdmissionController extends Controller
                         'urls' => [
                             'edit' => $lien('admin.hebergement.campagnes_admission.edit_campagne', $campagne),
                             'destroy' => $lien('admin.hebergement.campagnes_admission.destroy_campagne', $campagne),
-                            'lienDemande' => $lien('admin.hebergement.campagnes_admission.lien_demande_campagne', $campagne),
+                            'lienDemande' => $campagne->estSuspendue() ? null : $lien('admin.hebergement.campagnes_admission.lien_demande_campagne', $campagne),
+                            // Suspension proposée tant que la campagne n'est pas terminée ; reprise d'une campagne suspendue.
+                            'suspendre' => !$campagne->estSuspendue() && ($campagne->periode_fin === null || $campagne->periode_fin->gte(today()))
+                                ? $lien('admin.hebergement.campagnes_admission.suspendre_campagne', $campagne) : null,
+                            'reprendre' => $campagne->estSuspendue() ? $lien('admin.hebergement.campagnes_admission.reprendre_campagne', $campagne) : null,
                             'criteres' => $voirCriteres ? $vueCriteres->lienPage($admin, $campagne) : null,
                         ],
                     ];
@@ -1868,11 +1875,57 @@ class CampagnesAdmissionController extends Controller
     {
         $masque = $request->validate(['masque' => ['required', 'boolean']])['masque'];
         $campagne = Campagne::active()->findOrFail($id);
+        if ($campagne->estSuspendue()) {
+            return back()->with('error', 'Cette campagne est suspendue : le lien de la page de connexion est désactivé jusqu’à la reprise de la campagne.');
+        }
         $campagne->update(['lien_demande_masque' => (bool) $masque]);
 
         return back()->with('success', $masque
             ? 'Le lien « Faire une demande d’hébergement » est masqué sur la page de connexion.'
             : 'Le lien « Faire une demande d’hébergement » est de nouveau affiché sur la page de connexion.');
+    }
+
+    /**
+     * Suspend une campagne : motif obligatoire ; la date de clôture peut être avancée (au plus tard la date du jour).
+     * La page de connexion ne propose plus le lien de demande de cette campagne.
+     */
+    public function suspendreCampagne(Request $request, string $id): RedirectResponse
+    {
+        $donnees = $request->validate([
+            'motif' => ['required', 'string', 'min:5', 'max:1000'],
+            'periode_fin' => ['nullable', 'date', 'before_or_equal:today'],
+        ], [
+            'motif.required' => 'Indiquez le motif de la suspension.',
+            'motif.min' => 'Le motif doit contenir au moins 5 caractères.',
+            'motif.max' => 'Le motif ne doit pas dépasser 1 000 caractères.',
+            'periode_fin.date' => 'La nouvelle date de clôture n’est pas valide.',
+            'periode_fin.before_or_equal' => 'La nouvelle date de clôture ne peut pas dépasser la date du jour.',
+        ]);
+
+        try {
+            $campagne = $this->campagneService->suspendreCampagne($id, $donnees['motif'], $donnees['periode_fin'] ?? null, $request->user('admin')?->id_user);
+        } catch (ValidationException $e) {
+            if (array_key_exists('periode_fin', $e->errors())) {
+                throw $e;
+            }
+
+            return back()->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        return back()->with('success', 'Campagne suspendue'.(isset($donnees['periode_fin']) ? ', clôture au '.$campagne->periode_fin->format('d/m/Y') : '')
+            .'. Le lien « Faire une demande d’hébergement » est désactivé sur la page de connexion.');
+    }
+
+    /** Lève la suspension d'une campagne (dates inchangées). */
+    public function reprendreCampagne(string $id): RedirectResponse
+    {
+        try {
+            $this->campagneService->reprendreCampagne($id);
+        } catch (ValidationException $e) {
+            return back()->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        return back()->with('success', 'La campagne a repris. Le lien de la page de connexion suit de nouveau la période d’admission.');
     }
 
     /** Ligne de la liste des campagnes, avec tout ce qu'affiche le panneau de détail. */
@@ -1896,6 +1949,11 @@ class CampagnesAdmissionController extends Controller
             'date_validation_auto' => $date($campagne->date_validation_auto),
             // Lien « Faire une demande d'hébergement » masqué sur la page de connexion (dates inchangées).
             'lien_demande_masque' => (bool) $campagne->lien_demande_masque,
+            // Suspension (null : campagne non suspendue) ; elle désactive le lien de la page de connexion.
+            'suspension' => $campagne->suspendue_at ? [
+                'date' => $campagne->suspendue_at->toDateString(),
+                'motif' => (string) $campagne->motif_suspension,
+            ] : null,
             'criteres' => [
                 'moyenne_min' => $campagne->moyenne_min,
                 'pourcentage_validate' => $campagne->pourcentage_validate !== null ? (int) $campagne->pourcentage_validate : null,

@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
-/** Liste de procès-verbal importée (titre, campagne, fichier) : ses lignes rejoignent la liste globale. */
+/** Liste de procès-verbal importée (titre, campagnes, fichier) : ses lignes rejoignent la liste globale. */
 class ProcesVerbalImport extends Model
 {
     protected $table = 'proces_verbaux_imports';
@@ -36,9 +37,12 @@ class ProcesVerbalImport extends Model
         return $this->hasMany(ProcesVerbal::class, 'import_id', 'id_import');
     }
 
-    public function campagne(): BelongsTo
+    /** Table de liaison liste ↔ campagnes (une liste peut concerner plusieurs campagnes). */
+    public const TABLE_CAMPAGNES = 'proces_verbaux_import_campagnes';
+
+    public function campagnes(): BelongsToMany
     {
-        return $this->belongsTo(Campagne::class, 'campagne_id', 'id_campagne')->withTrashed();
+        return $this->belongsToMany(Campagne::class, self::TABLE_CAMPAGNES, 'import_id', 'campagne_id', 'id_import', 'id_campagne')->withTrashed();
     }
 
     public function auteur(): BelongsTo

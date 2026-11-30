@@ -5,6 +5,7 @@ namespace App\Http\Services\Eligibilite;
 use App\Http\Requests\DemandeHebergementRequest;
 use App\Http\Services\CatalogueSanctions;
 use App\Http\Services\NoteConduite;
+use App\Http\Services\ProcesVerbaux\ConcordanceProcesVerbal;
 use App\Models\Campagne;
 use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
@@ -23,6 +24,10 @@ use Illuminate\Support\Facades\Schema;
  * - Seuls les critères qui s'appliquent à la demande sont listés : un critère désactivé, un mérite d'un autre public
  *   (note du bac / crédits) ou un niveau sans âge maximum n'apparaissent pas.
  *
+ * - Concordance avec le PV (les deux volets) : les valeurs saisies par l'étudiant sont d'abord comparées à sa ligne du
+ *   procès-verbal de délibération, retrouvée par le matricule (`ConcordanceProcesVerbal`) ; un écart rend la demande
+ *   non conforme. Pas de critère pour un étudiant sans matricule, venant de la Terminale ou absent des PV de la campagne.
+ *
  * Chaque critère est comparé aux valeurs saisies par l'étudiant : `ok` (conforme), `nok` (non conforme),
  * `nd` (information non renseignée) ou `nv` (non vérifiable par cet agent). Le résultat est indicatif : il ne modifie
  * pas le dossier (la liste provisoire et `DossierWorkflow` décident).
@@ -38,6 +43,7 @@ class ConformiteDemande
         private CriteresCampagne $criteres,
         private CatalogueSanctions $sanctions,
         private NoteConduite $conduite,
+        private ConcordanceProcesVerbal $procesVerbal,
     ) {}
 
     /**
@@ -90,7 +96,7 @@ class ConformiteDemande
         $merites = $regles['admission']['merite'] ?? [];
         $precedent = $demande->niveauEtudiantPrecedent;
         $moyenne = $this->nombre($demande->moyenne);
-        $liste = [];
+        $liste = [$this->concordancePv($etudiant, $demande)];
 
         if ($precedent === null) {
             if (collect($merites)->contains(fn ($merite) => ! empty($merite['actif']))) {
@@ -124,7 +130,10 @@ class ConformiteDemande
     {
         $readmission = $regles['readmission'] ?? [];
         $depot = $demande->created_at ? Carbon::parse($demande->created_at)->format('d/m/Y') : null;
-        $liste = [$this->regle('Demande de réadmission', 'Obligatoire', $depot ? 'Déposée le '.$depot : 'Déposée', 'ok')];
+        $liste = [
+            $this->regle('Demande de réadmission', 'Obligatoire', $depot ? 'Déposée le '.$depot : 'Déposée', 'ok'),
+            $this->concordancePv($etudiant, $demande),
+        ];
 
         if (! empty($readmission['loyers']['actif'])) {
             $liste[] = $this->loyers((int) ($readmission['loyers']['mois_exiges'] ?? 0), $etudiant, $demande, $campagne);
@@ -142,6 +151,24 @@ class ConformiteDemande
         $liste[] = $this->sanctionsBloquantes($etudiant, $discipline);
 
         return array_values(array_filter($liste));
+    }
+
+    /** Valeurs saisies comparées à la ligne du PV du matricule ; null si le contrôle ne s'applique pas. */
+    private function concordancePv(Etudiant $etudiant, DemandeEtudiant $demande): ?array
+    {
+        $resultat = $this->procesVerbal->comparer($etudiant, $demande);
+        if ($resultat === null) {
+            return null;
+        }
+        $source = 'Valeurs du PV'.($resultat['import'] ? ' « '.$resultat['import'].' »' : '').($resultat['annee'] ? ' ('.$resultat['annee'].')' : '');
+        if ($resultat['ecarts'] === []) {
+            return $this->regle('Concordance avec le PV', $source, 'Valeurs saisies conformes au PV', 'ok');
+        }
+        $ecarts = collect($resultat['ecarts'])
+            ->map(fn (array $ecart) => $ecart['champ'].' : '.$ecart['etudiant'].' (PV : '.$ecart['pv'].')')
+            ->implode(' ; ');
+
+        return $this->regle('Concordance avec le PV', $source, 'Écart avec le PV — '.$ecarts, 'nok');
     }
 
     /** Âge maximum du niveau actuel (paramétrage général) ; null si ce niveau n'a pas de limite. */

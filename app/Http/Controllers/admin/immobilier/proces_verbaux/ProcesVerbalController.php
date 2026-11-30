@@ -9,17 +9,20 @@ use App\Models\ProcesVerbal;
 use App\Models\ProcesVerbalImport;
 use App\Services\AdminAccess;
 use App\Support\SimpleXlsx;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Page « Procès-verbaux » de la gestion hébergement : listes de délibération importées depuis Excel pour une campagne,
- * sous un titre. Vue « Étudiants » : toutes les lignes ; vue « Listes importées » : les listes importées, chacune
+ * Page « Procès-verbaux » de la gestion hébergement : listes de délibération importées depuis Excel pour une ou
+ * plusieurs campagnes, sous un titre. Vue « Étudiants » : toutes les lignes ; vue « Listes importées » : les listes importées, chacune
  * pouvant être retirée avec ses lignes. Voir docs/proces-verbaux.md.
  */
 class ProcesVerbalController extends Controller
@@ -35,48 +38,27 @@ class ProcesVerbalController extends Controller
     {
         $admin = $request->user('admin');
         $url = fn (string $route, mixed $parametres = []) => $this->access->allows($admin, self::ROUTE.$route) ? route(self::ROUTE.$route, $parametres) : null;
-        $vue = $request->query('vue') === 'historique' ? 'historique' : 'liste';
-        $campagnes = $this->campagnes();
-        $importees = ProcesVerbalImport::query()->distinct()->pluck('campagne_id')->map(fn ($id) => (string) $id);
-
-        // Campagne affichée : celle demandée, sinon la plus récente qui a des listes importées.
-        $campagne = (string) $request->query('campagne', '');
-        if ($campagne !== self::TOUTES && ! $campagnes->contains('id', $campagne)) {
-            $campagne = (string) ($campagnes->first(fn (array $c) => $importees->contains($c['id']))['id'] ?? self::TOUTES);
-        }
-        $parCampagne = fn (Builder $q) => $q->when($campagne !== self::TOUTES, fn (Builder $w) => $w->where('campagne_id', $campagne));
-
-        $listes = $parCampagne(ProcesVerbalImport::query())->orderByDesc('created_at')->get(['id_import', 'titre']);
-        $liste = (string) $request->query('liste', '');
-        $liste = $listes->contains('id_import', $liste) ? $liste : '';
-
-        $base = $parCampagne(ProcesVerbal::query())->when($liste !== '', fn (Builder $q) => $q->where('import_id', $liste));
-        $filieres = (clone $base)->distinct()->orderBy('filiere')->pluck('filiere')->values();
-        $niveaux = (clone $base)->distinct()->orderBy('niveau')->pluck('niveau')->values();
-        $filtres = [
-            'vue' => $vue,
-            'campagne' => $campagne,
-            'liste' => $liste,
-            'filiere' => $this->choix($request, 'filiere', $filieres, 150),
-            'niveau' => $this->choix($request, 'niveau', $niveaux, 100),
-            'q' => mb_substr(trim((string) $request->query('q', '')), 0, 100),
-        ];
-
+        [$campagnes, $campagne, $listes, $parCampagne, $base, $filtres] = $this->contexte($request);
+        $vue = $filtres['vue'];
         $libelles = $campagnes->pluck('libelle', 'id');
 
         return Inertia::render('Admin/Hebergement/ProcesVerbaux/Index', [
             'lignes' => $vue === 'liste' ? $this->lignes($base, $filtres, $this->access->allows($admin, self::ROUTE.'destroy')) : null,
-            'historique' => $vue === 'historique' ? $this->historique($parCampagne, $libelles, $this->access->allows($admin, self::ROUTE.'destroy_import')) : null,
+            // Téléchargement de la liste globale filtrée ; null sans le droit (bouton absent).
+            'exports' => $vue === 'liste' && $this->access->allows($admin, self::ROUTE.'export')
+                ? collect(['excel', 'pdf'])->mapWithKeys(fn (string $format) => [$format => route(self::ROUTE.'export', ['format' => $format, ...array_filter(Arr::except($filtres, ['vue', 'filieres', 'niveaux']))])])->all()
+                : null,
+            'historique' => $vue === 'historique' ? $this->historique($parCampagne(ProcesVerbalImport::query(), 'id_import'), $campagne, $libelles, $this->access->allows($admin, self::ROUTE.'destroy_import')) : null,
             'compteurs' => [
-                'lignes' => $parCampagne(ProcesVerbal::query())->count(),
+                'lignes' => $parCampagne(ProcesVerbal::query(), 'import_id')->count(),
                 'listes' => $listes->count(),
             ],
-            'filters' => $filtres,
+            'filters' => Arr::except($filtres, ['filieres', 'niveaux']),
             'options' => [
                 'campagnes' => $campagnes->values(),
                 'listes' => $listes->map(fn (ProcesVerbalImport $l) => ['id' => $l->id_import, 'titre' => $l->titre])->values(),
-                'filieres' => $filieres,
-                'niveaux' => $niveaux,
+                'filieres' => $filtres['filieres'],
+                'niveaux' => $filtres['niveaux'],
             ],
             'import' => session('import_rapport'),
             'urls' => [
@@ -87,8 +69,46 @@ class ProcesVerbalController extends Controller
         ]);
     }
 
-    /** Liste globale : lignes de toutes les listes importées (filtres compris). */
-    private function lignes(Builder $base, array $filtres, bool $suppression)
+    /**
+     * Filtres de l'écran et des exports : campagne (demandée, sinon la plus récente qui a des listes importées), liste,
+     * filière, niveau, recherche (+ valeurs proposées `filieres` et `niveaux`).
+     * Retourne [campagnes, campagne, listes, filtre par campagne, requête de base, filtres].
+     */
+    private function contexte(Request $request): array
+    {
+        $campagnes = $this->campagnes();
+        $importees = DB::table(ProcesVerbalImport::TABLE_CAMPAGNES)->distinct()->pluck('campagne_id')->map(fn ($id) => (string) $id);
+
+        $campagne = (string) $request->query('campagne', '');
+        if ($campagne !== self::TOUTES && ! $campagnes->contains('id', $campagne)) {
+            $campagne = (string) ($campagnes->first(fn (array $c) => $importees->contains($c['id']))['id'] ?? self::TOUTES);
+        }
+        // Une liste (et ses lignes) relève de chacune des campagnes auxquelles elle est rattachée.
+        $parCampagne = fn (Builder $q, string $colonne) => $q->when($campagne !== self::TOUTES, fn (Builder $w) => $w
+            ->whereIn($colonne, DB::table(ProcesVerbalImport::TABLE_CAMPAGNES)->select('import_id')->where('campagne_id', $campagne)));
+
+        $listes = $parCampagne(ProcesVerbalImport::query(), 'id_import')->orderByDesc('created_at')->get(['id_import', 'titre']);
+        $liste = (string) $request->query('liste', '');
+        $liste = $listes->contains('id_import', $liste) ? $liste : '';
+
+        $base = $parCampagne(ProcesVerbal::query(), 'import_id')->when($liste !== '', fn (Builder $q) => $q->where('import_id', $liste));
+        $filieres = (clone $base)->distinct()->orderBy('filiere')->pluck('filiere')->values();
+        $niveaux = (clone $base)->distinct()->orderBy('niveau')->pluck('niveau')->values();
+
+        return [$campagnes, $campagne, $listes, $parCampagne, $base, [
+            'vue' => $request->query('vue') === 'historique' ? 'historique' : 'liste',
+            'campagne' => $campagne,
+            'liste' => $liste,
+            'filiere' => $this->choix($request, 'filiere', $filieres, 150),
+            'niveau' => $this->choix($request, 'niveau', $niveaux, 100),
+            'q' => mb_substr(trim((string) $request->query('q', '')), 0, 100),
+            'filieres' => $filieres,
+            'niveaux' => $niveaux,
+        ]];
+    }
+
+    /** Lignes de la liste globale, filtres et ordre de l'écran compris (filière, niveau, rang, nom). */
+    private function requeteLignes(Builder $base, array $filtres): Builder
     {
         return (clone $base)->with('import:id_import,titre')
             ->when($filtres['filiere'] !== '', fn (Builder $q) => $q->where('filiere', $filtres['filiere']))
@@ -97,11 +117,18 @@ class ProcesVerbalController extends Controller
                 ->where('matricule', 'like', '%'.$filtres['q'].'%')
                 ->orWhere('nom', 'like', '%'.$filtres['q'].'%')
                 ->orWhere('prenoms', 'like', '%'.$filtres['q'].'%')))
-            ->orderBy('filiere')->orderBy('niveau')->orderByRaw('rang is null')->orderBy('rang')->orderBy('nom')->orderBy('prenoms')
-            ->paginate(15)->withQueryString()
+            ->orderBy('filiere')->orderBy('niveau')->orderByRaw('rang is null')->orderBy('rang')->orderBy('nom')->orderBy('prenoms');
+    }
+
+    /** Liste globale : lignes de toutes les listes importées (filtres compris). */
+    private function lignes(Builder $base, array $filtres, bool $suppression)
+    {
+        return $this->requeteLignes($base, $filtres)
+            ->paginate(50)->withQueryString()
             ->through(fn (ProcesVerbal $pv) => [
                 'id' => $pv->id_proces_verbal,
                 'matricule' => $pv->matricule,
+                'civilite' => $pv->civilite,
                 'nom' => $pv->nom,
                 'prenoms' => $pv->prenoms,
                 'filiere' => $pv->filiere,
@@ -109,6 +136,7 @@ class ProcesVerbalController extends Controller
                 'rang' => $pv->rang,
                 'moyenne' => $pv->moyenne,
                 'pourcentage_ue' => $pv->pourcentage_ue,
+                'credits_valides' => $pv->credits_valides,
                 'annee' => $pv->annee,
                 'liste' => $pv->import?->titre,
                 'url_supprimer' => $suppression ? route(self::ROUTE.'destroy', $pv->id_proces_verbal) : null,
@@ -116,21 +144,83 @@ class ProcesVerbalController extends Controller
     }
 
     /** Historique : listes importées, la plus récente d'abord. */
-    private function historique(\Closure $parCampagne, Collection $libelles, bool $retrait)
+    private function historique(Builder $imports, string $campagne, Collection $libelles, bool $retrait)
     {
-        return $parCampagne(ProcesVerbalImport::query())->with('auteur:id_user,name')->withCount('lignes')
+        return $imports->with(['auteur:id_user,name', 'campagnes:id_campagne'])->withCount('lignes')
             ->orderByDesc('created_at')->paginate(15)->withQueryString()
-            ->through(fn (ProcesVerbalImport $import) => [
-                'id' => $import->id_import,
-                'titre' => $import->titre,
-                'campagne' => $libelles[(string) $import->campagne_id] ?? 'Campagne supprimée',
-                'fichier' => $import->fichier,
-                'lignes' => (int) $import->lignes_count,
-                'importe_par' => $import->auteur?->name,
-                'importe_le' => $import->created_at?->format('Y-m-d H:i'),
-                'url_lignes' => route(self::ROUTE.'index', ['campagne' => $import->campagne_id, 'liste' => $import->id_import]),
-                'url_retirer' => $retrait ? route(self::ROUTE.'destroy_import', $import->id_import) : null,
-            ]);
+            ->through(function (ProcesVerbalImport $import) use ($campagne, $libelles, $retrait) {
+                // Campagnes de la liste, dans l'ordre du filtre (la plus récente d'abord).
+                $rang = $libelles->keys()->flip();
+                $ids = $import->campagnes->map(fn ($c) => (string) $c->id_campagne)->sortBy(fn (string $id) => $rang[$id] ?? PHP_INT_MAX)->values();
+
+                return [
+                    'id' => $import->id_import,
+                    'titre' => $import->titre,
+                    'campagnes' => $ids->map(fn (string $id) => $libelles[$id] ?? 'Campagne supprimée')->values(),
+                    'fichier' => $import->fichier,
+                    'lignes' => (int) $import->lignes_count,
+                    'importe_par' => $import->auteur?->name,
+                    'importe_le' => $import->created_at?->format('Y-m-d H:i'),
+                    // Lignes de la liste, sous la campagne affichée si la liste en relève.
+                    'url_lignes' => route(self::ROUTE.'index', ['campagne' => $ids->contains($campagne) ? $campagne : self::TOUTES, 'liste' => $import->id_import]),
+                    'url_retirer' => $retrait ? route(self::ROUTE.'destroy_import', $import->id_import) : null,
+                ];
+            });
+    }
+
+    /**
+     * Téléchargement de la liste globale telle qu'affichée (campagne, liste, filière, niveau, recherche) : classeur
+     * Excel, ou PDF à imprimer ouvert dans un nouvel onglet.
+     */
+    public function export(Request $request, string $format)
+    {
+        [$campagnes, $campagne, $listes, , $base, $filtres] = $this->contexte($request);
+        $excel = $format === 'excel';
+        $entetes = ['N°', 'Matricule', 'Civilité', 'Nom', 'Prénoms', 'Filière', 'Niveau', 'Rang', 'Moyenne', '% d’UE validées', 'Crédits validés', 'Année', 'Liste'];
+        $lignes = $this->requeteLignes($base, $filtres)->get()->values()
+            ->map(fn (ProcesVerbal $pv, int $index) => [
+                $index + 1,
+                (string) $pv->matricule,
+                (string) $pv->civilite,
+                (string) $pv->nom,
+                (string) $pv->prenoms,
+                (string) $pv->filiere,
+                (string) $pv->niveau,
+                $pv->rang ?? '',
+                // Excel : valeurs numériques ; PDF : format français.
+                $excel ? $pv->moyenne : $this->decimal($pv->moyenne),
+                $excel ? $pv->pourcentage_ue : $this->decimal($pv->pourcentage_ue).' %',
+                $pv->credits_valides === null ? '' : ($excel ? $pv->credits_valides : $pv->credits_valides.'/60'),
+                (string) $pv->annee,
+                (string) $pv->import?->titre,
+            ])->all();
+
+        $libelle = $campagne === self::TOUTES ? null : $campagnes->firstWhere('id', $campagne)['libelle'];
+        $titreListe = $filtres['liste'] !== '' ? $listes->firstWhere('id_import', $filtres['liste'])?->titre : null;
+        $fichier = 'proces-verbaux-'.Str::slug($titreListe ?? $libelle ?? 'toutes-campagnes').'-'.now()->format('Ymd');
+        if ($excel) {
+            return SimpleXlsx::download($fichier.'.xlsx', 'Procès-verbaux', $entetes, $lignes);
+        }
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Procès-verbaux de délibération'.($titreListe ? ' — '.$titreListe : ''),
+            'campagne' => $libelle ?? 'toutes campagnes',
+            'precisions' => implode(' · ', array_filter([
+                $filtres['filiere'] !== '' ? 'Filière '.$filtres['filiere'] : null,
+                $filtres['niveau'] !== '' ? 'Niveau '.$filtres['niveau'] : null,
+                $filtres['q'] !== '' ? 'Recherche « '.$filtres['q'].' »' : null,
+            ])),
+            'entetes' => $entetes,
+            'lignes' => $lignes,
+            'resume' => 'étudiant(s)',
+            'vide' => 'Aucun étudiant dans cette liste.',
+            'pied' => 'Extrait des listes de délibération importées.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf');
+    }
+
+    private function decimal(?float $valeur): string
+    {
+        return $valeur === null ? '' : number_format($valeur, 2, ',', ' ');
     }
 
     /** Modèle Excel de l'import : en-têtes seuls, une ligne par étudiant. */
@@ -143,22 +233,32 @@ class ProcesVerbalController extends Controller
     {
         $donnees = $request->validate([
             'titre' => ['required', 'string', 'max:150'],
-            'campagne_id' => ['required', 'string', Rule::exists('campagne', 'id_campagne')->whereNull('deleted_at')],
+            // Une ou plusieurs campagnes ; erreurs rattachées au champ `campagnes` (et non `campagnes.N`).
+            'campagnes' => ['bail', 'required', 'array', 'max:50', function (string $attribut, mixed $valeur, \Closure $echec) {
+                $ids = array_unique(array_filter((array) $valeur, 'is_string'));
+                if (! $ids || count($ids) !== count((array) $valeur)) {
+                    $echec('Choisissez au moins une campagne, sans doublon.');
+                } elseif (Campagne::query()->whereIn('id_campagne', $ids)->count() !== count($ids)) {
+                    $echec('Une des campagnes choisies n’existe plus.');
+                }
+            }],
             // `mimes` inclut zip : un .xlsx produit hors Excel est souvent détecté comme une archive ZIP.
             'fichier' => ['required', 'file', 'extensions:csv,txt,xlsx', 'mimes:csv,txt,xlsx,zip', 'max:10240'],
         ], [
             'titre.required' => 'Donnez un titre à la liste.',
             'titre.max' => 'Le titre ne doit pas dépasser 150 caractères.',
-            'campagne_id.required' => 'Choisissez la campagne concernée.',
-            'campagne_id.exists' => 'Cette campagne n’existe plus.',
+            'campagnes.required' => 'Choisissez au moins une campagne.',
+            'campagnes.array' => 'Choisissez au moins une campagne.',
+            'campagnes.max' => 'Choisissez 50 campagnes au maximum.',
             'fichier.required' => 'Choisissez un fichier .xlsx ou .csv.',
             'fichier.extensions' => 'Formats acceptés : .xlsx ou .csv.',
             'fichier.mimes' => 'Formats acceptés : .xlsx ou .csv.',
             'fichier.max' => 'Le fichier dépasse 10 Mo.',
         ]);
 
-        $resultat = $import->importer($request->file('fichier'), trim($donnees['titre']), $donnees['campagne_id'], $request->user('admin')?->getKey());
-        $retour = redirect()->route(self::ROUTE.'index', ['campagne' => $donnees['campagne_id']]);
+        $campagneIds = array_values($donnees['campagnes']);
+        $resultat = $import->importer($request->file('fichier'), trim($donnees['titre']), $campagneIds, $request->user('admin')?->getKey());
+        $retour = redirect()->route(self::ROUTE.'index', ['campagne' => $campagneIds[0]]);
 
         if ($resultat['import'] === null) {
             return $retour->with('import_rapport', ['message' => 'Aucune ligne n’a été importée : la liste n’a pas été créée.', 'lignes' => $resultat['refusees']]);
@@ -183,8 +283,9 @@ class ProcesVerbalController extends Controller
     public function destroyImport(string $import): RedirectResponse
     {
         $liste = ProcesVerbalImport::query()->findOrFail($import);
-        $supprimees = \Illuminate\Support\Facades\DB::transaction(function () use ($liste) {
+        $supprimees = DB::transaction(function () use ($liste) {
             $supprimees = $liste->lignes()->delete();
+            $liste->campagnes()->detach();
             $liste->delete();
 
             return $supprimees;

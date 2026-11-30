@@ -87,7 +87,7 @@ const TITRES: Record<Filtre, string> = {
     recevables: 'Demandes recevables',
     rejetees: 'Demandes irrecevables',
     refusees: 'Demandes refusées',
-    validees: 'Décision de la commission',
+    validees: 'Rapport de la commission',
     definitives: 'Listes définitives',
 };
 
