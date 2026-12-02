@@ -315,9 +315,23 @@ export function CiteForm({ item, campusId, typesCite, users, reglements, submitU
                 cancelUrl={cancelUrl}
                 submitting={submitting}
                 submitLabel={isEdit ? 'Enregistrer les modifications' : 'Enregistrer la cité'}
-                submitDisabled={!submitUrl || manquants.length > 0}
+                submitDisabled={!submitUrl}
             >
                 {unknownError && <FormAlert>{unknownError}</FormAlert>}
+                {wizard.isLast && submitUrl && manquants.length > 0 && (
+                    <div role="alert" className="rounded-brand border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                        <p className="font-semibold">Champs obligatoires à compléter</p>
+                        <ul className="mt-1 list-disc pl-5">
+                            {manquants.map(({ cle, libelle, etape }) => (
+                                <li key={cle}>
+                                    <button type="button" className="text-left underline" onClick={() => wizard.goTo(etape)}>
+                                        {STEPS[etape].label} · {libelle}
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
                 {!submitUrl && <FormAlert>Vous n’avez pas le droit d’enregistrer cette cité.</FormAlert>}
 
                 {wizard.current === 0 && (

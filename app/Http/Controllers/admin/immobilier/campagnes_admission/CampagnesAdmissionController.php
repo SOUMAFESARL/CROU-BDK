@@ -639,6 +639,18 @@ class CampagnesAdmissionController extends Controller
             $validationGroupee = [
                 'url' => route('admin.hebergement.campagnes_admission.liste_provisoire_valider', ['volet' => $liste] + $choixCampagne),
                 'nombre' => $nombre,
+                'blocage' => match (true) {
+                    $campagne->statut !== 'active' => 'La campagne sélectionnée est inactive. Sélectionnez une campagne active pour valider la liste.',
+                    $places === null => 'Renseignez le nombre de places dans les critères Admission de la campagne avant de valider la liste.',
+                    default => null,
+                },
+                'pv' => [
+                    'utilisateurs' => \App\Models\User::query()->orderBy('name')->get(['id_user', 'name'])
+                        ->map(fn ($user) => ['value' => (string) $user->getKey(), 'label' => $user->name])->values(),
+                    'etablissement' => $this->etablissementPvCommission(),
+                    'annee' => (string) $campagne->annee_campagne,
+                    'date' => now()->toDateString(),
+                ],
                 // null : aucune place renseignée dans les critères en vigueur (validation groupée impossible).
                 'validees' => $places === null ? null : min($places, $nombre),
                 'attente' => $places === null ? null : max(0, $nombre - $places),
@@ -758,6 +770,16 @@ class CampagnesAdmissionController extends Controller
             'exports' => $exports,
             'approbation' => $approbation,
             'validationGroupee' => $validationGroupee,
+            'procesVerbaux' => $type === 'validee' && $campagne && Schema::hasTable('commission_admission_pvs')
+                ? DB::table('commission_admission_pvs')->where('campagne_id', $campagne->getKey())
+                    ->when($voletFiltre, fn ($query) => $query->where('volet', $voletFiltre))
+                    ->orderByDesc('id')->get(['id', 'reference', 'created_at'])
+                    ->map(fn ($pv) => [
+                        'reference' => $pv->reference,
+                        'date' => Carbon::parse($pv->created_at)->format('d/m/Y'),
+                        'url' => route(AdmissionPermissions::ROUTE.'commission_pv_pdf', ['pv' => $pv->id]),
+                    ])
+                : [],
             // Listes définitives : publication de l'onglet ouvert (`url` : bouton « Publier » des deux onglets, sur « Demandes
             // validées » seulement, null une fois tout publié ou sans droit) ; null ailleurs.
             'publication' => $publication,
@@ -1385,6 +1407,47 @@ class CampagnesAdmissionController extends Controller
      * `DossierWorkflow`), les demandes suivantes passent dans la « File d'attente ». Une demande que le workflow refuse
      * de valider reste dans la liste provisoire et laisse sa place à la suivante ; le message en donne le motif.
      */
+    public function pdfPvCommission(Request $request, int $pv)
+    {
+        abort_unless(app(AdmissionPermissions::class)->sections($request->user('admin'), 'validees') !== [], 403);
+        $rapport = DB::table('commission_admission_pvs')->where('id', $pv)->first();
+        abort_unless($rapport, 404);
+
+        $contenu = json_decode($rapport->contenu, true, flags: JSON_THROW_ON_ERROR);
+
+        $selections = collect($contenu['utilisateurs'] ?? [])->only([
+            'president', 'secretaire', 'presents', 'absents_excuses', 'absents_non_excuses',
+        ]);
+        if ($selections->isNotEmpty()) {
+            $personnes = \App\Models\User::withTrashed()->with(['genre', 'role'])
+                ->whereKey($selections->flatten()->unique()->all())->get()->keyBy('id_user');
+
+            foreach ($selections as $champ => $selection) {
+                $noms = explode("\n", (string) ($contenu[$champ] ?? ''));
+                foreach ((array) $selection as $index => $id) {
+                    $personne = $personnes->get($id);
+                    if ($personne && filled($noms[$index] ?? null)) {
+                        $civilite = mb_strtolower(trim((string) $personne->genre?->name));
+                        $titre = $civilite === 'homme' ? 'Monsieur' : 'Madame';
+                        $role = trim((string) $personne->role?->name);
+                        $noms[$index] = ($role !== '' ? $role.' – ' : '').$titre.' '.$noms[$index];
+                    }
+                }
+                $contenu[$champ] = implode("\n", $noms);
+            }
+        }
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.commission-admission-pv', compact('rapport', 'contenu'))
+            ->setPaper('a4')
+            ->stream(Str::slug($rapport->reference).'.pdf', ['Attachment' => false])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function etablissementPvCommission(): string
+    {
+        return (string) (systemConfig('app_name') ?: config('app.name', 'CROU'));
+    }
+
     public function validerListeProvisoire(Request $request, string $volet): RedirectResponse
     {
         $this->autoriserListe($request, 'provisoire_'.$volet, 'valider');
@@ -1399,6 +1462,47 @@ class CampagnesAdmissionController extends Controller
         }
         if ($campagne->statut !== 'active') {
             $erreur('La campagne n’est plus active.');
+        }
+        $pv = $volet === 'admission' ? $request->validate([
+            'pv' => ['required', 'array'],
+            'pv.objet' => ['required', 'string', 'max:255'],
+            'pv.date' => ['required', 'date_format:Y-m-d'],
+            'pv.lieu' => ['required', 'string', 'max:255'],
+            'pv.heure_debut' => ['required', 'date_format:H:i'],
+            'pv.heure_fin' => ['required', 'date_format:H:i', 'after:pv.heure_debut'],
+            'pv.president' => ['required', 'string', \Illuminate\Validation\Rule::exists('users', 'id_user')->withoutTrashed()],
+            'pv.secretaire' => ['required', 'string', \Illuminate\Validation\Rule::exists('users', 'id_user')->withoutTrashed()],
+            'pv.nature' => ['required', 'in:ordinaire,extraordinaire'],
+            'pv.contexte' => ['required', 'string', 'max:10000'],
+            'pv.presents' => ['required', 'array', 'min:1'],
+            'pv.presents.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::exists('users', 'id_user')->withoutTrashed()],
+            'pv.absents_excuses' => ['nullable', 'array'],
+            'pv.absents_excuses.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::exists('users', 'id_user')->withoutTrashed()],
+            'pv.absents_non_excuses' => ['nullable', 'array'],
+            'pv.absents_non_excuses.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::exists('users', 'id_user')->withoutTrashed()],
+            'pv.invites' => ['nullable', 'string', 'max:10000'],
+            'pv.ordre_jour' => ['required', 'string', 'max:10000'],
+            'pv.deroulement' => ['required', 'string', 'max:10000'],
+            'pv.decisions' => ['required', 'string', 'max:10000'],
+            'pv.recommandations' => ['nullable', 'string', 'max:10000'],
+            'pv.divers' => ['nullable', 'string', 'max:10000'],
+        ])['pv'] : null;
+
+
+        if ($pv !== null) {
+            $pv['etablissement'] = $this->etablissementPvCommission();
+            $pv['annee'] = (string) $campagne->annee_campagne;
+            $roles = ['president', 'secretaire'];
+            $groupes = ['presents', 'absents_excuses', 'absents_non_excuses'];
+            $selections = collect([...$roles, ...$groupes])->mapWithKeys(fn ($champ) => [$champ => $pv[$champ] ?? []]);
+            $noms = \App\Models\User::whereKey($selections->flatten()->unique()->all())->pluck('name', 'id_user');
+            $pv['utilisateurs'] = $selections->all();
+            foreach ($roles as $champ) {
+                $pv[$champ] = $noms->get($pv[$champ]);
+            }
+            foreach ($groupes as $champ) {
+                $pv[$champ] = collect($selections[$champ])->map(fn ($id) => $noms->get($id))->implode("\n");
+            }
         }
         // Un seul traitement à la fois par liste (double clic, deux agents) : les places ne sont pas attribuées deux fois.
         $verrou = \Illuminate\Support\Facades\Cache::lock('liste-provisoire-valider-'.$campagne->getKey().'-'.$volet, 600);
@@ -1421,35 +1525,65 @@ class CampagnesAdmissionController extends Controller
             if ($demandes === []) {
                 $erreur('Aucune demande à valider dans cette liste.');
             }
-            $workflow = app(DossierWorkflow::class);
-            [$validees, $attente, $echecs] = [0, [], []];
-            foreach ($demandes as $id) {
-                if ($validees >= $places) {
-                    $attente[] = $id;
+            [$validees, $attenteEnregistree, $echecs, $referencePv] = DB::transaction(function () use ($request, $demandes, $places, $volet, $campagne, $pv, $erreur) {
+                $workflow = app(DossierWorkflow::class);
+                [$validees, $attente, $echecs] = [0, [], []];
+                foreach ($demandes as $id) {
+                    if ($validees >= $places) {
+                        $attente[] = $id;
 
-                    continue;
+                        continue;
+                    }
+                    try {
+                        $workflow->admin($id, 'eligible', null, [], ['provisoire_'.$volet, 'valider']);
+                        $validees++;
+                    } catch (ValidationException $exception) {
+                        $echecs[] = (string) collect($exception->errors())->flatten()->first();
+                    }
                 }
-                try {
-                    $workflow->admin($id, 'eligible', null, [], ['provisoire_'.$volet, 'valider']);
-                    $validees++;
-                } catch (ValidationException $exception) {
-                    $echecs[] = (string) collect($exception->errors())->flatten()->first();
+                $attenteEnregistree = 0;
+                foreach (array_chunk($attente, 500) as $lot) {
+                    $attenteEnregistree += DB::table('demande')->whereIn('id_demande', $lot)
+                        ->whereIn('etat_dossier', \App\Http\Services\Eligibilite\RecevabiliteDemandes::ETATS_ATTENTE)
+                        ->update(['date_attente_commission' => now(), 'attente_commission_par' => (string) $request->user('admin')?->getKey(), 'updated_at' => now()]);
                 }
-            }
-            foreach (array_chunk($attente, 500) as $lot) {
-                DB::table('demande')->whereIn('id_demande', $lot)
-                    ->whereIn('etat_dossier', \App\Http\Services\Eligibilite\RecevabiliteDemandes::ETATS_ATTENTE)
-                    ->update(['date_attente_commission' => now(), 'attente_commission_par' => (string) $request->user('admin')?->getKey(), 'updated_at' => now()]);
-            }
+
+                if ($validees === 0 && $attenteEnregistree === 0) {
+                    $erreur('Aucune demande n’a pu être validée : '.($echecs[0] ?? 'Veuillez réessayer.'));
+                }
+
+                $referencePv = null;
+                if ($pv !== null) {
+                    $id = DB::table('commission_admission_pvs')->insertGetId([
+                        'campagne_id' => (string) $campagne->getKey(),
+                        'volet' => $volet,
+                        'reference' => '',
+                        'contenu' => json_encode($pv, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                        'demandes_validees' => $validees,
+                        'demandes_en_attente' => $attenteEnregistree,
+                        'demandes_en_echec' => count($echecs),
+                        'valide_par' => (string) $request->user('admin')?->getKey(),
+                        'created_at' => now(),
+                    ]);
+                    $referencePv = sprintf('PV-%04d/%s/CROU', $id, substr($pv['date'], 0, 4));
+                    $pv['reference'] = $referencePv;
+                    DB::table('commission_admission_pvs')->where('id', $id)->update([
+                        'reference' => $referencePv,
+                        'contenu' => json_encode($pv, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                    ]);
+                }
+
+                return [$validees, $attenteEnregistree, $echecs, $referencePv];
+            });
         } finally {
             $verrou->release();
         }
-        if ($validees === 0 && $attente === []) {
-            $erreur('Aucune demande n’a pu être validée : '.$echecs[0]);
-        }
-        $message = $validees.' demande(s) validée(s), '.count($attente).' demande(s) en file d’attente.';
+        $message = $validees.' demande(s) validée(s), '.$attenteEnregistree.' demande(s) en file d’attente.';
         if ($echecs) {
             $message .= ' '.count($echecs).' demande(s) restée(s) dans la liste provisoire : '.$echecs[0];
+        }
+        if ($referencePv !== null) {
+            $message .= ' PV '.$referencePv.' enregistré.';
         }
         $choix = $request->query('campagne') ? ['campagne' => (string) $campagne->getKey()] : [];
         $commission = app(AdmissionPermissions::class)->url($request->user('admin'), 'validees', ['type' => $volet] + $choix);

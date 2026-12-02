@@ -215,6 +215,7 @@ class dashboardController extends Controller
                 'lieuNaissance' => $student->lieu_naissance,
                 'nationalite' => $student->nationalite ? mb_convert_case($student->nationalite, MB_CASE_TITLE) : null,
                 'faculte' => $student->faculte,
+                'niveauPrecedent' => $student->derniereDemande?->niveauEtudiantPrecedent?->name,
                 'email1' => $student->email1,
             ],
             'coordonnees' => [

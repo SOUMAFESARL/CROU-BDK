@@ -14,25 +14,7 @@ class EquipmentAllocationController extends Controller
 {
     public function index(Request $request, AdminAccess $access)
     {
-        $filters = $request->validate([
-            'cite_id' => 'nullable|string', 'batiment_id' => 'nullable|string', 'chambre_id' => 'nullable|string',
-            'statut' => 'nullable|string', 'q' => 'nullable|string|max:100',
-        ]);
-        $statut = in_array($filters['statut'] ?? null, ['actives', 'retournees', 'a_reparer'], true) ? $filters['statut'] : 'actives';
-        $recherche = trim($filters['q'] ?? '');
-
-        $query = EquipementAffectation::with(['equipement', 'cite', 'batiment', 'chambre'])->latest();
-        foreach (['cite_id', 'batiment_id', 'chambre_id'] as $key) {
-            if (!empty($filters[$key])) $query->where($key, $filters[$key]);
-        }
-        match ($statut) {
-            'retournees' => $query->whereNotNull('returned_at'),
-            'a_reparer' => $query->whereNull('returned_at')->where('etat', '!=', 'bon'),
-            default => $query->whereNull('returned_at'),
-        };
-        if ($recherche !== '') {
-            $query->whereHas('equipement', fn ($q) => $q->where('name', 'like', '%'.$recherche.'%'));
-        }
+        [$query, $filters, $statut, $recherche] = $this->listeFiltree($request);
 
         $actives = EquipementAffectation::whereNull('returned_at');
         $equipements = Equipement::with('mouvements')->orderBy('name')->get();
@@ -68,10 +50,13 @@ class EquipmentAllocationController extends Controller
                 'name' => $batiment->name ?? $batiment->code ?? (string) $batiment->id_batiment,
                 'cite_id' => (string) $batiment->cite_id,
             ])->values(),
-            'chambres' => Chambre::whereNotNull('numero_chambre')->get()->map(fn ($chambre) => [
+            'chambres' => Chambre::with(['equipementAffectations' => fn ($query) => $query->whereNull('returned_at')])
+                ->whereNotNull('numero_chambre')->get()->map(fn ($chambre) => [
                 'id' => (string) $chambre->id_chambre,
                 'numero' => (string) $chambre->numero_chambre,
                 'batiment_id' => (string) $chambre->batiment_id,
+                'cite_id' => (string) $chambre->cite_id,
+                'equipements' => $chambre->equipementAffectations->pluck('equipement_id')->map(fn ($id) => (string) $id)->unique()->values(),
             ])->values(),
             'statut' => $statut,
             'filters' => ['q' => $recherche, 'cite_id' => (string) ($filters['cite_id'] ?? '')],
@@ -86,12 +71,80 @@ class EquipmentAllocationController extends Controller
             'urls' => [
                 'index' => route('admin.hebergement.equipements.affectations.index'),
                 'catalogue' => $url('admin.hebergement.equipements.index'),
+                'pdf' => $url('admin.hebergement.equipements.affectations.pdf', array_replace($filters, [
+                    'statut' => $statut,
+                    'q' => $recherche !== '' ? $recherche : null,
+                ])),
                 'store' => $url('admin.hebergement.equipements.affectations.store'),
                 'filtres' => collect(['actives', 'a_reparer', 'retournees'])->mapWithKeys(fn ($filtre) => [
                     $filtre => route('admin.hebergement.equipements.affectations.index', $parametres + ['statut' => $filtre]),
                 ]),
             ],
         ]);
+    }
+
+    public function pdf(Request $request, AdminAccess $access)
+    {
+        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.equipements.affectations.pdf'), 403);
+
+        [$query, , $statut] = $this->listeFiltree($request);
+        $affectations = $query->get();
+        $lignes = $affectations->map(fn (EquipementAffectation $item, int $index) => [
+            $index + 1,
+            $item->equipement?->name,
+            $item->cite?->name,
+            $item->batiment?->name ?? $item->batiment?->code,
+            $item->chambre?->numero_chambre,
+            (int) $item->quantite,
+            match ($item->etat) {
+                'bon' => 'Bon',
+                'moyen' => 'Moyen',
+                'defectueux' => 'Défectueux',
+                default => $item->etat,
+            },
+            $item->created_at?->format('d/m/Y'),
+            $item->returned_at?->format('d/m/Y à H:i'),
+        ])->all();
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des affectations au parc',
+            'resume' => 'affectation(s)',
+            'precisions' => match ($statut) {
+                'retournees' => 'Matériel retourné au magasin',
+                'a_reparer' => 'Matériel à remettre en état',
+                default => 'Matériel affecté au parc',
+            },
+            'entetes' => ['N°', 'Équipement', 'Cité', 'Bâtiment', 'Chambre', 'Quantité', 'État', 'Affecté le', 'Retourné le'],
+            'lignes' => $lignes,
+            'vide' => 'Aucune affectation pour les filtres sélectionnés.',
+            'pied' => 'Quantité totale de la sélection : '.number_format($affectations->sum('quantite'), 0, ',', ' ').' unité(s).',
+        ])->setPaper('a4', 'landscape')->download('liste-des-affectations.pdf')
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function listeFiltree(Request $request): array
+    {
+        $filters = $request->validate([
+            'cite_id' => 'nullable|string', 'batiment_id' => 'nullable|string', 'chambre_id' => 'nullable|string',
+            'statut' => 'nullable|string', 'q' => 'nullable|string|max:100',
+        ]);
+        $statut = in_array($filters['statut'] ?? null, ['actives', 'retournees', 'a_reparer'], true) ? $filters['statut'] : 'actives';
+        $recherche = trim($filters['q'] ?? '');
+
+        $query = EquipementAffectation::with(['equipement', 'cite', 'batiment', 'chambre'])->latest();
+        foreach (['cite_id', 'batiment_id', 'chambre_id'] as $key) {
+            if (!empty($filters[$key])) $query->where($key, $filters[$key]);
+        }
+        match ($statut) {
+            'retournees' => $query->whereNotNull('returned_at'),
+            'a_reparer' => $query->whereNull('returned_at')->where('etat', '!=', 'bon'),
+            default => $query->whereNull('returned_at'),
+        };
+        if ($recherche !== '') {
+            $query->whereHas('equipement', fn ($q) => $q->where('name', 'like', '%'.$recherche.'%'));
+        }
+
+        return [$query, $filters, $statut, $recherche];
     }
 
     public function store(Request $request, EquipmentAllocationService $service)
@@ -101,8 +154,8 @@ class EquipmentAllocationController extends Controller
             'batiment_id' => 'nullable|string|max:150', 'chambre_id' => 'nullable|string|max:150',
             'quantite' => 'required|integer|min:1|max:1000000', 'etat' => 'required|in:bon,moyen,defectueux', 'notes' => 'nullable|string|max:2000',
         ]);
-        $service->allocate($data, Auth::guard('admin')->user()?->code);
-        return back()->with('success', 'Équipement affecté au parc. Le stock disponible a été mis à jour.');
+        $count = $service->allocateToLocation($data, Auth::guard('admin')->user()?->code);
+        return back()->with('success', 'Sortie de stock enregistrée pour '.$count.' chambre(s).');
     }
     public function update(Request $request, EquipementAffectation $affectation)
     {

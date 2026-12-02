@@ -45,8 +45,8 @@
     <div class="entete">
         <h1>{{ $titre }}</h1>
         <p>
-            Campagne {{ $campagne }}
-            · {{ count($lignes) }} {{ $resume ?? 'demande(s) recevable(s)' }} · Édité le {{ now()->format('d/m/Y à H:i') }}
+            @if (filled($campagne ?? null)) Campagne {{ $campagne }} · @endif
+            {{ count($lignes) }} {{ $resume ?? 'demande(s) recevable(s)' }} · Édité le {{ now()->format('d/m/Y à H:i') }}
         </p>
         @if (! empty($precisions))
             <p>{{ $precisions }}</p>

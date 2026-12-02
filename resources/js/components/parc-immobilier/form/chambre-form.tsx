@@ -721,7 +721,7 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                                         ['Occupation', nomOccupation(ligne.typeOccupation)],
                                         ['Lits', ligne.nb_lits],
                                         ['Confort', CONFORTS.find((c) => c.value === ligne.confort)?.label],
-                                        ['Accès PMR', ligne.pmr === '1' ? 'Oui' : 'Non'],
+                                        ['Chambre PMR', ligne.pmr === '1' ? 'Oui' : 'Non'],
                                         [
                                             'Équipements',
                                             ligne.equipements.filter((e) => Number(e.quantity) > 0).map((e) => `${e.name} ×${e.quantity}`).join(', ') || 'Par défaut du type',
@@ -739,7 +739,7 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                                     ['Occupation', nomOccupation(values.unitaire.typeOccupation)],
                                     ['Lits', values.unitaire.nb_lits],
                                     ['Confort', CONFORTS.find((c) => c.value === values.unitaire.confort)?.label],
-                                    ['Accès PMR', values.unitaire.pmr === '1' ? 'Oui' : 'Non'],
+                                    ['Chambre PMR', values.unitaire.pmr === '1' ? 'Oui' : 'Non'],
                                 ]}
                             />
                         )}
@@ -951,7 +951,7 @@ function ChampsCommuns({
                     )}
                 />
             </Field>
-            <Field id={champ('pmr')} label="Accès PMR">
+            <Field id={champ('pmr')} label="Chambre PMR">
                 <Controller
                     control={control}
                     name={champ('pmr')}

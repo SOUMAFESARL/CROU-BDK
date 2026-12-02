@@ -167,10 +167,15 @@ class ParcImmobilierPageTest extends TestCase
         $this->assertSame('desactive', $props['filters']['statut']);
         $this->assertSame(['cB'], array_column($props['items']['data'], 'id'));
 
+
         // Un statut absent du parc est ignoré : toutes les cités sont listées.
         $inconnu = $this->parcPage(['statut' => 'nimporte'])['props'];
         $this->assertSame('', $inconnu['filters']['statut']);
         $this->assertCount(2, $inconnu['items']['data']);
+
+        $this->assertStringContainsString('statut=desactive', $props['urls']['citesPdf']);
+        $pdf = $this->get($props['urls']['citesPdf'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
     }
 
     public function test_batiments_d_une_cite_pagines_par_dix(): void
@@ -191,6 +196,17 @@ class ParcImmobilierPageTest extends TestCase
         $this->assertSame(['b11'], array_column($recherche['items']['data'], 'id'));
     }
 
+    public function test_pdf_des_batiments_de_la_cite_selectionnee(): void
+    {
+        $props = $this->parcPage(['cite' => 'cA', 'statut' => 'actif'])['props'];
+        $url = $props['urls']['batimentsPdf'];
+
+        $this->assertStringContainsString('/cites/cA/batiments/pdf', $url);
+        $this->assertStringContainsString('statut=actif', $url);
+        $pdf = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
     public function test_batiments_filtres_par_statut(): void
     {
         DB::table('batiment')->where('id_batiment', 'b3')->update(['statut' => 'desactive']);
@@ -205,6 +221,17 @@ class ParcImmobilierPageTest extends TestCase
         $inconnu = $this->parcPage(['cite' => 'cA', 'statut' => 'nimporte'])['props'];
         $this->assertSame('', $inconnu['filters']['statut']);
         $this->assertSame(11, $inconnu['items']['total']);
+    }
+
+    public function test_pdf_des_chambres_du_batiment_selectionne(): void
+    {
+        $props = $this->parcPage(['batiment' => 'b1', 'etat' => 'disponible'])['props'];
+        $url = $props['urls']['chambresPdf'];
+
+        $this->assertStringContainsString('/batiments/b1/chambres/pdf', $url);
+        $this->assertStringContainsString('etat=disponible', $url);
+        $pdf = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
     }
 
     public function test_chambres_d_un_batiment_avec_plan_et_filtre_etat(): void

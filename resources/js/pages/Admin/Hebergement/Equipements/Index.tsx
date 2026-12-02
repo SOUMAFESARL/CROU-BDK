@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from '@inertiajs/react';
-import { ArrowLeftRight, Building2, Check, History, Loader2, Package, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Building2, Check, FileDown, History, Loader2, Package, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -35,10 +35,13 @@ type Props = {
     equipements: Paginated<Ligne>;
     stats: Record<Filtre, number>;
     stockTotal: number;
+    canAllocate: boolean;
+    chambres: { value: string; label: string }[];
     filters: { statut: Filtre; q: string; type: string };
     types: TypeEquipement[];
     urls: {
         index: string;
+        pdf: string | null;
         filtres: Record<Filtre, string>;
         affectations: string | null;
         storeType: string | null;
@@ -51,7 +54,7 @@ type Props = {
 const TOUS_TYPES = '__tous__';
 
 /** Catalogue du matériel en magasin (remplace `equipements/index.blade.php` et son script). */
-export default function EquipementsIndex({ equipements, stats, stockTotal, filters, types, urls }: Props) {
+export default function EquipementsIndex({ equipements, stats, stockTotal, filters, types, urls, canAllocate, chambres }: Props) {
     const [recherche, setRecherche] = useState(filters.q);
     const [creation, setCreation] = useState(false);
     const [nouveauType, setNouveauType] = useState(false);
@@ -137,13 +140,19 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
     };
 
     return (
-        <AdminLayout title="Équipements">
+        <AdminLayout title="Gestion de stocks">
             <PageHeader
-                title="Équipements"
+                title="Gestion de stocks"
                 description="Catalogue du matériel en magasin : stock disponible, seuils d’alerte et mouvements d’entrée ou de sortie."
                 actions={
-                    (urls.affectations || urls.storeType || urls.store) && (
+                    (urls.pdf || urls.affectations || urls.storeType || urls.store) && (
                         <>
+                            {urls.pdf && (
+                                <a href={urls.pdf} className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-medium text-primary hover:bg-soft">
+                                    <FileDown {...ICON} aria-hidden />
+                                    Télécharger le PDF des stocks
+                                </a>
+                            )}
                             {urls.affectations && (
                                 <a href={urls.affectations} className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-medium text-primary hover:bg-soft">
                                     <Building2 {...ICON} aria-hidden />
@@ -241,7 +250,7 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
 
             {urls.store && <CreationDialog open={creation} onClose={() => setCreation(false)} url={urls.store} types={types} />}
             {urls.storeType && <TypeDialog open={nouveauType} onClose={() => setNouveauType(false)} url={urls.storeType} />}
-            {urls.storeMouvement && <MouvementDialog equipement={mouvement} url={urls.storeMouvement} onClose={() => setMouvement(null)} />}
+            {urls.storeMouvement && <MouvementDialog equipement={mouvement} url={urls.storeMouvement} canAllocate={canAllocate} chambres={chambres} onClose={() => setMouvement(null)} />}
             {urls.update && <EditionDialog equipement={edition} onClose={() => setEdition(null)} url={urls.update} types={types} />}
             <ConfirmDialog
                 open={suppression !== null}

@@ -97,37 +97,37 @@ class EtudiantChambre
     }
 
     /**
-     * Équipements affectés à la chambre (stock, non réintégrés) ; à défaut, liste indicative
-     * enregistrée sur la chambre ou son type (sans état ni identifiant).
+     * Équipements de base et affectations de stock actives de cette chambre.
      *
      * @return list<array{id: ?string, nom: string, quantite: int, etat: ?string, ton: string}>
      */
     public function equipements(Chambre $chambre): array
     {
-        $affectations = rescue(fn () => $chambre->equipementAffectations()->with('equipement')->whereNull('returned_at')->get(), collect(), false);
-        if ($affectations->isNotEmpty()) {
-            return $affectations->map(function ($affectation) {
-                [$etat, $ton] = self::ETATS_EQUIPEMENT[$affectation->etat] ?? [ucfirst((string) $affectation->etat), 'neutral'];
+        $affectations = rescue(
+            fn () => $chambre->equipementAffectations()->with('equipement')->whereNull('returned_at')->get(),
+            collect(),
+            false,
+        )->filter(fn ($affectation) => $affectation->equipement)->map(function ($affectation) {
+            [$etat, $ton] = self::ETATS_EQUIPEMENT[$affectation->etat] ?? [ucfirst((string) $affectation->etat), 'neutral'];
 
-                return [
-                    'id' => (string) $affectation->equipement_id,
-                    'nom' => ucfirst((string) ($affectation->equipement?->name ?: 'Équipement')),
-                    'quantite' => (int) $affectation->quantite,
-                    'etat' => $etat,
-                    'ton' => $ton,
-                ];
-            })->values()->all();
-        }
+            return [
+                'id' => (string) $affectation->equipement_id,
+                'nom' => ucfirst((string) ($affectation->equipement->name ?: 'Équipement')),
+                'quantite' => (int) $affectation->quantite,
+                'etat' => $etat,
+                'ton' => $ton,
+            ];
+        });
 
-        $liste = json_decode((string) ($chambre->equipements ?: $chambre->typeChambre?->equipement), true);
+        $normalize = static fn (string $name) => mb_strtolower(trim($name));
+        $assignedNames = $affectations->pluck('nom')->map($normalize);
+        $defaults = collect(['WC', 'Douche', 'Prise', 'Cuisine'])
+            ->reject(fn (string $name) => $assignedNames->containsStrict($normalize($name)))
+            ->map(fn (string $name) => ['id' => null, 'nom' => $name, 'quantite' => 1, 'etat' => null, 'ton' => 'neutral']);
 
-        return collect(is_array($liste) ? $liste : [])
-            ->map(fn ($item) => trim(is_array($item) ? (string) ($item['name'] ?? '') : (string) $item))
-            ->filter()
-            ->map(fn (string $nom) => ['id' => null, 'nom' => ucfirst(str_replace('_', ' ', $nom)), 'quantite' => 1, 'etat' => null, 'ton' => 'neutral'])
-            ->values()
-            ->all();
+        return $defaults->concat($affectations)->values()->all();
     }
+
 
     /** Autres occupants confirmés et actifs de la même chambre. */
     private function colocataires(AssignationChambre $assignation): Collection

@@ -1,0 +1,177 @@
+import { useState, type FormEvent } from 'react';
+import type { Classement } from '@/components/campagnes/liste-provisoire';
+import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { envoyer } from '@/lib/inertia-form';
+import { nombre } from '@/lib/text';
+
+type Champ = {
+    cle: string;
+    libelle: string;
+    type?: 'date' | 'time' | 'textarea' | 'nature' | 'utilisateur' | 'utilisateurs';
+    requis?: boolean;
+    lectureSeule?: boolean;
+    indication?: string;
+};
+
+const sections: { titre: string; champs: Champ[] }[] = [
+    {
+        titre: 'Identification de la séance',
+        champs: [
+            { cle: 'etablissement', libelle: 'Établissement universitaire', lectureSeule: true },
+
+
+            { cle: 'annee', libelle: 'Année universitaire', lectureSeule: true },
+            { cle: 'objet', libelle: 'Objet de la réunion', requis: true },
+            { cle: 'nature', libelle: 'Nature de la réunion', type: 'nature', requis: true },
+            { cle: 'date', libelle: 'Date de la séance', type: 'date', requis: true },
+            { cle: 'lieu', libelle: 'Lieu de la séance', requis: true },
+            { cle: 'heure_debut', libelle: 'Heure de début', type: 'time', requis: true },
+            { cle: 'heure_fin', libelle: 'Heure de fin', type: 'time', requis: true },
+            { cle: 'president', libelle: 'Président de séance', type: 'utilisateur', requis: true },
+            { cle: 'secretaire', libelle: 'Secrétaire de séance ou rapporteur', type: 'utilisateur', requis: true },
+        ],
+    },
+    {
+        titre: 'Contexte et participants',
+        champs: [
+            { cle: 'contexte', libelle: 'Contexte et objectifs', type: 'textarea', requis: true },
+            { cle: 'presents', libelle: 'Membres présents', type: 'utilisateurs', requis: true },
+            { cle: 'absents_excuses', libelle: 'Membres absents excusés', type: 'utilisateurs' },
+            { cle: 'absents_non_excuses', libelle: 'Membres absents non excusés', type: 'utilisateurs' },
+            { cle: 'invites', libelle: 'Personnes invitées', type: 'textarea', indication: 'Nom et qualité.' },
+        ],
+    },
+    {
+        titre: 'Délibérations de la commission',
+        champs: [
+            { cle: 'ordre_jour', libelle: 'Ordre du jour', type: 'textarea', requis: true },
+            { cle: 'deroulement', libelle: 'Déroulement de la séance', type: 'textarea', requis: true, indication: 'Ouverture, quorum, adoption du PV précédent et synthèse des échanges par point.' },
+            { cle: 'decisions', libelle: 'Décisions et délibérations', type: 'textarea', requis: true, indication: 'Référence, décision, mode d’adoption et résultat du vote, le cas échéant.' },
+            { cle: 'recommandations', libelle: 'Recommandations et plan d’action', type: 'textarea', indication: 'Action, responsable et échéance.' },
+            { cle: 'divers', libelle: 'Questions diverses', type: 'textarea' },
+        ],
+    },
+];
+
+type Validation = NonNullable<Classement['validationGroupee']>;
+
+export function PvCommissionDialog({ validation, onClose }: { validation: Validation; onClose: () => void }) {
+    const [pv, setPv] = useState<Record<string, string>>({
+        objet: 'Validation de la liste provisoire des admissions',
+        nature: 'ordinaire',
+        date: validation.pv.date,
+        lieu: validation.pv.etablissement,
+    });
+    const champsAutomatiques: Record<string, string> = {
+        etablissement: validation.pv.etablissement,
+        annee: validation.pv.annee,
+
+    };
+    const [membres, setMembres] = useState<Record<string, string[]>>({});
+    const utilisateurs = validation.pv.utilisateurs;
+    const [errors, setErrors] = useState<Record<string, string>>({});
+    const [submitting, setSubmitting] = useState(false);
+
+    async function soumettre(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (submitting || validation.blocage) return;
+
+        setErrors({});
+        setSubmitting(true);
+        try {
+            await envoyer(validation.url, { pv: { ...pv, ...membres } }, { onSuccess: onClose, onError: setErrors });
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
+    return (
+        <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
+            <DialogContent className="sm:max-w-3xl">
+                <form onSubmit={soumettre} className="flex min-h-0 flex-col">
+                    <DialogHeader>
+                        <DialogTitle>Procès-verbal de la commission</DialogTitle>
+                        <DialogDescription>Renseignez la séance avant de valider la liste provisoire des admissions.</DialogDescription>
+                    </DialogHeader>
+                    <DialogBody className="space-y-6">
+                        <p id="pv-bilan" role={validation.blocage ? 'alert' : undefined}
+                            className={validation.blocage ? 'rounded-brand bg-amber-50 p-3 text-sm text-amber-900' : 'rounded-brand bg-soft p-3 text-sm'}>
+                            {validation.blocage
+                                ? validation.blocage
+                                : `${nombre(validation.validees)} demande(s) à valider et ${nombre(validation.attente ?? 0)} en file d’attente selon le classement.`}
+                        </p>
+                        {Object.keys(errors).length > 0 && (
+                            <div role="alert" className="rounded-brand bg-red-50 p-3 text-sm text-red-700">
+                                {errors.validation ?? errors.pv ?? Object.values(errors)[0]}
+                            </div>
+                        )}
+                        {sections.map(({ titre, champs }) => (
+                            <fieldset key={titre} className="grid gap-4 rounded-brand border p-4 sm:grid-cols-2">
+                                <legend className="px-1 text-sm font-semibold">{titre}</legend>
+                                {champs.map((champ) => {
+                                    const id = `pv-${champ.cle}`;
+                                    const value = champ.lectureSeule ? champsAutomatiques[champ.cle] : (pv[champ.cle] ?? '');
+                                    const selection = membres[champ.cle] ?? [];
+                                    const erreur = errors[`pv.${champ.cle}`] ?? Object.entries(errors)
+                                        .find(([key]) => key.startsWith(`pv.${champ.cle}.`))?.[1];
+                                    const changer = (value: string) => setPv((prev) => ({ ...prev, [champ.cle]: value }));
+                                    return (
+                                        <div key={champ.cle} className={champ.type === 'textarea' || champ.type === 'utilisateurs' ? 'sm:col-span-2' : undefined}>
+                                            <Field id={id} label={champ.libelle} required={champ.requis} hint={champ.indication} error={erreur}>
+                                                {champ.type === 'utilisateur' ? (
+                                                    <Combobox id={id} value={value} onChange={changer} options={utilisateurs}
+                                                        placeholder="Sélectionner un utilisateur" searchPlaceholder="Rechercher un utilisateur…" invalid={!!erreur} />
+                                                ) : champ.type === 'utilisateurs' ? (
+                                                    <div className="space-y-2">
+                                                        <Combobox id={id} value="" onChange={(utilisateur) => {
+                                                            setMembres((prev) => ({ ...prev, [champ.cle]: [...selection, utilisateur] }));
+                                                        }} options={utilisateurs.filter((option) => !selection.includes(option.value))}
+                                                            placeholder="Ajouter un utilisateur" searchPlaceholder="Rechercher un utilisateur…" invalid={!!erreur} />
+                                                        {selection.length > 0 && (
+                                                            <ul className="flex flex-wrap gap-2">
+                                                                {selection.map((utilisateur) => {
+                                                                    const nom = utilisateurs.find((option) => option.value === utilisateur)?.label ?? utilisateur;
+                                                                    return <li key={utilisateur}>
+                                                                        <Button type="button" size="sm" variant="outline" aria-label={`Retirer ${nom}`}
+                                                                            onClick={() => setMembres((prev) => ({ ...prev, [champ.cle]: selection.filter((id) => id !== utilisateur) }))}>
+                                                                            {nom} ×
+                                                                        </Button>
+                                                                    </li>;
+                                                                })}
+                                                            </ul>
+                                                        )}
+                                                    </div>
+                                                ) : champ.type === 'textarea' ? (
+                                                    <Textarea id={id} value={value} onChange={(event) => changer(event.target.value)} required={champ.requis} rows={2} maxLength={10000} />
+                                                ) : champ.type === 'nature' ? (
+                                                    <select id={id} className="h-9 w-full rounded-brand border bg-white px-2 text-sm" value={value} onChange={(event) => changer(event.target.value)} required>
+                                                        <option value="ordinaire">Ordinaire</option>
+                                                        <option value="extraordinaire">Extraordinaire</option>
+                                                    </select>
+                                                ) : (
+                                                    <Input id={id} type={champ.type ?? 'text'} value={value} onChange={(event) => changer(event.target.value)} required={champ.requis}
+                                                        readOnly={champ.lectureSeule} maxLength={255} />
+                                                )}
+                                            </Field>
+                                        </div>
+                                    );
+                                })}
+                            </fieldset>
+                        ))}
+                    </DialogBody>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>Annuler</Button>
+                        <Button type="submit" disabled={submitting || !!validation.blocage} aria-describedby="pv-bilan">
+                            {submitting ? 'Validation en cours…' : 'Enregistrer le PV et tout valider'}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}

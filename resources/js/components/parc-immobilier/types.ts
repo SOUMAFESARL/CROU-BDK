@@ -104,6 +104,9 @@ export type ParcProps = {
     typesChambre: { id: string; name: string }[];
     urls: {
         hebergement: string;
+        citesPdf: string | null;
+        batimentsPdf: string | null;
+        chambresPdf: string | null;
         updateChambre: string | null;
         map: string | null;
         equipements: string | null;

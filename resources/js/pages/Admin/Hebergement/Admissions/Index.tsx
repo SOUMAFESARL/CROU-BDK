@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { CalendarClock, CircleCheck, CirclePlay, ListChecks, Download, Eye, FileSpreadsheet, FolderOpen, GraduationCap, Info, MapPin, Printer, Search, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { PvCommissionDialog } from '@/components/campagnes/pv-commission-dialog';
 import { OngletsCampagnesAdmissions } from '@/components/campagnes/onglets-campagnes-admissions';
 import { OngletsRecevables, TableauClassement, type Classement } from '@/components/campagnes/liste-provisoire';
 import { Badge } from '@/components/ui/badge';
@@ -113,8 +114,6 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
     const [erreurPublication, setErreurPublication] = useState<string | null>(null);
     /** « Tout valider » la liste provisoire des admissions : fenêtre de confirmation. */
     const [aValider, setAValider] = useState(false);
-    const [validation, setValidation] = useState(false);
-    const [erreurValidation, setErreurValidation] = useState<string | null>(null);
     /** Onglet « Liste provisoire » ouvert (admission ou réadmission), décision de la commission ou listes définitives : le classement remplace la liste des demandes. */
     const listeProvisoire = classement !== null && classement.liste !== 'demandes';
     const [recherche, setRecherche] = useState(filters.q);
@@ -177,13 +176,6 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
         const ok = await envoyer(classement.approbation.url, {}, { onError: (retour) => setErreurApprobation(retour.approbation ?? Object.values(retour)[0] ?? null) });
         setApprobation(false);
         if (ok) setAApprouver(false);
-    };
-    const toutValider = async () => {
-        if (!classement?.validationGroupee) return;
-        setValidation(true);
-        const ok = await envoyer(classement.validationGroupee.url, {}, { onError: (retour) => setErreurValidation(retour.validation ?? Object.values(retour)[0] ?? null) });
-        setValidation(false);
-        if (ok) setAValider(false);
     };
     const premierRendu = useRef(true);
 
@@ -399,6 +391,23 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                         <span className="text-sm text-muted">{dossiers.total} dossier(s)</span>
                     </div>
                 )}
+                {classement?.procesVerbaux?.length ? (
+                    <section aria-labelledby="commission-pvs" className="mb-4 rounded-brand border bg-white p-4">
+                        <h3 id="commission-pvs" className="text-sm font-semibold">Procès-verbaux de la commission</h3>
+                        <ul className="mt-2 divide-y">
+                            {classement.procesVerbaux.map((pv) => (
+                                <li key={pv.url} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                                    <span>{pv.reference} · Enregistré le {pv.date}</span>
+                                    <Button asChild size="sm" variant="outline">
+                                        <a href={pv.url} target="_blank" rel="noopener noreferrer">
+                                            <Printer {...ICON} aria-hidden /> Ouvrir le PV (PDF)
+                                        </a>
+                                    </Button>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                ) : null}
                 {/* Changement d'onglet : contenu atténué pendant le chargement, puis fondu à l'arrivée du nouvel onglet. */}
                 <div
                     key={classement?.liste ?? etat}
@@ -460,7 +469,6 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                                         className="h-10 sm:ml-auto"
                                         disabled={classement.validationGroupee.nombre === 0}
                                         onClick={() => {
-                                            setErreurValidation(null);
                                             setAValider(true);
                                         }}
                                     >
@@ -613,32 +621,8 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                 </div>
             </section>
 
-            {classement?.validationGroupee && (
-                <ConfirmDialog
-                    open={aValider}
-                    onOpenChange={(ouvert) => !ouvert && setAValider(false)}
-                    title="Valider toute la liste provisoire ?"
-                    description={
-                        <>
-                            {classement.validationGroupee.validees === null
-                                ? 'Le nombre de places n’est pas renseigné dans les critères de la campagne : renseignez-le avant de valider toute la liste.'
-                                : `Selon le classement et les places disponibles, sur ${nombre(classement.validationGroupee.nombre)} demande(s) : ${nombre(
-                                      classement.validationGroupee.validees,
-                                  )} dans « Demandes validées » et ${nombre(
-                                      classement.validationGroupee.attente ?? 0,
-                                  )} dans « File d’attente ». Chaque dossier validé passe en « Recevable ».`}
-                            {erreurValidation && (
-                                <p role="alert" className="mt-2 text-xs font-medium text-red-600">
-                                    {erreurValidation}
-                                </p>
-                            )}
-                        </>
-                    }
-                    confirmLabel="Tout valider"
-                    confirmIcon={<ListChecks {...ICON} aria-hidden />}
-                    processing={validation}
-                    onConfirm={toutValider}
-                />
+            {aValider && classement?.validationGroupee && (
+                <PvCommissionDialog validation={classement.validationGroupee} onClose={() => setAValider(false)} />
             )}
 
             {classement?.approbation && (

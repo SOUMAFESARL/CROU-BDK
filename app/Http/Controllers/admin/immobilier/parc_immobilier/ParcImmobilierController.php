@@ -144,6 +144,15 @@ class ParcImmobilierController extends Controller
                 ->map(fn ($type) => ['id' => (string) $type->id_type_chambre, 'name' => $type->name]),
             'urls' => [
                 'hebergement' => route('admin.hebergement.index'),
+                'chambresPdf' => $niveau === 'chambre' ? route('admin.hebergement.parc-immobilier.chambres.pdf', [
+                    'batiment' => $batiment->getKey(),
+                ] + array_filter(['q' => $filters['q'], 'etat' => $filters['etat']], fn ($value) => $value !== '')) : null,
+                'batimentsPdf' => $niveau === 'batiment' ? route('admin.hebergement.parc-immobilier.batiments.pdf', [
+                    'cite' => $cite->getKey(),
+                ] + array_filter(['q' => $filters['q'], 'statut' => $filters['statut']], fn ($value) => $value !== '')) : null,
+                'citesPdf' => $niveau === 'cite' ? route('admin.hebergement.parc-immobilier.cites.pdf', array_filter([
+                    'q' => $filters['q'], 'statut' => $filters['statut'],
+                ], fn ($value) => $value !== '')) : null,
                 'updateChambre' => $can['updateChambre'] ? route('admin.hebergement.parc-immobilier.updateChambre') : null,
                 'map' => $access->allows($admin, 'admin.map') ? route('admin.map') : null,
                 'equipements' => $access->allows($admin, 'admin.hebergement.equipements.affectations.index')
@@ -269,9 +278,45 @@ class ParcImmobilierController extends Controller
         ];
     }
 
-    private function pageCites(string $search, string $statut, array $can)
+    public function citesPdf(Request $request, AdminAccess $access)
     {
-        $cites = Cite::query()
+        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.parc-immobilier.cites.pdf'), 403);
+        $filters = $request->validate(['q' => ['nullable', 'string'], 'statut' => ['nullable', 'string']]);
+        $statut = $filters['statut'] ?? '';
+        if ($statut !== '' && !Cite::where('statut', $statut)->exists()) {
+            $statut = '';
+        }
+
+        $lignes = $this->queryCites(trim($filters['q'] ?? ''), $statut)->get()->map(fn (Cite $cite) => [
+            $cite->name,
+            $cite->code_cite,
+            $cite->typeCite?->name,
+            $cite->adresse ?: $cite->campus?->name,
+            $cite->responsable?->name,
+            (int) $cite->batiments_total,
+            match ($cite->statut) {
+                'ouvert', 'actif' => 'Ouverte',
+                'ferme' => 'Fermée',
+                'en_renovation' => 'En rénovation',
+                'en_construction' => 'En construction',
+                default => $cite->statut,
+            },
+        ])->all();
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des cités',
+            'campagne' => null,
+            'resume' => 'cité(s)',
+            'entetes' => ['Cité', 'Code', 'Type', 'Adresse', 'Responsable', 'Bâtiments', 'Statut'],
+            'lignes' => $lignes,
+            'vide' => 'Aucune cité pour les filtres sélectionnés.',
+        ])->setPaper('a4', 'landscape')->download('liste-des-cites.pdf')
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function queryCites(string $search, string $statut): \Illuminate\Database\Eloquent\Builder
+    {
+        return Cite::query()
             ->with(['responsable', 'typeCite', 'campus'])
             ->withCount([
                 'batiment as batiments_total',
@@ -282,9 +327,12 @@ class ParcImmobilierController extends Controller
                 ->orWhere('code_cite', 'like', "%{$search}%")
                 ->orWhere('adresse', 'like', "%{$search}%")))
             ->when($statut !== '', fn ($query) => $query->where('statut', $statut))
-            ->orderBy('name')
-            ->paginate(10)
-            ->withQueryString();
+            ->orderBy('name')->orderBy('id_cite');
+    }
+
+    private function pageCites(string $search, string $statut, array $can)
+    {
+        $cites = $this->queryCites($search, $statut)->paginate(10)->withQueryString();
 
         $citeDuBatiment = Batiment::whereIn('cite_id', $cites->getCollection()->pluck('id_cite')->all())->pluck('cite_id', 'id_batiment');
         $agregats = $this->agregerChambres(
@@ -310,29 +358,64 @@ class ParcImmobilierController extends Controller
         ]);
     }
 
-    private function pageBatiments(Cite $cite, string $search, string $statut, array $can)
+    public function batimentsPdf(Request $request, AdminAccess $access, Cite $cite)
     {
-        $batiments = Batiment::query()
+        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.parc-immobilier.batiments.pdf'), 403);
+        $filters = $request->validate(['q' => ['nullable', 'string'], 'statut' => ['nullable', 'string']]);
+        $statut = $filters['statut'] ?? '';
+        if ($statut !== '' && !Batiment::where('cite_id', $cite->getKey())->where('statut', $statut)->exists()) {
+            $statut = '';
+        }
+
+        $batiments = $this->queryBatiments($cite, trim($filters['q'] ?? ''), $statut)->get();
+        [$agregats, $niveauxParBatiment] = $this->indicateursBatiments($batiments->modelKeys());
+        $lignes = $batiments->map(function (Batiment $batiment) use ($agregats, $niveauxParBatiment) {
+            $resume = $agregats->get($batiment->getKey(), self::AGREGAT_VIDE);
+            $taux = $resume['places'] > 0 ? (int) round($resume['occupants'] * 100 / $resume['places']) : 0;
+
+            return [
+                $batiment->name,
+                $batiment->code,
+                $batiment->typeOccupation?->name,
+                $batiment->responsable?->name,
+                (int) ($niveauxParBatiment[$batiment->getKey()] ?? 0) ?: (int) $batiment->total_etages,
+                $resume['chambres'],
+                sprintf('%d %% (%d/%d places)', $taux, $resume['occupants'], $resume['places']),
+                match ($batiment->statut) {
+                    'actif' => 'Actif',
+                    'desactive' => 'Désactivé',
+                    'en_renovation' => 'En rénovation',
+                    default => $batiment->statut,
+                },
+            ];
+        })->all();
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des bâtiments · '.$cite->name,
+            'campagne' => null,
+            'resume' => 'bâtiment(s)',
+            'entetes' => ['Bâtiment', 'Code', 'Type', 'Responsable', 'Niveaux', 'Chambres', 'Occupation', 'Statut'],
+            'lignes' => $lignes,
+            'vide' => 'Aucun bâtiment pour les filtres sélectionnés.',
+        ])->setPaper('a4', 'landscape')->download('liste-des-batiments.pdf')
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function queryBatiments(Cite $cite, string $search, string $statut): \Illuminate\Database\Eloquent\Builder
+    {
+        return Batiment::query()
             ->with(['responsable', 'typeOccupation'])
             ->where('cite_id', $cite->id_cite)
             ->when($search !== '', fn ($query) => $query->where('name', 'like', "%{$search}%"))
             ->when($statut !== '', fn ($query) => $query->where('statut', $statut))
-            ->orderBy('name')
-            ->paginate(10)
-            ->withQueryString();
+            ->orderBy('name')->orderBy('id_batiment');
+    }
 
-        $chambres = $this->chambresValides()
-            ->whereIn('batiment_id', $batiments->getCollection()->pluck('id_batiment')->all())
-            ->get(['id_chambre', 'batiment_id', 'etat', 'capacite_max', 'type_occupation_id', 'niveau_aile_code']);
-        $agregats = $this->agregerChambres($chambres, fn ($chambre) => $chambre->batiment_id);
-        // Niveaux lus dans la structure (comme le formulaire de modification), pas déduits des chambres configurées :
-        // un étage dont les chambres restent à configurer compte quand même.
-        $niveauxParBatiment = Niveau_Aile_Batiment::query()
-            ->join('aile_batiment', 'aile_batiment.code_aile', '=', 'niveau_aile_batiment.code_aile')
-            ->whereIn('aile_batiment.batiment_id', $batiments->getCollection()->pluck('id_batiment')->all())
-            ->selectRaw('aile_batiment.batiment_id, count(distinct niveau_aile_batiment.niveau_numero) as total')
-            ->groupBy('aile_batiment.batiment_id')
-            ->pluck('total', 'batiment_id');
+    private function pageBatiments(Cite $cite, string $search, string $statut, array $can)
+    {
+        $batiments = $this->queryBatiments($cite, $search, $statut)->paginate(10)->withQueryString();
+
+        [$agregats, $niveauxParBatiment] = $this->indicateursBatiments($batiments->getCollection()->modelKeys());
 
         return $batiments->through(function (Batiment $batiment) use ($cite, $agregats, $niveauxParBatiment, $can) {
             $niveaux = (int) ($niveauxParBatiment[$batiment->id_batiment] ?? 0);
@@ -354,14 +437,70 @@ class ParcImmobilierController extends Controller
         });
     }
 
+    private function indicateursBatiments(array $ids): array
+    {
+        $chambres = $this->chambresValides()
+            ->whereIn('batiment_id', $ids)
+            ->get(['id_chambre', 'batiment_id', 'etat', 'capacite_max', 'type_occupation_id', 'niveau_aile_code']);
+        $agregats = $this->agregerChambres($chambres, fn ($chambre) => $chambre->batiment_id);
+        // Niveaux lus dans la structure (comme le formulaire de modification), pas déduits des chambres configurées :
+        // un étage dont les chambres restent à configurer compte quand même.
+        $niveauxParBatiment = Niveau_Aile_Batiment::query()
+            ->join('aile_batiment', 'aile_batiment.code_aile', '=', 'niveau_aile_batiment.code_aile')
+            ->whereIn('aile_batiment.batiment_id', $ids)
+            ->selectRaw('aile_batiment.batiment_id, count(distinct niveau_aile_batiment.niveau_numero) as total')
+            ->groupBy('aile_batiment.batiment_id')
+            ->pluck('total', 'batiment_id');
+
+        return [$agregats, $niveauxParBatiment];
+    }
+
+    public function chambresPdf(Request $request, AdminAccess $access, Batiment $batiment)
+    {
+        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.parc-immobilier.chambres.pdf'), 403);
+        $filters = $request->validate(['q' => ['nullable', 'string'], 'etat' => ['nullable', 'string']]);
+        $etat = in_array($filters['etat'] ?? null, self::ETATS_CHAMBRE, true) ? $filters['etat'] : '';
+        $chambres = $this->queryChambres($batiment, trim($filters['q'] ?? ''), $etat)->get();
+        $occupants = AssignationChambre::actives()->whereIn('chambre_id', $chambres->modelKeys())
+            ->selectRaw('chambre_id, count(*) as total')->groupBy('chambre_id')->pluck('total', 'chambre_id');
+
+        $lignes = $chambres->map(fn (Chambre $chambre) => [
+            $chambre->numero_chambre,
+            $chambre->niveau_aile?->niveau_numero,
+            $chambre->typeChambre?->name,
+            $chambre->typeOccupation?->name,
+            (int) $chambre->capacite_max,
+            (int) $occupants->get($chambre->getKey(), 0),
+            $chambre->pmr ? 'Oui' : 'Non',
+            Chambre::ETATS[$chambre->etat] ?? $chambre->etat,
+        ])->all();
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des chambres · '.$batiment->name,
+            'campagne' => null,
+            'precisions' => $batiment->cite?->name,
+            'resume' => 'chambre(s)',
+            'entetes' => ['Chambre', 'Niveau', 'Type', 'Occupation', 'Capacité', 'Occupants', 'Chambre PMR', 'État'],
+            'lignes' => $lignes,
+            'vide' => 'Aucune chambre pour les filtres sélectionnés.',
+        ])->setPaper('a4', 'landscape')->download('liste-des-chambres.pdf')
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function queryChambres(Batiment $batiment, string $search = '', string $etat = ''): \Illuminate\Database\Eloquent\Builder
+    {
+        return $this->chambresValides()
+            ->with(['typeChambre', 'typeOccupation', 'niveau_aile'])
+            ->where('batiment_id', $batiment->getKey())
+            ->when($etat !== '', fn ($query) => $query->where('etat', $etat))
+            ->when($search !== '', fn ($query) => $query->where('numero_chambre', 'like', "%{$search}%"))
+            ->orderBy('numero_chambre')->orderBy('id_chambre');
+    }
+
     /** Chambres paginées pour le tableau ; `$plan` reçoit toutes les chambres du bâtiment (vue plan par niveau). */
     private function pageChambres(Batiment $batiment, array $filters, array $can, array &$plan)
     {
-        $base = fn () => $this->chambresValides()
-            ->with(['typeChambre', 'typeOccupation', 'niveau_aile'])
-            ->where('batiment_id', $batiment->id_batiment);
-
-        $toutes = $base()->orderBy('numero_chambre')->get();
+        $toutes = $this->queryChambres($batiment)->get();
         $etudiants = AssignationChambre::actives()
             ->with('etudiant')
             ->whereIn('chambre_id', $toutes->pluck('id_chambre')->all())
@@ -394,10 +533,7 @@ class ParcImmobilierController extends Controller
 
         $plan = $toutes->map($ligne)->values()->all();
 
-        return $base()
-            ->when($filters['etat'] !== '', fn ($query) => $query->where('etat', $filters['etat']))
-            ->when($filters['q'] !== '', fn ($query) => $query->where('numero_chambre', 'like', "%{$filters['q']}%"))
-            ->orderBy('numero_chambre')
+        return $this->queryChambres($batiment, $filters['q'], $filters['etat'])
             ->paginate(10)
             ->withQueryString()
             ->through($ligne);

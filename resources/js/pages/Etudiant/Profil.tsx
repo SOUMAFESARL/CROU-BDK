@@ -37,6 +37,7 @@ type ProfilProps = {
         lieuNaissance: string | null;
         nationalite: string | null;
         faculte: string | null;
+        niveauPrecedent: string | null;
         email1: string | null;
     };
     /** Note de conduite et historique des retraits de points. */
@@ -157,6 +158,7 @@ function Identite({ etudiant }: { etudiant: ProfilProps['etudiant'] }) {
         ['Lieu de naissance', etudiant.lieuNaissance],
         ['Nationalité', etudiant.nationalite],
         ['Faculté', etudiant.faculte],
+        ['Niveau d\'études précédent', etudiant.niveauPrecedent],
         ['E-mail principal', etudiant.email1],
     ];
 

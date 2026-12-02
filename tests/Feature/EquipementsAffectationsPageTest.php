@@ -35,6 +35,40 @@ class EquipementsAffectationsPageTest extends TestCase
         $service->returnToStock($retour, 'agent');
     }
 
+    public function test_telechargement_du_pdf_des_stocks(): void
+    {
+        Schema::create('type_equipement', function (Blueprint $table) {
+            $table->string('id_type_equipement')->primary();
+            $table->string('name');
+        });
+        $this->actingAs(new \App\Models\User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
+
+        $url = route('admin.hebergement.equipements.pdf', ['q' => 'matelas']);
+        $pdf = $this->get($url)->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertDownload('liste-des-stocks.pdf');
+
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
+
+    public function test_telechargement_du_pdf_des_affectations_filtrees(): void
+    {
+        $this->actingAs(new \App\Models\User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
+
+        $url = route('admin.hebergement.equipements.affectations.pdf', [
+            'cite_id' => 'c',
+            'statut' => 'retournees',
+            'q' => 'Matelas',
+        ]);
+        $pdf = $this->get($url)->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertDownload('liste-des-affectations.pdf');
+
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
+
     private function page(array $query): array
     {
         $request = Request::create('/admin/gestion-hebergement/equipements/affectations', 'GET', $query);
@@ -45,6 +79,41 @@ class EquipementsAffectationsPageTest extends TestCase
         $this->assertSame('Admin/Hebergement/Equipements/Affectations', $page['component']);
 
         return $page['props'];
+    }
+
+    public function test_affectation_par_cite_batiment_et_chambre(): void
+    {
+        DB::table('batiment')->insert(['id_batiment' => 'b2', 'name' => 'Bâtiment 2', 'cite_id' => 'c']);
+        DB::table('chambre')->insert([
+            ['id_chambre' => 'r2', 'numero_chambre' => '13', 'cite_id' => 'c', 'batiment_id' => 'b'],
+            ['id_chambre' => 'r3', 'numero_chambre' => '14', 'cite_id' => 'c', 'batiment_id' => 'b2'],
+        ]);
+
+        $service = app(EquipmentAllocationService::class);
+        $data = ['equipement_id' => 'e', 'cite_id' => 'c', 'quantite' => 2, 'etat' => 'bon'];
+        $this->assertSame(1, $service->allocateToLocation($data + ['batiment_id' => 'b', 'chambre_id' => 'r2'], 'agent'));
+        try {
+            $service->allocateToLocation($data + ['batiment_id' => 'b', 'chambre_id' => 'r2'], 'agent');
+            $this->fail('Une chambre déjà équipée doit être exclue.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('chambre_id', $exception->errors());
+        }
+        $this->assertSame(1, $service->allocateToLocation($data + ['batiment_id' => 'b2'], 'agent'));
+
+        $autre = ['equipement_id' => 'f', 'cite_id' => 'c', 'quantite' => 2, 'etat' => 'bon'];
+        try {
+            $service->allocateToLocation($autre, 'agent');
+            $this->fail('Le stock de la cité doit être vérifié avant les sorties.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertStringContainsString('Quantité demandée : 6', $exception->errors()['quantite'][0]);
+        }
+        $this->assertSame(0, DB::table('equipement_affectations')->where('equipement_id', 'f')->where('cite_id', 'c')->count());
+
+        $autre['quantite'] = 1;
+        $this->assertSame(3, $service->allocateToLocation($autre, 'agent'));
+        $this->assertSame(['r', 'r2', 'r3'], DB::table('equipement_affectations')->where('equipement_id', 'f')
+            ->where('cite_id', 'c')->orderBy('chambre_id')->pluck('chambre_id')->all());
+        $this->assertEquals(0, \App\Models\Equipement::findOrFail('f')->stock_actuel);
     }
 
     public function test_indicateurs(): void

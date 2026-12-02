@@ -18,6 +18,13 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        if (!Schema::hasTable('users')) {
+            Schema::create('users', function (Blueprint $table) {
+                $table->string('id_user')->primary();
+                $table->string('name');
+                $table->softDeletes();
+            });
+        }
         Schema::table('etudiants', function (Blueprint $t) {
             $t->string('matricule')->nullable();
             $t->date('date_inscription')->nullable();
@@ -321,6 +328,32 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
     {
         $this->agentEligibilite(['hebergement.admissions.validate']);
         $this->tablesCommission();
+        (require database_path('migrations/2026_11_30_000009_create_commission_admission_pvs.php'))->up();
+        Schema::table('users', fn (Blueprint $table) => $table->unsignedBigInteger('genre_id')->nullable());
+        Schema::table('users', fn (Blueprint $table) => $table->unsignedBigInteger('role_id')->nullable());
+        if (! Schema::hasTable('roles')) {
+            Schema::create('roles', function (Blueprint $table) {
+                $table->id();
+                $table->string('name');
+            });
+        }
+        DB::table('roles')->insert([['id' => 101, 'name' => 'Directeur'], ['id' => 102, 'name' => 'Gestionnaire']]);
+        DB::table('genre')->insert([['id' => 101, 'name' => 'Homme'], ['id' => 102, 'name' => 'Femme']]);
+        DB::table('users')->insert([
+            ['id_user' => 'president-pv', 'name' => 'Président test'],
+            ['id_user' => 'secretaire-pv', 'name' => 'Rapporteur test'],
+            ['id_user' => 'absent-pv', 'name' => 'Absent test'],
+        ]);
+        DB::table('users')->whereIn('id_user', ['president-pv', 'absent-pv'])->update(['genre_id' => 101, 'role_id' => 101]);
+        DB::table('users')->where('id_user', 'secretaire-pv')->update(['genre_id' => 102, 'role_id' => 102]);
+        $pv = ['pv' => [
+            'etablissement' => 'CROU', 'reference' => 'PV-001', 'objet' => 'Liste provisoire',
+            'annee' => '2026-2027', 'date' => '2026-11-30', 'lieu' => 'Salle de réunion',
+            'heure_debut' => '09:00', 'heure_fin' => '11:00', 'president' => 'president-pv',
+            'secretaire' => 'secretaire-pv', 'nature' => 'ordinaire', 'contexte' => 'Admission',
+            'presents' => ['president-pv', 'secretaire-pv'], 'absents_excuses' => ['absent-pv'], 'ordre_jour' => 'Examiner les dossiers',
+            'deroulement' => 'Examen du classement', 'decisions' => 'Validation selon les places',
+        ]];
         foreach (['d1' => 19, 'd2' => 18, 'd3' => 17, 'd4' => 16, 'd5' => 15, 'd6' => 14] as $id => $moyenne) {
             DB::table('etudiants')->insert(['id_etudiant' => $id, 'genre_id' => 1, 'statut_inscription' => 'demande', 'name' => $id,
                 'nationalite' => 'IVOIRIENNE', 'date_naissance' => now()->subYears(20)->toDateString()]);
@@ -336,23 +369,50 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
 
         // Places non renseignées : refusé.
         $this->assertNull($groupee()['validees']);
-        $this->post($url)->assertSessionHasErrors('validation');
+        $this->post($url, $pv)->assertSessionHasErrors('validation');
 
         // 3 places × 2 : 3 demandes validées, 3 en file d'attente ; la 7e reste irrecevable.
         \App\Models\CampagneRegles::query()->where('volet', 'admission')->first()->update(['places' => [['cite_id' => 'cite', 'places' => 3]]]);
         $this->assertSame([6, 3, 3], [$groupee()['nombre'], $groupee()['validees'], $groupee()['attente']]);
-        $this->post($url)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post($url)->assertSessionHasErrors('pv');
+        $this->assertDatabaseCount('commission_admission_pvs', 0);
+        $this->post($url, $pv)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('commission_admission_pvs', ['volet' => 'admission', 'demandes_validees' => 3, 'demandes_en_attente' => 3]);
+        $saved = DB::table('commission_admission_pvs')->first();
+        $contenu = json_decode($saved->contenu, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(sprintf('PV-%04d/2026/CROU', $saved->id), $saved->reference);
+        $this->assertSame($saved->reference, $contenu['reference']);
+        $rapports = $this->page('liste', ['etat' => 'validees'])['props']['classement']['procesVerbaux'];
+        $this->assertSame($saved->reference, $rapports[0]['reference']);
+        $contenuPdf = null;
+        app('view')->creator('pdf.commission-admission-pv', function ($view) use (&$contenuPdf) {
+            $contenuPdf = $view->getData()['contenu'];
+        });
+        $pdf = $this->get($rapports[0]['url'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        $this->assertSame('Directeur – Monsieur Président test', $contenuPdf['president']);
+        $this->assertSame('Gestionnaire – Madame Rapporteur test', $contenuPdf['secretaire']);
+        $this->assertSame("Directeur – Monsieur Président test\nGestionnaire – Madame Rapporteur test", $contenuPdf['presents']);
+        $this->assertSame('Directeur – Monsieur Absent test', $contenuPdf['absents_excuses']);
+        $this->assertSame('Président test', $contenu['president']);
+        $this->assertSame('Rapporteur test', $contenu['secretaire']);
+        $this->assertSame("Président test\nRapporteur test", $contenu['presents']);
+        $this->assertSame('Absent test', $contenu['absents_excuses']);
+        $this->assertSame(['absent-pv'], $contenu['utilisateurs']['absents_excuses']);
+        $this->assertSame($groupee()['pv']['annee'], $contenu['annee']);
+        $this->assertSame($groupee()['pv']['etablissement'], $contenu['etablissement']);
+        $this->assertSame(now()->toDateString(), $groupee()['pv']['date']);
         $this->assertSame(['d1', 'd2', 'd3'], $commission('validees'));
         $this->assertSame(['d4', 'd5', 'd6'], $commission('attente'));
         $this->assertSame('soumis', DB::table('demande')->where('etudiant_id', 'student')->value('etat_dossier'));
         $this->assertSame(0, $groupee()['nombre']);
-        $this->post($url)->assertSessionHasErrors('validation');
+        $this->post($url, $pv)->assertSessionHasErrors('validation');
 
         // Une ligne libérée : toutes les places sont prises, la demande suivante passe en file d'attente.
         DB::table('demande')->where('etudiant_id', 'd6')->update(['etat_dossier' => 'annule', 'date_attente_commission' => null]);
         DB::table('etudiants')->where('id_etudiant', 'd6')->update(['statut_inscription' => 'archivee']);
         $this->assertSame([1, 0, 1], [$groupee()['nombre'], $groupee()['validees'], $groupee()['attente']]);
-        $this->post($url)->assertSessionHasNoErrors();
+        $this->post($url, $pv)->assertSessionHasNoErrors();
         $this->assertSame(['d4', 'd5', 'student'], $commission('attente'));
 
         // Sans le droit de valider : ni bouton, ni action.

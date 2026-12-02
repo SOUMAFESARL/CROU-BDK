@@ -135,7 +135,8 @@ export type Classement = {
      * « Tout valider » la liste provisoire des admissions : ses `nombre` demandes sont partagées entre les demandes
      * validées (places libres) et la file d'attente (`validees` / `attente` null : places non renseignées). Null ailleurs ou sans droit.
      */
-    validationGroupee: { url: string; nombre: number; validees: number | null; attente: number | null } | null;
+    procesVerbaux: { reference: string; date: string; url: string }[];
+    validationGroupee: { url: string; nombre: number; validees: number | null; attente: number | null; blocage: string | null; pv: { etablissement: string; annee: string; date: string; utilisateurs: { value: string; label: string }[] } } | null;
 };
 
 const ONGLETS: { cle: Exclude<ListeRecevables, 'toutes'>; label: string }[] = [

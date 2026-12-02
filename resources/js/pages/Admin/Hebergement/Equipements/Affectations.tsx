@@ -9,6 +9,7 @@ import {
     Check,
     CircleAlert,
     DoorOpen,
+    FileDown,
     Houses,
     Info,
     Loader2,
@@ -65,11 +66,11 @@ type Props = {
     equipements: { id: string; name: string; stock: number }[];
     cites: { id: string; name: string }[];
     batiments: { id: string; name: string; cite_id: string }[];
-    chambres: { id: string; numero: string; batiment_id: string }[];
+    chambres: { id: string; numero: string; batiment_id: string; cite_id: string; equipements: string[] }[];
     statut: Statut;
     filters: { q: string; cite_id: string };
     stats: { actives: number; unites: number; retournees: number; a_reparer: number; defectueux: number; magasin: number };
-    urls: { index: string; catalogue: string | null; store: string | null; filtres: Record<Statut, string> };
+    urls: { index: string; catalogue: string | null; pdf: string | null; store: string | null; filtres: Record<Statut, string> };
 };
 
 const ETATS: Record<Etat, { label: string; description: string; variant: 'success' | 'warning' | 'danger' }> = {
@@ -227,8 +228,14 @@ export default function EquipementsAffectations(props: Props) {
                 title="Affectations au parc"
                 description="Chaque affectation retire la quantité du magasin ; un retour la réintègre. Le matériel en état moyen ou défectueux doit être remis en bon état avant son retour."
                 actions={
-                    (urls.catalogue || urls.store) && (
+                    (urls.pdf || urls.catalogue || urls.store) && (
                         <>
+                            {urls.pdf && (
+                                <a href={urls.pdf} className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-medium text-primary hover:bg-soft">
+                                    <FileDown {...ICON} aria-hidden />
+                                    Télécharger le PDF des affectations
+                                </a>
+                            )}
                             {urls.catalogue && (
                                 <a href={urls.catalogue} className="inline-flex h-10 items-center gap-2 rounded-brand border border-gray-300 bg-white px-4 text-sm font-medium text-muted hover:bg-surface">
                                     <Package {...ICON} aria-hidden />
@@ -418,7 +425,7 @@ const affectationSchema = (stocks: Map<string, number>) =>
         .superRefine((valeurs, ctx) => {
             const stock = stocks.get(valeurs.equipement_id);
             if (stock !== undefined && valeurs.quantite > stock) {
-                ctx.addIssue({ code: 'custom', path: ['quantite'], message: `Seulement ${nombre(stock)} unité(s) disponible(s) en magasin.` });
+                ctx.addIssue({ code: 'custom', path: ['quantite'], message: `Stock insuffisant. Demandé : ${nombre(valeurs.quantite)} · Disponible : ${nombre(stock)}.` });
             }
         });
 
@@ -441,7 +448,7 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
         formState: { errors, isSubmitting },
     } = useForm<AffectationSaisie, unknown, AffectationValeurs>({ resolver: zodResolver(affectationSchema(stocks)), mode: 'onTouched' });
 
-    const [equipementId, quantite, citeId, batimentId] = useWatch({ control, name: ['equipement_id', 'quantite', 'cite_id', 'batiment_id'] });
+    const [equipementId, quantite, citeId, batimentId, chambreId] = useWatch({ control, name: ['equipement_id', 'quantite', 'cite_id', 'batiment_id', 'chambre_id'] });
 
     useEffect(() => {
         if (open) {
@@ -453,7 +460,17 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
 
     const batimentsCite = batiments.filter((batiment) => batiment.cite_id === citeId);
     const chambresBatiment = chambres.filter((chambre) => chambre.batiment_id === batimentId);
+    const idsBatiments = new Set(batimentsCite.map((batiment) => batiment.id));
+    const nombreChambres = chambres.filter((chambre) => chambre.cite_id === citeId
+        && idsBatiments.has(chambre.batiment_id)
+        && (!batimentId || chambre.batiment_id === batimentId)
+        && (!chambreId || chambre.id === chambreId)
+        && !chambre.equipements.includes(equipementId ?? '')).length;
+    const totalSortie = nombreChambres * (Number(quantite) || 0);
     const stock = stocks.get(equipementId ?? '');
+    const stockInsuffisant = stock !== undefined && (citeId ? totalSortie : Number(quantite)) > stock
+        ? `Stock insuffisant. Demandé : ${nombre(citeId ? totalSortie : Number(quantite))} · Disponible : ${nombre(stock)}.`
+        : undefined;
     const manquants = champsManquants(affectationSchema(stocks), useWatch({ control }), CHAMPS_ETAPE, LIBELLES);
 
     // Navigation libre entre les étapes ; l'enregistrement exige les champs obligatoires (`manquants`).
@@ -484,7 +501,7 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
     const nomCite = cites.find((cite) => cite.id === valeurs.cite_id)?.name;
     const nomBatiment = batiments.find((batiment) => batiment.id === valeurs.batiment_id)?.name;
     const numeroChambre = chambres.find((chambre) => chambre.id === valeurs.chambre_id)?.numero;
-    const reste = stock !== undefined ? stock - Number(quantite || 0) : undefined;
+    const reste = stock !== undefined ? stock - totalSortie : undefined;
 
     return (
         <Dialog open={open} onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}>
@@ -536,7 +553,7 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                                 options={equipements.map((equipement) => ({
                                                     value: equipement.id,
                                                     label: equipement.name,
-                                                    description: `${nombre(equipement.stock)} disponible(s)`,
+                                                    description: equipement.stock < 1 ? 'Rupture de stock' : `${nombre(equipement.stock)} disponible(s)`,
                                                     disabled: equipement.stock < 1,
                                                 }))}
                                             />
@@ -544,8 +561,8 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                     />
                                 </Field>
                                 <div className="sm:w-1/2">
-                                    <Field id="af-quantite" label="Quantité" required error={errors.quantite?.message}>
-                                        <Input id="af-quantite" type="number" min={1} step={1} placeholder="Ex. 4" invalid={!!errors.quantite} {...register('quantite')} />
+                                    <Field id="af-quantite" label="Quantité par chambre" required error={errors.quantite?.message || stockInsuffisant}>
+                                        <Input id="af-quantite" type="number" min={1} step={1} placeholder="Ex. 4" invalid={!!(errors.quantite || stockInsuffisant)} {...register('quantite')} />
                                     </Field>
                                 </div>
                                 <fieldset>
@@ -560,7 +577,7 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
 
                         {etape === 1 && (
                             <>
-                                <p className="text-sm text-muted">Sans bâtiment, l’équipement est commun à la cité ; sans chambre, il est commun au bâtiment.</p>
+                                <p className="text-sm text-muted">Sélectionnez une cité, un bâtiment ou une chambre. Les chambres déjà équipées sont exclues.</p>
                                 <Field id="af-cite" label="Cité" required error={errors.cite_id?.message}>
                                     <Controller
                                         control={control}
@@ -596,9 +613,9 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                                     setValue('chambre_id', '');
                                                 }}
                                                 disabled={!citeId}
-                                                placeholder="Équipement commun à la cité"
+                                                placeholder="Toutes les chambres de la cité"
                                                 searchPlaceholder="Rechercher un bâtiment…"
-                                                options={[{ value: '', label: 'Équipement commun à la cité' }, ...batimentsCite.map((batiment) => ({ value: batiment.id, label: batiment.name }))]}
+                                                options={[{ value: '', label: 'Toutes les chambres de la cité' }, ...batimentsCite.map((batiment) => ({ value: batiment.id, label: batiment.name }))]}
                                             />
                                         )}
                                     />
@@ -613,9 +630,9 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                                 value={field.value}
                                                 onChange={field.onChange}
                                                 disabled={!batimentId}
-                                                placeholder="Équipement commun au bâtiment"
+                                                placeholder="Toutes les chambres du bâtiment"
                                                 searchPlaceholder="Rechercher une chambre…"
-                                                options={[{ value: '', label: 'Équipement commun au bâtiment' }, ...chambresBatiment.map((chambre) => ({ value: chambre.id, label: `Chambre ${chambre.numero}` }))]}
+                                                options={[{ value: '', label: 'Toutes les chambres du bâtiment' }, ...chambresBatiment.map((chambre) => ({ value: chambre.id, label: `Chambre ${chambre.numero}` }))]}
                                             />
                                         )}
                                     />
@@ -628,14 +645,21 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                 <p className="text-sm text-muted">Contrôlez l’affectation avant de l’enregistrer : la quantité sera retirée du magasin.</p>
                                 <dl className="divide-y rounded-brand border text-sm">
                                     <Recap terme="Équipement" valeur={equipements.find((equipement) => equipement.id === valeurs.equipement_id)?.name} />
-                                    <Recap terme="Quantité" valeur={nombre(valeurs.quantite as number)} />
+                                    <Recap terme="Quantité par chambre" valeur={nombre(valeurs.quantite as number)} />
+                                    <Recap terme="Chambres à équiper" valeur={nombre(nombreChambres)} />
+                                    <Recap terme="Total à sortir" valeur={nombre(totalSortie)} />
                                     <Recap terme="État à la sortie" valeur={ETATS[valeurs.etat as Etat]?.label} />
                                     <Recap
                                         terme="Emplacement"
-                                        valeur={[nomCite, nomBatiment ?? 'commun à la cité', valeurs.batiment_id ? (numeroChambre ? `Chambre ${numeroChambre}` : 'commun au bâtiment') : null].filter(Boolean).join(' · ')}
+                                        valeur={[nomCite, nomBatiment ?? 'Toutes les chambres de la cité', valeurs.batiment_id ? (numeroChambre ? `Chambre ${numeroChambre}` : 'Toutes les chambres du bâtiment') : null].filter(Boolean).join(' · ')}
                                     />
                                     <Recap terme="Stock restant en magasin" valeur={reste !== undefined ? nombre(reste) : '—'} />
                                 </dl>
+                                {(stockInsuffisant || (citeId && equipementId && nombreChambres === 0)) && (
+                                    <p role="alert" className="text-sm font-medium text-red-700">
+                                        {stockInsuffisant || 'Aucune chambre à équiper dans cette sélection.'}
+                                    </p>
+                                )}
                                 <Field id="af-notes" label="Observations" error={errors.notes?.message} hint="Facultatif — 2 000 caractères maximum.">
                                     <Textarea id="af-notes" rows={3} maxLength={2000} placeholder="Ex. Remplacement des matelas usagés" {...register('notes')} />
                                 </Field>
@@ -657,7 +681,7 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                     Suivant <ArrowRight className="size-4" aria-hidden />
                                 </Button>
                             ) : (
-                                <Button key="envoyer" type="submit" size="sm" className="h-10" disabled={manquants.length > 0 || isSubmitting}>
+                                <Button key="envoyer" type="submit" size="sm" className="h-10" disabled={manquants.length > 0 || isSubmitting || !!stockInsuffisant || nombreChambres === 0}>
                                     {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" aria-hidden />}
                                     Confirmer l’affectation
                                 </Button>

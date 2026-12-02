@@ -4,6 +4,7 @@ import {
     Building2,
     ChevronDown,
     ChevronRight,
+    Download,
     LayoutGrid,
     Map as MapIcon,
     PackageCheck,
@@ -293,6 +294,21 @@ export default function ParcImmobilierIndex({ niveau, items, plan, filters, stat
                 </div>
                 <Separator />
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                    {urls.citesPdf && (
+                        <LienBouton href={urls.citesPdf} icon={Download}>
+                            Télécharger le PDF des cités
+                        </LienBouton>
+                    )}
+                    {urls.batimentsPdf && (
+                        <LienBouton href={urls.batimentsPdf} icon={Download}>
+                            Télécharger le PDF des bâtiments
+                        </LienBouton>
+                    )}
+                    {urls.chambresPdf && (
+                        <LienBouton href={urls.chambresPdf} icon={Download}>
+                            Télécharger le PDF des chambres
+                        </LienBouton>
+                    )}
                     {urls.equipements && (
                         <LienBouton href={urls.equipements} icon={PackageCheck}>
                             Équipements affectés

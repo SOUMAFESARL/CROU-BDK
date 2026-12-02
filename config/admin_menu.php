@@ -42,7 +42,7 @@ return [
         // Ordre du cycle de vie : parc → admission → séjour → départ → pilotage.
         'children' => [
             ['label' => 'Parc immobilier', 'icon' => 'building', 'route' => 'admin.hebergement.parc-immobilier.index', 'active' => ['admin.hebergement.parc-immobilier.*', 'admin.map'], 'color' => 'green', 'description' => 'Cités, bâtiments, chambres'],
-            ['label' => 'Équipements', 'icon' => 'toolbox', 'route' => 'admin.hebergement.equipements.index', 'active' => ['admin.hebergement.equipements.*'], 'color' => 'amber', 'description' => 'Inventaire et affectations'],
+            ['label' => 'Gestion de stocks', 'icon' => 'toolbox', 'route' => 'admin.hebergement.equipements.index', 'active' => ['admin.hebergement.equipements.*'], 'color' => 'amber', 'description' => 'Inventaire et affectations'],
             ['label' => 'Campagnes & admission', 'icon' => 'clipboard-list', 'route' => 'admin.hebergement.campagnes_admission.campagnes', 'active' => ['admin.hebergement.campagnes_admission.*'], 'color' => 'purple', 'description' => 'Campagnes et dossiers de candidature'],
             ['label' => 'Résultats d’admission', 'icon' => 'clipboard-check', 'route' => 'admin.hebergement.resultats.index', 'active' => ['admin.hebergement.resultats.*'], 'color' => 'green', 'description' => 'Demandes publiées par statut'],
             ['label' => 'Réclamations', 'icon' => 'message-square-warning', 'route' => 'admin.hebergement.reclamations.index', 'active' => ['admin.hebergement.reclamations.*'], 'color' => 'amber', 'description' => 'Réclamations sur les demandes'],

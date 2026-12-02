@@ -157,6 +157,9 @@ Route::middleware(['admin'])->group(function () {
             // ─────────────────────────────────────────────
             // CAMPUS
             // ─────────────────────────────────────────────
+            Route::get('/cites/pdf', 'citesPdf')->name('cites.pdf');
+            Route::get('/cites/{cite}/batiments/pdf', 'batimentsPdf')->name('batiments.pdf');
+            Route::get('/batiments/{batiment}/chambres/pdf', 'chambresPdf')->name('chambres.pdf');
             Route::post('/storeCampus', 'storeCampus')->name('storeCampus');
             Route::put('/updateCampus', 'updateCampus')->name('updateCampus');
 
@@ -216,6 +219,7 @@ Route::middleware(['admin'])->group(function () {
     Route::prefix('gestion-hebergement/equipements/affectations')->name('hebergement.equipements.affectations.')
         ->controller(\App\Http\Controllers\admin\immobilier\equipements\EquipmentAllocationController::class)->group(function () {
             Route::get('/', 'index')->middleware('permission:hebergement.equipements.view')->name('index');
+            Route::get('/pdf', 'pdf')->middleware('permission:hebergement.equipements.view')->name('pdf');
             Route::post('/', 'store')->middleware('permission:hebergement.equipements.update')->name('store');
             Route::patch('/{affectation}', 'update')->middleware('permission:hebergement.equipements.update')->name('update');
             Route::post('/{affectation}/retour', 'retour')->middleware('permission:hebergement.equipements.update')->name('retour');
@@ -227,6 +231,7 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
 
             Route::get('/', 'index')->name('index');
+            Route::get('/pdf', 'pdf')->name('pdf');
             Route::post('/store', 'store')->name('store');
             Route::put('/update', 'update')->name('update');
             Route::post('/store-mouvement', 'storeMouvement')->name('store_mouvement');
@@ -242,6 +247,7 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
 
             Route::get('/liste/{etat?}', 'liste')->name('admission');
+            Route::get('/commission/pv/{pv}/pdf', 'pdfPvCommission')->whereNumber('pv')->name('commission_pv_pdf');
             Route::post('/demandes/{demande}/decision-liste', 'deciderDansListe')->name('decision_liste');
             Route::get('/liste-provisoire/{volet}/{format}', 'exportListeProvisoire')
                 ->whereIn('volet', ['admission', 'readmission'])->whereIn('format', ['excel', 'pdf'])
@@ -467,6 +473,7 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
 
             Route::get('/liste/{etat?}', 'liste')->name('admission');
+            Route::get('/commission/pv/{pv}/pdf', 'pdfPvCommission')->whereNumber('pv')->name('commission_pv_pdf');
             Route::put('/etudiants/{etudiant}', 'updateEtudiant')->name('update_etudiant');
 
             // Attribution d'une chambre à un étudiant admis à loger.

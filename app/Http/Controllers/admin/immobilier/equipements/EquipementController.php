@@ -7,6 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Models\TypeEquipement;
 use App\Models\EquipementMouvement;
 use App\Models\Equipement;
+use App\Models\Chambre;
+use App\Services\EquipmentAllocationService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 use App\Services\AdminAccess;
@@ -17,11 +20,8 @@ class EquipementController extends Controller
 {
     public function index(Request $request, AdminAccess $access)
     {
-        // Les mouvements sont chargés d'avance : stock_actuel les lit pour chaque équipement.
-        $equipements = Equipement::with(['type_equipement', 'mouvements'])->orderBy('name')->get()
-            ->each(function ($materiel) {
-                $this->enrichirAvecStock($materiel);
-            });
+        $equipements = $this->catalogueStocks();
+        $types = TypeEquipement::orderBy('name')->get();
 
         // Indicateurs calculés sur tout le catalogue, avant les filtres.
         $stats = [
@@ -31,19 +31,7 @@ class EquipementController extends Controller
             'rupture' => $equipements->filter(fn ($e) => $this->statutStock($e) === 'rupture')->count(),
         ];
 
-        $recherche = trim((string) $request->query('q', ''));
-        $statut = in_array($request->query('statut'), ['disponible', 'faible', 'rupture'], true) ? $request->query('statut') : 'tous';
-        $types = TypeEquipement::orderBy('name', 'asc')->get();
-        $type = $types->contains('id_type_equipement', $request->query('type')) ? (string) $request->query('type') : '';
-
-        $normaliser = fn ($texte) => mb_strtolower(Str::ascii((string) $texte));
-        $filtres = $equipements
-            ->when($statut !== 'tous', fn ($liste) => $liste->filter(fn ($e) => $this->statutStock($e) === $statut))
-            ->when($type !== '', fn ($liste) => $liste->where('type_equipement_id', $type))
-            ->when($recherche !== '', fn ($liste) => $liste->filter(fn ($e) => str_contains(
-                $normaliser($e->name.' '.($e->type_equipement->name ?? '')), $normaliser($recherche)
-            )))
-            ->values();
+        [$filtres, $recherche, $statut, $type] = $this->filtrerStocks($request, $equipements, $types);
 
         $page = LengthAwarePaginator::resolveCurrentPage();
         $paginees = new LengthAwarePaginator($filtres->forPage($page, 10)->values(), $filtres->count(), 10, $page, [
@@ -57,7 +45,18 @@ class EquipementController extends Controller
             'statut' => $statut === 'tous' ? null : $statut, 'q' => $recherche ?: null, 'type' => $type ?: null,
         ]));
 
+        $canAllocate = $access->allows($admin, 'admin.hebergement.equipements.store_mouvement')
+            && $access->allows($admin, 'admin.hebergement.equipements.affectations.store');
+
         return Inertia::render('Admin/Hebergement/Equipements/Index', [
+            'canAllocate' => $canAllocate,
+            'chambres' => $canAllocate ? Chambre::with(['cite', 'batiment'])
+                ->whereNotNull('numero_chambre')->orderBy('numero_chambre')->get()
+                ->filter(fn (Chambre $room) => $room->cite && $room->batiment && $room->batiment->cite_id === $room->cite_id)
+                ->map(fn (Chambre $room) => [
+                    'value' => (string) $room->getKey(),
+                    'label' => implode(' · ', [$room->cite->name, $room->batiment->name ?: $room->batiment->code, 'Chambre '.$room->numero_chambre]),
+                ])->values() : [],
             'equipements' => $paginees->through(fn (Equipement $materiel) => [
                 ...$this->equipementProps($materiel),
                 'urls' => [
@@ -71,6 +70,11 @@ class EquipementController extends Controller
             'types' => $types->map(fn ($item) => ['id' => (string) $item->id_type_equipement, 'name' => $item->name])->values(),
             'urls' => [
                 'index' => route('admin.hebergement.equipements.index'),
+                'pdf' => $url('admin.hebergement.equipements.pdf', array_filter([
+                    'statut' => $statut === 'tous' ? null : $statut,
+                    'q' => $recherche,
+                    'type' => $type,
+                ], fn ($value) => $value !== null && $value !== '')),
                 'filtres' => collect(['tous', 'disponible', 'faible', 'rupture'])->mapWithKeys(fn ($s) => [$s => $filtre($s)]),
                 'affectations' => $url('admin.hebergement.equipements.affectations.index'),
                 'storeType' => $url('admin.hebergement.parametrage-herb.type-equipement.store'),
@@ -79,6 +83,67 @@ class EquipementController extends Controller
                 'storeMouvement' => $url('admin.hebergement.equipements.store_mouvement'),
             ],
         ]);
+    }
+
+
+    public function pdf(Request $request, AdminAccess $access)
+    {
+        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.equipements.pdf'), 403);
+
+        $types = TypeEquipement::orderBy('name')->get();
+        [$stocks] = $this->filtrerStocks($request, $this->catalogueStocks(), $types);
+        $quantite = fn ($valeur) => rtrim(rtrim(number_format((float) $valeur, 2, ',', ' '), '0'), ',');
+        $lignes = $stocks->map(fn (Equipement $materiel, int $index) => [
+            $index + 1,
+            $materiel->name,
+            $materiel->type_equipement?->name,
+            $quantite($materiel->stock_initial),
+            $quantite($materiel->stock_actuel),
+            $quantite($materiel->threshold),
+            match ($this->statutStock($materiel)) {
+                'rupture' => 'En rupture',
+                'faible' => 'Stock faible',
+                default => 'Stock suffisant',
+            },
+        ])->all();
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des stocks',
+            'campagne' => null,
+            'pied' => 'Stock disponible total de la sélection : '.$quantite($stocks->sum('stock_actuel')).' unité(s).',
+            'resume' => 'équipement(s)',
+            'entetes' => ['N°', 'Équipement', 'Type', 'Stock initial', 'Stock disponible', 'Seuil d’alerte', 'Statut'],
+            'lignes' => $lignes,
+            'vide' => 'Aucun équipement pour les filtres sélectionnés.',
+        ])->setPaper('a4', 'landscape')->download('liste-des-stocks.pdf')
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function catalogueStocks(): \Illuminate\Support\Collection
+    {
+        // Les mouvements sont chargés d'avance : stock_actuel les lit pour chaque équipement.
+        return Equipement::with(['type_equipement', 'mouvements'])->orderBy('name')->get()
+            ->each(function ($materiel) {
+                $this->enrichirAvecStock($materiel);
+            });
+    }
+
+    private function filtrerStocks(Request $request, \Illuminate\Support\Collection $equipements, \Illuminate\Support\Collection $types): array
+    {
+        $recherche = trim((string) $request->query('q', ''));
+        $statut = in_array($request->query('statut'), ['disponible', 'faible', 'rupture'], true) ? $request->query('statut') : 'tous';
+        $type = $types->contains('id_type_equipement', $request->query('type')) ? (string) $request->query('type') : '';
+
+        $normaliser = fn ($texte) => mb_strtolower(Str::ascii((string) $texte));
+        $filtres = $equipements
+            ->when($statut !== 'tous', fn ($liste) => $liste->filter(fn ($e) => $this->statutStock($e) === $statut))
+            ->when($type !== '', fn ($liste) => $liste->where('type_equipement_id', $type))
+            ->when($recherche !== '', fn ($liste) => $liste->filter(fn ($e) => str_contains(
+                $normaliser($e->name.' '.($e->type_equipement->name ?? '')), $normaliser($recherche)
+            )))
+            ->values();
+
+        return [$filtres, $recherche, $statut, $type];
     }
 
 
@@ -130,21 +195,47 @@ class EquipementController extends Controller
     }
 
 
-    public function storeMouvement(Request $request)
+    public function storeMouvement(Request $request, AdminAccess $access, EquipmentAllocationService $service)
     {
         $data = $request->validate([
-            'equipement_id' => 'required|string', 'type' => 'required|in:entry,exit',
-            'quantite' => 'required|numeric|min:0.01', 'motif' => 'nullable|string|max:255',
+            'equipement_id' => 'required|string|max:150',
+            'type' => 'required|in:entry,exit',
+            'quantite' => 'exclude_if:type,exit|required|numeric|min:0.01',
+            'motif' => 'nullable|string|max:255',
+            'etat' => 'exclude_unless:type,exit|required|in:bon,moyen,defectueux',
+            'toutes_chambres' => 'exclude_unless:type,exit|sometimes|boolean',
+            'destinations' => 'exclude_unless:type,exit|exclude_if:toutes_chambres,true|required|array|min:1|max:100',
+            'destinations.*' => 'required|array:chambre_id,quantite',
+            'destinations.*.chambre_id' => 'required|string|max:150|distinct',
+            'destinations.*.quantite' => 'required|integer|min:1|max:1000000',
+        ], [
+            'destinations.required' => 'Ajoutez au moins une chambre.',
+            'destinations.*.chambre_id.distinct' => 'Sélectionnez cette chambre une seule fois.',
         ]);
-        \Illuminate\Support\Facades\DB::transaction(function () use ($data) {
-            $equipment = Equipement::whereKey($data['equipement_id'])->lockForUpdate()->firstOrFail();
-            if ($data['type'] === 'exit' && $equipment->stock_actuel < $data['quantite']) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['quantite' => 'Stock disponible insuffisant.']);
+
+        $admin = $request->user('admin');
+        if ($data['type'] === 'exit') {
+            abort_unless($access->allows($admin, 'admin.hebergement.equipements.affectations.store'), 403);
+            if ($request->boolean('toutes_chambres')) {
+                $count = $service->allocateToAvailableRooms($data['equipement_id'], $data['etat'], $data['motif'] ?? null, $admin?->code);
+
+                return back()->with('success', "Affectation groupée enregistrée pour $count chambre(s).");
             }
-            app(\App\Services\EquipmentAllocationService::class)->movement($equipment, $data['type'], (float) $data['quantite'], $data['motif'] ?? null, getInfoAdmin()->users->code);
+
+            $service->allocateToRooms($data['equipement_id'], $data['destinations'], $data['etat'], $data['motif'] ?? null, $admin?->code);
+
+            return back()->with('success', 'Sortie enregistrée et équipements affectés aux chambres.');
+        }
+
+        DB::transaction(function () use ($data, $service, $admin) {
+            $equipment = Equipement::whereKey($data['equipement_id'])->lockForUpdate()->firstOrFail();
+            $service->movement($equipment, 'entry', (float) $data['quantite'], $data['motif'] ?? null, $admin?->code);
         });
+
         return back()->with('success', 'Mouvement enregistré avec succès.');
     }
+
+
     public function destroy(Equipement $materiel)
     {
 //dd($id);
