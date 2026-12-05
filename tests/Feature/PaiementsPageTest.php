@@ -756,10 +756,10 @@ class PaiementsPageTest extends TestCase
         ], range(0, 9));
     }
 
-    /** Action « Enregistrer le calendrier » : premier mois de loyer, jour d'échéance, mois de l'échéance. */
-    private function enregistrerCalendrier(string $premier = '2026-10', $jour = 5, string $echeance = 'mois_loyer', string $campagne = 'k1'): \Illuminate\Http\RedirectResponse
+    /** Action « Enregistrer le calendrier » : premier mois de loyer et jour d'échéance (dans le mois du loyer). */
+    private function enregistrerCalendrier(string $premier = '2026-10', $jour = 5, string $campagne = 'k1'): \Illuminate\Http\RedirectResponse
     {
-        $request = Request::create('/admin/gestion-hebergement/paiements/calendrier/'.$campagne, 'PUT', ['premier_mois' => $premier, 'jour' => $jour, 'echeance' => $echeance]);
+        $request = Request::create('/admin/gestion-hebergement/paiements/calendrier/'.$campagne, 'PUT', ['premier_mois' => $premier, 'jour' => $jour]);
         $this->app->instance('request', $request);
 
         return $this->controleur()->enregistrerCalendrier($request, $campagne);
@@ -769,14 +769,13 @@ class PaiementsPageTest extends TestCase
     {
         $this->travelTo('2026-11-20 10:00:00');
 
-        // Pas encore configuré : proposition de 10 mois à partir de septembre de l'année de début, échéance le 10.
+        // Pas encore configuré : tableau vide ; le formulaire est prérempli avec la proposition (septembre de l'année de
+        // début, échéance le 10).
         $props = $this->page('index', 'Admin/Hebergement/Paiements/Index', ['onglet' => 'calendrier']);
         $this->assertSame('calendrier', $props['onglet']);
         $this->assertFalse($props['calendrier']['configure']);
-        $this->assertSame(['premier_mois' => '2026-09', 'jour' => 10, 'echeance' => 'mois_loyer'], $props['calendrier']['regle']);
-        $this->assertCount(10, $props['calendrier']['mois']);
-        $this->assertSame(['mois' => '2026-09', 'echeance' => '2026-09-10', 'libelle' => 'septembre 2026', 'paye' => false], $props['calendrier']['mois'][0]);
-        $this->assertSame('2027-06', $props['calendrier']['mois'][9]['mois']);
+        $this->assertSame(['premier_mois' => '2026-09', 'jour' => 10], $props['calendrier']['regle']);
+        $this->assertSame([], $props['calendrier']['mois']);
         $this->assertNull($props['kpis']['prochaine_echeance']);
         // Sans administrateur connecté, pas d'enregistrement proposé.
         $this->assertNull($props['urls']['calendrier']);
@@ -789,32 +788,34 @@ class PaiementsPageTest extends TestCase
         // Enregistré : la prochaine échéance remplace l'indicateur des pénalités ; la règle est relue pour le formulaire.
         $props = $this->page('index', 'Admin/Hebergement/Paiements/Index');
         $this->assertTrue($props['calendrier']['configure']);
-        $this->assertSame(['premier_mois' => '2026-10', 'jour' => 5, 'echeance' => 'mois_loyer'], $props['calendrier']['regle']);
-        $this->assertSame(['2026-10', '2027-07'], [$props['calendrier']['mois'][0]['mois'], $props['calendrier']['mois'][9]['mois']]);
+        $this->assertSame(['premier_mois' => '2026-10', 'jour' => 5], $props['calendrier']['regle']);
+        $this->assertCount(10, $props['calendrier']['mois']);
+        $this->assertSame(['mois' => '2026-10', 'echeance' => '2026-10-05', 'libelle' => 'octobre 2026', 'paye' => false], $props['calendrier']['mois'][0]);
+        $this->assertSame('2027-07', $props['calendrier']['mois'][9]['mois']);
         $this->assertSame(['date' => '2026-12-05', 'mois' => 'décembre 2026'], $props['kpis']['prochaine_echeance']);
         // « Toutes les campagnes » : pas de calendrier.
         $this->assertNull($this->page('index', 'Admin/Hebergement/Paiements/Index', ['campagne' => 'toutes'])['calendrier']);
     }
 
-    public function test_calendrier_des_loyers_echeance_le_jour_du_mois_suivant(): void
+    public function test_calendrier_des_loyers_echeance_ramenee_au_dernier_jour_du_mois(): void
     {
-        // Le 31 du mois suivant : ramené au dernier jour des mois courts (loyer de janvier 2027 → 28/02/2027).
-        $this->enregistrerCalendrier('2026-10', 31, 'mois_suivant');
+        // Le 31 du mois du loyer : ramené au dernier jour des mois courts (loyer de février 2027 → 28/02/2027).
+        $this->enregistrerCalendrier('2026-10', 31);
 
         $calendrier = \App\Models\Campagne::find('k1')->calendrier_loyer;
-        $this->assertSame(['mois' => '2026-10', 'echeance' => '2026-11-30'], $calendrier[0]);
-        $this->assertSame(['mois' => '2027-01', 'echeance' => '2027-02-28'], $calendrier[3]);
-        $this->assertSame(['mois' => '2027-07', 'echeance' => '2027-08-31'], $calendrier[9]);
-        $this->assertSame(['premier_mois' => '2026-10', 'jour' => 31, 'echeance' => 'mois_suivant'], app(\App\Services\CalendrierLoyer::class)->regle(\App\Models\Campagne::find('k1')));
+        $this->assertSame(['mois' => '2026-10', 'echeance' => '2026-10-31'], $calendrier[0]);
+        $this->assertSame(['mois' => '2026-11', 'echeance' => '2026-11-30'], $calendrier[1]);
+        $this->assertSame(['mois' => '2027-02', 'echeance' => '2027-02-28'], $calendrier[4]);
+        $this->assertSame(['premier_mois' => '2026-10', 'jour' => 31], app(\App\Services\CalendrierLoyer::class)->regle(\App\Models\Campagne::find('k1')));
     }
 
     public function test_calendrier_des_loyers_saisie_controlee(): void
     {
         try {
-            $this->enregistrerCalendrier('2026-13', 0, 'autre');
+            $this->enregistrerCalendrier('2026-13', 0);
             $this->fail('Une saisie invalide doit être refusée.');
         } catch (\Illuminate\Validation\ValidationException $e) {
-            $this->assertEqualsCanonicalizing(['premier_mois', 'jour', 'echeance'], array_keys($e->errors()));
+            $this->assertEqualsCanonicalizing(['premier_mois', 'jour'], array_keys($e->errors()));
         }
         $this->assertNull(\App\Models\Campagne::find('k1')->calendrier_loyer);
     }

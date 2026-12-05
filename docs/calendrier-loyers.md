@@ -11,14 +11,14 @@
 ## Configuration (onglet « Calendrier des loyers »)
 
 - Tableau des 10 mois : n°, mois de loyer, échéance de paiement (jj/mm/aaaa).
-- Tant qu'il n'est pas enregistré, le tableau montre une proposition : 10 mois à partir de septembre de l'année de début de la campagne (`annee_debut`, sinon l'année de `periode_debut`), échéance le 10 du mois du loyer. Elle n'est pas appliquée : sans calendrier enregistré, les mois se suivent et l'échéance tombe le 10 du mois.
-- **Configurer / Modifier le calendrier** (droit `hebergement.paiements.update`, route `admin.hebergement.paiements.calendrier.update`, `PUT /admin/gestion-hebergement/paiements/calendrier/{campagne}` avec `premier_mois`, `jour`, `echeance`) ouvre un formulaire en 3 étapes :
+- Tant qu'il n'est pas enregistré, le tableau est **vide** (message « pas encore configuré »). Le formulaire est prérempli avec une proposition : 10 mois à partir de septembre de l'année de début de la campagne (`annee_debut`, sinon l'année de `periode_debut`), échéance le 10 du mois du loyer. Sans calendrier enregistré, les mois se suivent et l'échéance tombe le 10 du mois.
+- **Configurer / Modifier le calendrier** (droit `hebergement.paiements.update`, route `admin.hebergement.paiements.calendrier.update`, `PUT /admin/gestion-hebergement/paiements/calendrier/{campagne}` avec `premier_mois`, `jour`) ouvre un formulaire en 3 étapes :
   1. **Premier mois** : seul le premier mois de loyer se choisit ; les 10 mois se suivent à partir de lui.
-  2. **Échéance** : un jour (1 à 31) et un choix à cocher, **« le [jour] du mois du loyer »** (`mois_loyer`) ou **« le [jour] du mois suivant »** (`mois_suivant`). Le jour est ramené au dernier jour des mois plus courts (31 → 28/02).
+  2. **Échéance** : un jour (1 à 31) ; l'échéance tombe toujours **le [jour] du mois du loyer** (loyer de septembre → échéance en septembre ; l'option « du mois suivant » a été retirée). Le jour est ramené au dernier jour des mois plus courts (31 → 28/02).
   3. **Vérification** : les 10 mois et leurs échéances, puis enregistrement.
-- Contrôles (client zod et serveur `CalendrierLoyer::enregistrer`) : premier mois `aaaa-mm` valide, jour entre 1 et 31, choix de l'échéance ; les mois dont un loyer de la campagne est déjà payé (loyer facturé avec `total_paye > 0`, ou mois couvert par un paiement validé de loyer ou d'avance de la campagne, `Paiement::scopeDeCampagne`) doivent rester dans les 10 mois.
+- Contrôles (client zod et serveur `CalendrierLoyer::enregistrer`) : premier mois `aaaa-mm` valide, jour entre 1 et 31 ; les mois dont un loyer de la campagne est déjà payé (loyer facturé avec `total_paye > 0`, ou mois couvert par un paiement validé de loyer ou d'avance de la campagne, `Paiement::scopeDeCampagne`) doivent rester dans les 10 mois.
 - À l'enregistrement, la date limite (`loyers.date_limit_paiement`) des loyers **non soldés** de la campagne est alignée sur la nouvelle échéance de leur mois.
-- Le formulaire est prérempli avec la règle du calendrier enregistré (`CalendrierLoyer::regle` : premier mois, plus grand jour des échéances, mois du loyer ou suivant), sinon avec la proposition.
+- Le formulaire est prérempli avec la règle du calendrier enregistré (`CalendrierLoyer::regle` : premier mois, plus grand jour des échéances), sinon avec la proposition.
 
 Stockage : colonne JSON `campagne.calendrier_loyer` (migration `2026_11_26_000001`), les 10 mois calculés par `CalendrierLoyer::construire`, `[{"mois": "2026-09", "echeance": "2026-09-10"}, …]`. Service : `App\Services\CalendrierLoyer`.
 
@@ -40,4 +40,4 @@ La campagne d'un étudiant est celle de sa dernière attribution confirmée, sin
   - paiements validés de la campagne (`Paiement::scopeDeCampagne`), mois = date du paiement (à défaut de la création), tous types : **Total encaissé**, répartition par mode (même total) et barres « encaissés » de l'évolution. Avec une cité choisie, les paiements sans cité (caution ou avance avant l'attribution) ne sont pas comptés.
   - L'évolution couvre toujours toute la campagne, même avec un mois choisi : ses mois de loyer, plus les mois où des paiements ont été faits en dehors (caution versée avant le premier mois, par exemple) ; avec « Toutes les campagnes », tous les mois qui ont un loyer ou un paiement. Le rapport n'a plus de détail par résidence ni de liste des derniers paiements (la liste complète est sur la page Paiements).
 
-Tests : `PaiementsPageTest` (rapport financier et total encaissé, onglet, enregistrement à partir du premier mois, échéance le mois suivant, contrôles, mois payés conservés, report des échéances, recherche), `PaiementHorsLoyerTest` (mois à payer selon le calendrier, échéances, migration des pénalités), `StudentPaymentsPageTest` (mois et échéances de « Mes loyers »).
+Tests : `PaiementsPageTest` (rapport financier et total encaissé, onglet, enregistrement à partir du premier mois, jour ramené au dernier jour des mois courts, contrôles, mois payés conservés, report des échéances, recherche), `PaiementHorsLoyerTest` (mois à payer selon le calendrier, échéances, migration des pénalités), `StudentPaymentsPageTest` (mois et échéances de « Mes loyers »).

@@ -41,8 +41,8 @@ class CampagneRequest extends FormRequest
             'description.max' => 'La description ne doit pas dépasser 1 000 caractères',
             'periode_debut.required' => 'La date de début est obligatoire',
             'periode_fin.required' => 'La date de fin est obligatoire',
-            'residences.required' => 'Veuillez sélectionner au moins une résidence',
-            'residences.min' => 'Veuillez sélectionner au moins une résidence',
+            'residences.required' => 'Veuillez sélectionner au moins une cité',
+            'residences.min' => 'Veuillez sélectionner au moins une cité',
         ];
     }
 }

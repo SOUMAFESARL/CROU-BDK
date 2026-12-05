@@ -65,15 +65,14 @@ class CalendrierLoyer
         }
         $regle = $this->regle($campagne);
 
-        return self::construire($regle['premier_mois'], $regle['jour'], $regle['echeance']);
+        return self::construire($regle['premier_mois'], $regle['jour']);
     }
 
     /**
-     * Règle du calendrier (valeurs du formulaire) : premier mois de loyer, jour d'échéance et mois de l'échéance
-     * (`mois_loyer` : le mois du loyer, `mois_suivant` : le mois qui suit). Déduite du calendrier enregistré, sinon
-     * proposée : septembre de l'année de début de la campagne, le 10 du mois du loyer.
+     * Règle du calendrier (valeurs du formulaire) : premier mois de loyer et jour d'échéance (dans le mois du loyer).
+     * Déduite du calendrier enregistré, sinon proposée : septembre de l'année de début de la campagne, le 10 du mois.
      *
-     * @return array{premier_mois: string, jour: int, echeance: string}
+     * @return array{premier_mois: string, jour: int}
      */
     public function regle(Campagne $campagne): array
     {
@@ -82,49 +81,41 @@ class CalendrierLoyer
                 'premier_mois' => $enregistre[0]['mois'],
                 // Jour saisi : le plus grand jour des échéances (les mois courts sont ramenés à leur dernier jour).
                 'jour' => max(array_map(fn (array $entree) => (int) substr($entree['echeance'], 8, 2), $enregistre)),
-                'echeance' => substr($enregistre[0]['echeance'], 0, 7) === $enregistre[0]['mois'] ? self::MOIS_LOYER : self::MOIS_SUIVANT,
             ];
         }
         $annee = (int) ($campagne->annee_debut ?: $campagne->periode_debut?->year ?: now()->year);
 
-        return ['premier_mois' => sprintf('%04d-%02d', $annee, self::MOIS_DEBUT_PROPOSE), 'jour' => self::JOUR_ECHEANCE, 'echeance' => self::MOIS_LOYER];
+        return ['premier_mois' => sprintf('%04d-%02d', $annee, self::MOIS_DEBUT_PROPOSE), 'jour' => self::JOUR_ECHEANCE];
     }
 
-    /** Échéance le jour J du mois du loyer. */
-    public const MOIS_LOYER = 'mois_loyer';
-
-    /** Échéance le jour J du mois qui suit le mois du loyer. */
-    public const MOIS_SUIVANT = 'mois_suivant';
-
     /**
-     * Les 10 mois consécutifs à partir de `$premier` (`aaaa-mm`), échéance le `$jour` du mois du loyer ou du mois suivant
-     * (ramené au dernier jour pour les mois plus courts).
+     * Les 10 mois consécutifs à partir de `$premier` (`aaaa-mm`), échéance le `$jour` du mois du loyer (ramené au
+     * dernier jour pour les mois plus courts).
      *
      * @return list<array{mois: string, echeance: string}>
      */
-    public static function construire(string $premier, int $jour, string $position): array
+    public static function construire(string $premier, int $jour): array
     {
         $debut = CarbonImmutable::createFromFormat('!Y-m', $premier);
 
-        return array_map(function (int $rang) use ($debut, $jour, $position) {
+        return array_map(function (int $rang) use ($debut, $jour) {
             $mois = $debut->addMonths($rang);
-            $echeance = $position === self::MOIS_SUIVANT ? $mois->addMonth() : $mois;
 
             return [
                 'mois' => $mois->format('Y-m'),
-                'echeance' => $echeance->setDay(min($jour, $echeance->daysInMonth))->format('Y-m-d'),
+                'echeance' => $mois->setDay(min($jour, $mois->daysInMonth))->format('Y-m-d'),
             ];
         }, range(0, self::NOMBRE_MOIS - 1));
     }
 
     /**
      * Enregistre le calendrier : 10 mois consécutifs à partir du premier mois de loyer, échéance le `$jour` du mois du
-     * loyer ou du mois suivant ; reporte les nouvelles échéances sur les loyers non soldés de la campagne. Les mois dont
-     * un loyer est déjà payé doivent rester dans les 10 mois.
+     * loyer ; reporte les nouvelles échéances sur les loyers non soldés de la campagne. Les mois dont un loyer est déjà
+     * payé doivent rester dans les 10 mois.
      *
      * @throws ValidationException
      */
-    public function enregistrer(Campagne $campagne, string $premierMois, int $jour, string $position): void
+    public function enregistrer(Campagne $campagne, string $premierMois, int $jour): void
     {
         $erreurs = [];
         if (! self::cleValide($premierMois)) {
@@ -133,14 +124,11 @@ class CalendrierLoyer
         if ($jour < 1 || $jour > 31) {
             $erreurs['jour'] = 'Le jour d’échéance est compris entre 1 et 31.';
         }
-        if (! in_array($position, [self::MOIS_LOYER, self::MOIS_SUIVANT], true)) {
-            $erreurs['echeance'] = 'Choisissez le mois de l’échéance.';
-        }
         if ($erreurs) {
             throw ValidationException::withMessages($erreurs);
         }
 
-        $liste = self::construire($premierMois, $jour, $position);
+        $liste = self::construire($premierMois, $jour);
         $retires = array_values(array_diff($this->moisPayes($campagne), array_column($liste, 'mois')));
         if ($retires) {
             sort($retires);

@@ -170,17 +170,19 @@ class PaiementController extends Controller
         $campagne = Campagne::find($campagne->getKey()) ?? $campagne;
         $service = app(CalendrierLoyer::class);
         $payes = $service->moisPayes($campagne);
+        $enregistre = $service->de($campagne);
 
         return [
             'campagne' => $campagne->libelle ?: $campagne->annee_campagne,
-            'configure' => $service->de($campagne) !== [],
+            'configure' => $enregistre !== [],
             'nombre_mois' => CalendrierLoyer::NOMBRE_MOIS,
+            // Mois du calendrier enregistré uniquement : tant qu'il n'est pas configuré, le tableau reste vide.
             'mois' => array_map(fn (array $entree) => $entree + [
                 'libelle' => CalendrierLoyer::libelle($entree['mois']),
                 'paye' => in_array($entree['mois'], $payes, true),
-            ], $service->propose($campagne)),
+            ], $enregistre),
             'mois_payes' => $payes,
-            // Valeurs du formulaire : premier mois, jour d'échéance, échéance dans le mois du loyer ou le mois suivant.
+            // Valeurs du formulaire : premier mois et jour d'échéance (dans le mois du loyer).
             'regle' => $service->regle($campagne),
         ];
     }
@@ -202,11 +204,10 @@ class PaiementController extends Controller
     public function enregistrerCalendrier(Request $request, string $campagne)
     {
         $campagne = Campagne::findOrFail($campagne);
-        // Seul le premier mois se saisit : les 10 mois se suivent ; échéance le jour J du mois du loyer ou du mois suivant.
+        // Seul le premier mois se saisit : les 10 mois se suivent ; échéance le jour J du mois du loyer.
         $validated = $request->validate([
             'premier_mois' => ['required', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'jour' => 'required|integer|min:1|max:31',
-            'echeance' => 'required|in:' . CalendrierLoyer::MOIS_LOYER . ',' . CalendrierLoyer::MOIS_SUIVANT,
         ], [
             'premier_mois.required' => 'Choisissez le premier mois de loyer.',
             'premier_mois.regex' => 'Premier mois de loyer invalide.',
@@ -214,11 +215,9 @@ class PaiementController extends Controller
             'jour.integer' => 'Le jour d’échéance est un nombre entier.',
             'jour.min' => 'Le jour d’échéance est compris entre 1 et 31.',
             'jour.max' => 'Le jour d’échéance est compris entre 1 et 31.',
-            'echeance.required' => 'Choisissez le mois de l’échéance.',
-            'echeance.in' => 'Choisissez le mois de l’échéance.',
         ]);
 
-        app(CalendrierLoyer::class)->enregistrer($campagne, $validated['premier_mois'], (int) $validated['jour'], $validated['echeance']);
+        app(CalendrierLoyer::class)->enregistrer($campagne, $validated['premier_mois'], (int) $validated['jour']);
 
         return redirect()
             ->route('admin.hebergement.paiements.index', ['campagne' => $campagne->id_campagne, 'onglet' => 'calendrier'])

@@ -45,7 +45,7 @@ const schema = z.object({
     description: z.string().trim().max(1000, '1 000 caractères au maximum.'),
     periode_debut: date(DATES[0].article),
     periode_fin: date(DATES[1].article),
-    residences: z.array(z.string()).min(1, 'Sélectionnez au moins une résidence.'),
+    residences: z.array(z.string()).min(1, 'Sélectionnez au moins une cité.'),
     documents: z.array(z.string()),
 });
 
@@ -56,7 +56,7 @@ type Champ = keyof FormInput;
 const STEPS: (WizardStep & { fields: Champ[] })[] = [
     { label: 'Informations', description: 'Année, type et présentation', icon: Info, fields: ['annee_campagne', 'libelle', 'type', 'description'] },
     { label: 'Calendrier', description: 'Ouverture et clôture', icon: CalendarDays, fields: DATES.map((d) => d.name) },
-    { label: 'Résidences', description: 'Cités ouvertes et documents requis', icon: Building, fields: ['residences', 'documents'] },
+    { label: 'Cités', description: 'Cités ouvertes et documents requis', icon: Building, fields: ['residences', 'documents'] },
     { label: 'Vérification', description: 'Relire avant d’enregistrer', icon: ClipboardCheck, fields: [] },
 ];
 
@@ -84,7 +84,7 @@ const OBLIGATOIRES: { champ: Champ; label: string }[] = [
     { champ: 'libelle', label: 'Libellé' },
     { champ: 'type', label: 'Type de campagne' },
     ...DATES.map((item) => ({ champ: item.name as Champ, label: item.label })),
-    { champ: 'residences', label: 'Résidences concernées' },
+    { champ: 'residences', label: 'Cités concernées' },
 ];
 
 /** Champ non renseigné (texte vide, liste vide). */
@@ -419,7 +419,6 @@ export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls
 
                     {wizard.current === 1 && (
                         <>
-                            <SectionTitle hint="Chaque date doit être postérieure à la précédente.">Calendrier de la campagne</SectionTitle>
                             <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
                                 {DATES.map((item, index) => (
                                     <Field key={item.name} id={item.name} label={item.label} required error={errors[item.name]?.message} hint={item.hint}>
@@ -449,32 +448,22 @@ export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls
                     {wizard.current === 2 && (
                         <>
                             <SectionTitle hint="Cités ouvertes et chambres actuellement disponibles.">
-                                Résidences concernées <span className="text-red-600">*</span>
+                                Cités concernées <span className="text-red-600">*</span>
                             </SectionTitle>
                             {residences.length === 0 ? (
-                                <FormAlert>Aucune résidence ouverte. Ouvrez une cité dans le parc immobilier avant d’enregistrer une campagne.</FormAlert>
+                                <FormAlert>Aucune cité ouverte. Ouvrez une cité dans le parc immobilier avant d’enregistrer une campagne.</FormAlert>
                             ) : (
-                                <>
-                                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2" role="group" aria-label="Résidences concernées" aria-describedby={describedBy('residences')}>
-                                        {residences.map((residence) => (
-                                            <ToggleCard
-                                                key={residence.id}
-                                                checked={values.residences.includes(residence.id)}
-                                                onChange={(coche) => basculer('residences', residence.id, coche)}
-                                                label={`${residence.name} · ${residence.chambres} chambre(s)`}
-                                                description={residence.chambres ? undefined : 'Aucune chambre disponible'}
-                                            />
-                                        ))}
-                                    </div>
-                                    <p className="flex flex-wrap gap-x-6 gap-y-1 rounded-brand bg-surface/60 px-4 py-2.5 text-sm text-gray-700" aria-live="polite">
-                                        <span>
-                                            Résidences sélectionnées : <strong className="tabular-nums">{selection.length}</strong>
-                                        </span>
-                                        <span>
-                                            Chambres disponibles : <strong className="tabular-nums">{chambresSelectionnees}</strong>
-                                        </span>
-                                    </p>
-                                </>
+                                <div className="grid grid-cols-1 gap-3 md:grid-cols-2" role="group" aria-label="Cités concernées" aria-describedby={describedBy('residences')}>
+                                    {residences.map((residence) => (
+                                        <ToggleCard
+                                            key={residence.id}
+                                            checked={values.residences.includes(residence.id)}
+                                            onChange={(coche) => basculer('residences', residence.id, coche)}
+                                            label={`${residence.name} · ${residence.chambres} chambre(s)`}
+                                            description={residence.chambres ? undefined : 'Aucune chambre disponible'}
+                                        />
+                                    ))}
+                                </div>
                             )}
                             {errors.residences && (
                                 <p id="residences-error" role="alert" className="text-xs font-medium text-red-600">
@@ -555,11 +544,11 @@ export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls
                             />
                             <RecapSection title="Calendrier" onEdit={() => wizard.goTo(1)} rows={DATES.map((item) => [item.label, formatDate(values[item.name])])} />
                             <RecapSection
-                                title="Résidences et documents"
+                                title="Cités et documents"
                                 onEdit={() => wizard.goTo(2)}
                                 rows={[
                                     [
-                                        `Résidences (${chambresSelectionnees} chambre(s) disponible(s))`,
+                                        `Cités (${chambresSelectionnees} chambre(s) disponible(s))`,
                                         selection.length ? (
                                             <span className="flex flex-wrap gap-1">
                                                 {selection.map((residence) => (

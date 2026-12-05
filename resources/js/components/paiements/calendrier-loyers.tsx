@@ -13,13 +13,9 @@ import { Stepper } from '@/components/ui/stepper';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { envoyer } from '@/lib/inertia-form';
 import { dateFr } from '@/lib/text';
-import { cn } from '@/lib/utils';
 
 /** Mois du calendrier des loyers (`mois` : aaaa-mm, `echeance` : aaaa-mm-jj). */
 export type MoisCalendrier = { mois: string; echeance: string; libelle: string; paye: boolean };
-
-/** Échéance le jour J du mois du loyer, ou du mois qui suit. */
-type PositionEcheance = 'mois_loyer' | 'mois_suivant';
 
 /** Calendrier des loyers de la campagne affichée (`App\Services\CalendrierLoyer`) : enregistré ou, sinon, proposé. */
 export type CalendrierLoyers = {
@@ -29,8 +25,8 @@ export type CalendrierLoyers = {
     mois: MoisCalendrier[];
     /** Mois (aaaa-mm) dont un loyer est déjà payé : ils restent dans les 10 mois. */
     mois_payes: string[];
-    /** Valeurs du formulaire : premier mois de loyer, jour d'échéance et mois de l'échéance. */
-    regle: { premier_mois: string; jour: number; echeance: PositionEcheance };
+    /** Valeurs du formulaire : premier mois de loyer et jour d'échéance (dans le mois du loyer). */
+    regle: { premier_mois: string; jour: number };
 };
 
 const CLE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -58,14 +54,13 @@ const joursDuMois = (cle: string) => {
 };
 
 /**
- * Les `nombre` mois consécutifs à partir de `premier`, échéance le `jour` du mois du loyer ou du mois suivant
- * (ramené au dernier jour des mois plus courts) : même calcul que `CalendrierLoyer::construire`.
+ * Les `nombre` mois consécutifs à partir de `premier`, échéance le `jour` du mois du loyer (ramené au dernier jour
+ * des mois plus courts) : même calcul que `CalendrierLoyer::construire`.
  */
-const construire = (premier: string, jour: number, position: PositionEcheance, nombre: number) =>
+const construire = (premier: string, jour: number, nombre: number) =>
     Array.from({ length: nombre }, (_, rang) => {
         const mois = decaler(premier, rang);
-        const moisEcheance = position === 'mois_suivant' ? decaler(mois, 1) : mois;
-        return { mois, echeance: `${moisEcheance}-${String(Math.min(jour, joursDuMois(moisEcheance))).padStart(2, '0')}` };
+        return { mois, echeance: `${mois}-${String(Math.min(jour, joursDuMois(mois))).padStart(2, '0')}` };
     });
 
 type Props = { calendrier: CalendrierLoyers | null; url: string | null };
@@ -98,15 +93,18 @@ export function CalendrierLoyersOnglet({ calendrier, url }: Props) {
                 )}
             </div>
 
-            <TableauMois mois={calendrier.mois} />
+            <TableauMois
+                mois={calendrier.mois}
+                vide={`Le calendrier des loyers de cette campagne n’est pas encore configuré.${url ? ' Cliquez sur « Configurer le calendrier » pour définir les mois de loyer et leurs échéances.' : ''}`}
+            />
 
             {url && <CalendrierLoyersDialog open={ouvert} onClose={() => setOuvert(false)} calendrier={calendrier} url={url} />}
         </section>
     );
 }
 
-/** Tableau des mois de loyer : n°, mois et date d'échéance. */
-function TableauMois({ mois }: { mois: { mois: string; echeance: string }[] }) {
+/** Tableau des mois de loyer : n°, mois et date d'échéance ; `vide` s'affiche quand il n'y a aucun mois. */
+function TableauMois({ mois, vide }: { mois: { mois: string; echeance: string }[]; vide?: string }) {
     return (
         <div className="overflow-hidden rounded-brand border bg-white">
             <Table>
@@ -118,6 +116,13 @@ function TableauMois({ mois }: { mois: { mois: string; echeance: string }[] }) {
                     </TableRow>
                 </TableHeader>
                 <TableBody>
+                    {mois.length === 0 && (
+                        <TableRow>
+                            <TableCell colSpan={3} className="py-8 text-center text-sm text-muted">
+                                {vide ?? 'Aucun mois à afficher.'}
+                            </TableCell>
+                        </TableRow>
+                    )}
                     {mois.map((entree, index) => (
                         <TableRow key={entree.mois}>
                             <TableCell className="text-muted tabular-nums">{index + 1}</TableCell>
@@ -131,12 +136,12 @@ function TableauMois({ mois }: { mois: { mois: string; echeance: string }[] }) {
     );
 }
 
-type Saisie = { premier_mois: string; jour: string; echeance: PositionEcheance };
+type Saisie = { premier_mois: string; jour: string };
 
 const ETAPES = ['Premier mois', 'Échéance', 'Vérification'];
-const CHAMPS_ETAPE: (keyof Saisie)[][] = [['premier_mois'], ['jour', 'echeance'], []];
+const CHAMPS_ETAPE: (keyof Saisie)[][] = [['premier_mois'], ['jour'], []];
 
-/** Formulaire en 3 étapes : premier mois de loyer (les 10 mois se suivent), échéance, puis vérification. */
+/** Formulaire en 3 étapes : premier mois de loyer (les 10 mois se suivent), jour d'échéance dans le mois du loyer, puis vérification. */
 function CalendrierLoyersDialog({ open, onClose, calendrier, url }: { open: boolean; onClose: () => void; calendrier: CalendrierLoyers; url: string }) {
     const [etape, setEtape] = useState(0);
     const [atteinte, setAtteinte] = useState(0);
@@ -162,12 +167,11 @@ function CalendrierLoyersDialog({ open, onClose, calendrier, url }: { open: bool
                     .string()
                     .min(1, 'Indiquez le jour d’échéance.')
                     .refine((valeur) => /^\d+$/.test(valeur) && Number(valeur) >= 1 && Number(valeur) <= 31, 'Le jour est compris entre 1 et 31.'),
-                echeance: z.enum(['mois_loyer', 'mois_suivant'], { error: 'Choisissez le mois de l’échéance.' }),
             }),
         [nombre, payes],
     );
 
-    const initial = useMemo<Saisie>(() => ({ premier_mois: calendrier.regle.premier_mois, jour: String(calendrier.regle.jour), echeance: calendrier.regle.echeance }), [calendrier]);
+    const initial = useMemo<Saisie>(() => ({ premier_mois: calendrier.regle.premier_mois, jour: String(calendrier.regle.jour) }), [calendrier]);
     const {
         control,
         register,
@@ -194,8 +198,7 @@ function CalendrierLoyersDialog({ open, onClose, calendrier, url }: { open: bool
     const jour = Number(valeurs.jour);
     const jourValide = Number.isInteger(jour) && jour >= 1 && jour <= 31;
     const premierValide = CLE.test(valeurs.premier_mois ?? '');
-    const apercu = premierValide && jourValide && valeurs.echeance ? construire(valeurs.premier_mois, jour, valeurs.echeance, nombre) : [];
-    const libelleJour = jourValide ? `Le ${jour}` : 'Le jour indiqué';
+    const apercu = premierValide && jourValide ? construire(valeurs.premier_mois, jour, nombre) : [];
 
     const allerA = async (cible: number) => {
         if (cible > etape) {
@@ -215,7 +218,7 @@ function CalendrierLoyersDialog({ open, onClose, calendrier, url }: { open: bool
         return envoyer<Saisie>(url, { ...saisie, jour: Number(saisie.jour) }, {
             method: 'put',
             setError,
-            champs: ['premier_mois', 'jour', 'echeance'],
+            champs: ['premier_mois', 'jour'],
             onSuccess: onClose,
             onError: (erreurs) => setErreurServeur(Object.values(erreurs)[0] ?? null),
         });
@@ -275,46 +278,19 @@ function CalendrierLoyersDialog({ open, onClose, calendrier, url }: { open: bool
                         )}
 
                         {etape === 1 && (
-                            <>
-                                <Field id="cl-jour" label="Jour d’échéance" required error={errors.jour?.message}>
-                                    <Input id="cl-jour" type="number" inputMode="numeric" min={1} max={31} className="sm:w-40" invalid={!!errors.jour} {...register('jour')} />
-                                </Field>
-                                <fieldset className="space-y-1.5" aria-describedby={errors.echeance ? 'cl-echeance-error' : undefined}>
-                                    <legend className="mb-1.5 block text-sm font-medium text-gray-800">
-                                        Mois de l’échéance<span className="ml-0.5 text-red-600">*</span>
-                                    </legend>
-                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                        {(
-                                            [
-                                                ['mois_loyer', `${libelleJour} du mois du loyer`, premierValide ? `Loyer de ${libelleMois(valeurs.premier_mois)} : échéance en ${libelleMois(valeurs.premier_mois)}` : ''],
-                                                ['mois_suivant', `${libelleJour} du mois suivant`, premierValide ? `Loyer de ${libelleMois(valeurs.premier_mois)} : échéance en ${libelleMois(decaler(valeurs.premier_mois, 1))}` : ''],
-                                            ] as [PositionEcheance, string, string][]
-                                        ).map(([valeur, libelle, exemple]) => {
-                                            const coche = valeurs.echeance === valeur;
-                                            return (
-                                                <label
-                                                    key={valeur}
-                                                    className={cn(
-                                                        'flex cursor-pointer items-start gap-3 rounded-brand border px-4 py-3 text-sm transition-colors',
-                                                        coche ? 'border-secondary bg-surface' : 'bg-white hover:bg-gray-50',
-                                                    )}
-                                                >
-                                                    <input type="radio" value={valeur} className="mt-0.5 size-4 accent-primary" {...register('echeance')} />
-                                                    <span className="min-w-0">
-                                                        <span className="block font-medium text-gray-900">{libelle}</span>
-                                                        {exemple && <span className="block text-xs text-muted">{exemple}</span>}
-                                                    </span>
-                                                </label>
-                                            );
-                                        })}
-                                    </div>
-                                    {errors.echeance && (
-                                        <p id="cl-echeance-error" role="alert" className="text-xs font-medium text-red-600">
-                                            {errors.echeance.message}
-                                        </p>
-                                    )}
-                                </fieldset>
-                            </>
+                            <Field
+                                id="cl-jour"
+                                label="Jour d’échéance"
+                                required
+                                error={errors.jour?.message}
+                                hint={
+                                    premierValide && jourValide
+                                        ? `Échéance le ${jour} du mois du loyer : loyer de ${libelleMois(valeurs.premier_mois)} à payer au plus tard le ${dateFr(construire(valeurs.premier_mois, jour, 1)[0].echeance)}.`
+                                        : 'Échéance dans le mois du loyer.'
+                                }
+                            >
+                                <Input id="cl-jour" type="number" inputMode="numeric" min={1} max={31} className="sm:w-40" invalid={!!errors.jour} {...register('jour')} />
+                            </Field>
                         )}
 
                         {etape === 2 && <TableauMois mois={apercu} />}
