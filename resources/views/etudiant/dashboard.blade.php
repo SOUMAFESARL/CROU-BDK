@@ -273,15 +273,7 @@ default => 'sd-tone-neutral',
         ->values();
 
         $quickAssignment = $data['etudiant']->assignationActive ?? $assignation;
-        $quickRoom = $quickAssignment?->chambre;
-        $quickBuilding = $quickRoom?->batiment;
-        $quickResidence = $quickRoom?->cite ?? $quickBuilding?->cite;
-        $quickManager = $quickResidence?->responsable ?? $quickBuilding?->responsable;
-        $quickContact = $quickResidence?->telephone1
-        ?? $quickResidence?->telephone2
-        ?? $quickManager?->telephone1
-        ?? $quickManager?->telephone
-        ?? null;
+        $infosPratiques = app(\App\Services\EtudiantDashboard::class)->informationsPratiques($quickAssignment?->chambre);
         @endphp
 
         <div class="sd-grid sd-grid-main">
@@ -323,23 +315,46 @@ default => 'sd-tone-neutral',
                 <ul class="sd-list">
                     <li class="sd-row">
                         <span class="sd-row-icon"><x-admin-icon name="building-2" /></span>
-                        <div class="sd-row-text"><small>Résidence</small><strong>{{ $quickResidence?->name ?? 'Non attribuée' }}</strong></div>
+                        <div class="sd-row-text">
+                            <small>Résidence</small><strong>{{ $infosPratiques['residence'] ?? 'Non attribuée' }}</strong>
+                            @if ($infosPratiques['adresse'])
+                                <small style="white-space: normal">{{ $infosPratiques['adresse'] }}</small>
+                            @endif
+                        </div>
                     </li>
                     <li class="sd-row">
                         <span class="sd-row-icon"><x-admin-icon name="door-open" /></span>
-                        <div class="sd-row-text"><small>Chambre actuelle</small><strong>{{ $quickRoom?->numero_chambre ? 'Chambre '.$quickRoom->numero_chambre : 'Non attribuée' }}</strong></div>
+                        <div class="sd-row-text"><small>Chambre actuelle</small><strong>{{ $infosPratiques['chambre'] ?? 'Non attribuée' }}</strong></div>
+                    </li>
+                    <li class="sd-row">
+                        <span class="sd-row-icon"><x-admin-icon name="list-checks" /></span>
+                        <div class="sd-row-text">
+                            <small>Services disponibles</small>
+                            <strong style="white-space: normal">{{ implode(' · ', $infosPratiques['services']) ?: 'Aucun service renseigné' }}</strong>
+                        </div>
                     </li>
                     <li class="sd-row">
                         <span class="sd-row-icon"><x-admin-icon name="user-round" /></span>
-                        <div class="sd-row-text"><small>Responsable de la résidence</small><strong>{{ $quickManager?->name ?? 'Non renseigné' }}</strong></div>
+                        <div class="sd-row-text">
+                            <small>Responsable de la cité</small><strong>{{ $infosPratiques['responsable'] ?? 'Non renseigné' }}</strong>
+                            @if ($infosPratiques['telephoneResponsable'])
+                                <small><a href="tel:{{ preg_replace('/[^0-9+]/', '', $infosPratiques['telephoneResponsable']) }}">{{ $infosPratiques['telephoneResponsable'] }}</a></small>
+                            @endif
+                            @if ($infosPratiques['emailResponsable'])
+                                <small><a href="mailto:{{ $infosPratiques['emailResponsable'] }}">{{ $infosPratiques['emailResponsable'] }}</a></small>
+                            @endif
+                        </div>
                     </li>
                     <li class="sd-row">
                         <span class="sd-row-icon"><x-admin-icon name="phone" /></span>
-                        <div class="sd-row-text"><small>Contact d’urgence</small><strong>{{ $quickContact ?: 'Non renseigné' }}</strong></div>
-                    </li>
-                    <li class="sd-row">
-                        <span class="sd-row-icon"><x-admin-icon name="wifi" /></span>
-                        <div class="sd-row-text"><small>Wi-Fi de la résidence </small><strong>{{ $quickResidence ? ($quickResidence->wifi_gratuit ? 'Disponible' : 'Non disponible') : 'Non renseigné' }}</strong></div>
+                        <div class="sd-row-text">
+                            <small>Numéros de la cité</small>
+                            @forelse ($infosPratiques['telephones'] as $telephone)
+                                <strong><a href="tel:{{ preg_replace('/[^0-9+]/', '', $telephone) }}">{{ $telephone }}</a></strong>
+                            @empty
+                                <strong>Non renseignés</strong>
+                            @endforelse
+                        </div>
                     </li>
                 </ul>
             </section>

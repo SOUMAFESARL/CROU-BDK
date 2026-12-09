@@ -97,27 +97,35 @@ class EtudiantChambre
     }
 
     /**
-     * Équipements de base et affectations de stock actives de cette chambre.
+     * Affectations actives de la chambre, avec les équipements de base pour le formulaire de maintenance.
      *
      * @return list<array{id: ?string, nom: string, quantite: int, etat: ?string, ton: string}>
      */
-    public function equipements(Chambre $chambre): array
+    public function equipements(Chambre $chambre, bool $inclureEquipementsDeBase = false): array
     {
-        $affectations = rescue(
-            fn () => $chambre->equipementAffectations()->with('equipement')->whereNull('returned_at')->get(),
-            collect(),
-            false,
-        )->filter(fn ($affectation) => $affectation->equipement)->map(function ($affectation) {
-            [$etat, $ton] = self::ETATS_EQUIPEMENT[$affectation->etat] ?? [ucfirst((string) $affectation->etat), 'neutral'];
+        $affectations = $chambre->equipementAffectations()
+            ->whereNull('returned_at')
+            ->with('equipement')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn ($affectation) => $affectation->equipement !== null)
+            ->map(function ($affectation) {
+                [$etat, $ton] = self::ETATS_EQUIPEMENT[$affectation->etat] ?? [ucfirst((string) $affectation->etat), 'neutral'];
 
-            return [
-                'id' => (string) $affectation->equipement_id,
-                'nom' => ucfirst((string) ($affectation->equipement->name ?: 'Équipement')),
-                'quantite' => (int) $affectation->quantite,
-                'etat' => $etat,
-                'ton' => $ton,
-            ];
-        });
+                return [
+                    'id' => (string) $affectation->equipement_id,
+                    'nom' => ucfirst((string) ($affectation->equipement->name ?: 'Équipement')),
+                    'quantite' => (int) $affectation->quantite,
+                    'etat' => $etat,
+                    'ton' => $ton,
+                ];
+            })
+            ->values();
+
+        if (! $inclureEquipementsDeBase) {
+            return $affectations->all();
+        }
 
         $normalize = static fn (string $name) => mb_strtolower(trim($name));
         $assignedNames = $affectations->pluck('nom')->map($normalize);

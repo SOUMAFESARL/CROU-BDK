@@ -11,9 +11,10 @@ import {
     FileText,
     GraduationCap,
     Info,
+    ListChecks,
+    Mail,
     Phone,
     UserRound,
-    Wifi,
     Wrench,
     type LucideIcon,
 } from 'lucide-react';
@@ -36,7 +37,16 @@ type Resident = {
     nbImpayes: number;
     prochainPaiement: string | null;
     activites: Activite[];
-    infos: { residence: string | null; chambre: string | null; responsable: string | null; contact: string | null; wifi: string | null };
+    infos: {
+        residence: string | null;
+        adresse: string | null;
+        chambre: string | null;
+        responsable: string | null;
+        telephoneResponsable: string | null;
+        emailResponsable: string | null;
+        telephones: string[];
+        services: string[];
+    };
     urls: { paiements: string; maintenance: string; contrat: string; profil: string };
 };
 
@@ -128,6 +138,7 @@ function VueResident({ resident, statut, anneeAcademique, aujourdHui }: TableauD
         { href: resident.urls.profil, icone: UserRound, titre: 'Mon profil', detail: 'Coordonnées et mot de passe' },
     ];
     const nbActivites = resident.activites.length;
+    const infos = resident.infos;
 
     return (
         <>
@@ -168,16 +179,43 @@ function VueResident({ resident, statut, anneeAcademique, aujourdHui }: TableauD
 
                 <Panneau surtitre="Résidence" titre="Informations pratiques">
                     <Liste>
-                        <Ligne icone={Building2} libelle="Résidence" titre={resident.infos.residence ?? 'Non attribuée'} />
-                        <Ligne icone={DoorOpen} libelle="Chambre actuelle" titre={resident.infos.chambre ?? 'Non attribuée'} />
-                        <Ligne icone={UserRound} libelle="Responsable de la résidence" titre={resident.infos.responsable ?? 'Non renseigné'} />
+                        <Ligne
+                            icone={Building2}
+                            libelle="Résidence"
+                            titre={infos.residence ?? 'Non attribuée'}
+                            detail={infos.adresse && <span className="whitespace-normal">{infos.adresse}</span>}
+                        />
+                        <Ligne icone={DoorOpen} libelle="Chambre actuelle" titre={infos.chambre ?? 'Non attribuée'} />
+                        <Ligne
+                            icone={ListChecks}
+                            libelle="Services disponibles"
+                            titre={<span className="whitespace-normal">{infos.services.join(' · ') || 'Aucun service renseigné'}</span>}
+                        />
+                        <Ligne icone={UserRound} libelle="Responsable de la cité" titre={infos.responsable ?? 'Non renseigné'} />
+                        {infos.telephoneResponsable && (
+                            <Ligne
+                                icone={Phone}
+                                libelle="Téléphone du responsable"
+                                titre={infos.telephoneResponsable}
+                                href={`tel:${infos.telephoneResponsable.replace(/[^0-9+]/g, '')}`}
+                            />
+                        )}
+                        {infos.emailResponsable && (
+                            <Ligne icone={Mail} libelle="E-mail du responsable" titre={infos.emailResponsable} href={`mailto:${infos.emailResponsable}`} />
+                        )}
                         <Ligne
                             icone={Phone}
-                            libelle="Contact d’urgence"
-                            titre={resident.infos.contact ?? 'Non renseigné'}
-                            href={resident.infos.contact ? `tel:${resident.infos.contact.replace(/[^0-9+]/g, '')}` : undefined}
+                            libelle="Numéros de la cité"
+                            titre={infos.telephones.length ? (
+                                <span className="flex flex-wrap gap-x-4 gap-y-1">
+                                    {infos.telephones.map((telephone) => (
+                                        <a key={telephone} href={`tel:${telephone.replace(/[^0-9+]/g, '')}`} className="text-primary underline">
+                                            {telephone}
+                                        </a>
+                                    ))}
+                                </span>
+                            ) : 'Non renseignés'}
                         />
-                        <Ligne icone={Wifi} libelle="Wi-Fi de la résidence" titre={resident.infos.wifi ?? 'Non renseigné'} />
                     </Liste>
                 </Panneau>
             </div>

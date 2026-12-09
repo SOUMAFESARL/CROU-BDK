@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\AssignationChambre;
 use App\Models\Campagne;
+use App\Models\Chambre;
+use App\Support\Telephone;
 use App\Models\Etudiant;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -61,10 +63,6 @@ class EtudiantDashboard
         $nbImpayes = (int) ($stats['nb_impayes'] ?? 0);
 
         $logement = $etudiant->assignationActive ?? $assignation;
-        $piece = $logement?->chambre;
-        $batiment = $piece?->batiment;
-        $residence = $piece?->cite ?? $batiment?->cite;
-        $responsable = $residence?->responsable ?? $batiment?->responsable;
 
         return [
             'chambre' => $chambre?->numero_chambre,
@@ -74,19 +72,41 @@ class EtudiantDashboard
             'nbImpayes' => $nbImpayes,
             'prochainPaiement' => $paiementData['prochainPaiement']['libelle'] ?? null,
             'activites' => $this->activites($paiementData['paiements'] ?? [], $ordres, $demandes, $assignations),
-            'infos' => [
-                'residence' => $residence?->name,
-                'chambre' => $piece?->numero_chambre ? 'Chambre '.$piece->numero_chambre : null,
-                'responsable' => $responsable?->name,
-                'contact' => $residence?->telephone1 ?? $residence?->telephone2 ?? $responsable?->telephone1 ?? $responsable?->telephone ?? null,
-                'wifi' => $residence ? ($residence->wifi_gratuit ? 'Disponible' : 'Non disponible') : null,
-            ],
+            'infos' => $this->informationsPratiques($logement->chambre),
             'urls' => [
                 'paiements' => route('etudiants.dashboard', ['section' => 'paiements']),
                 'maintenance' => route('etudiants.dashboard', ['section' => 'maintenance']),
                 'contrat' => route('etudiants.pdfContrat'),
                 'profil' => route('etudiants.profile'),
             ],
+        ];
+    }
+
+    public function informationsPratiques(?Chambre $chambre): array
+    {
+        $residence = $chambre?->cite ?? $chambre?->batiment?->cite;
+        $responsable = $residence?->responsable;
+        $services = [
+            'wifi_gratuit' => 'Wi-Fi gratuit',
+            'salle_etude' => 'Salle d’étude',
+            'infirmerie' => 'Infirmerie',
+            'restaurant' => 'Restaurant',
+        ];
+        $disponibles = array_filter($residence?->hasServices() ?? []);
+        $telephones = collect([$residence?->telephone1, $residence?->telephone2, $residence?->telephone3])
+            ->filter(fn ($numero) => filled($numero))
+            ->unique(fn ($numero) => Telephone::normaliser($numero))
+            ->values()->all();
+
+        return [
+            'residence' => $residence?->name,
+            'adresse' => $residence?->adresse,
+            'chambre' => $chambre?->numero_chambre ? 'Chambre '.$chambre->numero_chambre : null,
+            'responsable' => $responsable?->name,
+            'telephoneResponsable' => $responsable?->telephone_principal,
+            'emailResponsable' => $responsable?->email,
+            'telephones' => $telephones,
+            'services' => array_values(array_intersect_key($services, $disponibles)),
         ];
     }
 

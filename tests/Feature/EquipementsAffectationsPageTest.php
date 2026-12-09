@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\admin\immobilier\equipements\EquipmentAllocationController;
+use App\Models\Chambre;
 use App\Services\EquipmentAllocationService;
+use App\Services\EtudiantChambre;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +35,24 @@ class EquipementsAffectationsPageTest extends TestCase
         $service->allocate(['equipement_id' => 'f', 'cite_id' => 'd', 'quantite' => 2, 'etat' => 'defectueux'], 'agent');
         $retour = $service->allocate(['equipement_id' => 'e', 'cite_id' => 'c', 'quantite' => 1, 'etat' => 'bon'], 'agent');
         $service->returnToStock($retour, 'agent');
+    }
+
+    public function test_la_chambre_etudiante_n_affiche_que_ses_equipements_actuellement_affectes(): void
+    {
+        DB::table('chambre')->insert(['id_chambre' => 'r2', 'numero_chambre' => '13', 'cite_id' => 'c', 'batiment_id' => 'b']);
+        $allocations = app(EquipmentAllocationService::class);
+        $autre = ['equipement_id' => 'f', 'cite_id' => 'c', 'batiment_id' => 'b', 'quantite' => 1, 'etat' => 'bon'];
+        $retour = $allocations->allocate($autre + ['chambre_id' => 'r'], 'agent');
+        $allocations->returnToStock($retour, 'agent');
+        $allocations->allocate($autre + ['chambre_id' => 'r2'], 'agent');
+
+        $chambres = app(EtudiantChambre::class);
+        $chambre = Chambre::findOrFail('r');
+        $this->assertSame([
+            ['id' => 'e', 'nom' => 'Matelas', 'quantite' => 4, 'etat' => 'Bon état', 'ton' => 'success'],
+        ], $chambres->equipements($chambre));
+        $this->assertSame(['WC', 'Douche', 'Prise', 'Cuisine', 'Matelas'],
+            array_column($chambres->equipements($chambre, inclureEquipementsDeBase: true), 'nom'));
     }
 
     public function test_telechargement_du_pdf_des_stocks(): void

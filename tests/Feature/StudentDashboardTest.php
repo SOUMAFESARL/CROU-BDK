@@ -6,8 +6,10 @@ use App\Models\AssignationChambre;
 use App\Models\Batiment;
 use App\Models\Campagne;
 use App\Models\Chambre;
+use App\Models\Cite;
 use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
+use App\Models\User;
 use App\Services\EtudiantDashboard;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +66,8 @@ class StudentDashboardTest extends TestCase
         );
 
         $this->assertNull($props['demande']);
+        $this->assertSame([], $props['resident']['infos']['services']);
+        $this->assertSame([], $props['resident']['infos']['telephones']);
         $this->assertSame(['code' => 'Acceptée', 'libelle' => 'Acceptée', 'ton' => 'green'], $props['statut']);
         $this->assertSame('B12', $props['resident']['chambre']);
         $this->assertSame('Bâtiment B', $props['resident']['batiment']);
@@ -71,6 +75,48 @@ class StudentDashboardTest extends TestCase
         $this->assertStringContainsString('30 000', $props['resident']['resteAPayer']);
         $this->assertSame('Attribution de la chambre B12', $props['resident']['activites'][0]['texte']);
         $this->assertSame(route('etudiants.dashboard', ['section' => 'paiements']), $props['resident']['urls']['paiements']);
+    }
+
+    public function test_practical_information_uses_the_current_residence_and_its_own_contact_details(): void
+    {
+        $responsable = new User([
+            'name' => 'Responsable cité',
+            'telephone_principal' => '0777889900',
+            'email' => 'responsable@example.test',
+        ]);
+        $residence = (new Cite([
+            'name' => 'Cité B',
+            'adresse' => 'Boulevard du campus',
+            'telephone1' => '0700000001',
+            'telephone2' => '0500000002',
+            'telephone3' => '0100000003',
+            'wifi_gratuit' => true,
+            'salle_etude' => false,
+            'infirmerie' => true,
+            'restaurant' => true,
+        ]))->setRelation('responsable', $responsable);
+        $batiment = (new Batiment(['name' => 'Bâtiment B']))
+            ->setRelation('cite', $residence);
+        $chambre = (new Chambre(['numero_chambre' => 'B12']))
+            ->setRelation('cite', null)
+            ->setRelation('batiment', $batiment);
+
+        $infos = app(EtudiantDashboard::class)->informationsPratiques($chambre);
+
+        $this->assertSame([
+            'residence' => 'Cité B',
+            'adresse' => 'Boulevard du campus',
+            'chambre' => 'Chambre B12',
+            'responsable' => 'Responsable cité',
+            'telephoneResponsable' => '0777889900',
+            'emailResponsable' => 'responsable@example.test',
+            'telephones' => ['0700000001', '0500000002', '0100000003'],
+            'services' => ['Wi-Fi gratuit', 'Infirmerie', 'Restaurant'],
+        ], $infos);
+
+        $residence->telephone2 = '+225 07 00 00 00 01';
+        $this->assertSame(['0700000001', '0100000003'],
+            app(EtudiantDashboard::class)->informationsPratiques($chambre)['telephones']);
     }
 
     public function test_request_view_offers_a_decision_only_for_a_pre_allocated_request(): void

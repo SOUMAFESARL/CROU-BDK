@@ -73,7 +73,7 @@ class EtudiantMaintenance
             'chambre' => $chambre
                 ? collect(['Chambre '.($chambre->numero_chambre ?: $chambre->code_chambre), $chambre->batiment?->name, $chambre->cite?->name])->filter()->implode(' · ')
                 : null,
-            'equipements' => $chambre ? $this->chambres->equipements($chambre) : [],
+            'equipements' => $chambre ? $this->chambres->equipements($chambre, inclureEquipementsDeBase: true) : [],
             'categories' => EtudiantChambre::categories(),
             'urls' => [
                 'signalement' => route('etudiants.store_ot'),
