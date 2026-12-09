@@ -120,10 +120,13 @@ type CampagneFormProps = CreateCampagneProps & {
     campagne?: CampagneFormValues & { id: string };
     /** Nombre de dossiers déjà rattachés à la campagne modifiée. */
     dossiers?: number;
+    /** Demandes déjà déposées : la date d'ouverture est alors verrouillée (même règle côté serveur). */
+    demandes?: number;
 };
 
 /** Assistant de saisie d'une campagne d'admission, en création comme en modification. */
-export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls, campagne, dossiers = 0 }: CampagneFormProps) {
+export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls, campagne, dossiers = 0, demandes = 0 }: CampagneFormProps) {
+    const ouvertureVerrouillee = !!campagne && demandes > 0;
     const { errors: serverErrors } = usePage<SharedProps>().props;
     // Toutes les étapes sont cliquables d'emblée, en création comme en modification (les champs vides sont tolérés ;
     // `allerA` bloque seulement sur une valeur saisie invalide dans une étape intermédiaire).
@@ -420,27 +423,39 @@ export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls
                     {wizard.current === 1 && (
                         <>
                             <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
-                                {DATES.map((item, index) => (
-                                    <Field key={item.name} id={item.name} label={item.label} required error={errors[item.name]?.message} hint={item.hint}>
-                                        <Controller
-                                            control={control}
-                                            name={item.name}
-                                            render={({ field }) => (
-                                                <DatePicker
-                                                    id={item.name}
-                                                    value={field.value}
-                                                    onChange={(valeur) => {
-                                                        field.onChange(valeur);
-                                                        clearErrors(item.name);
-                                                    }}
-                                                    min={index > 0 ? values[DATES[index - 1].name] || undefined : undefined}
-                                                    invalid={!!errors[item.name]}
-                                                    aria-describedby={describedBy(item.name)}
-                                                />
-                                            )}
-                                        />
-                                    </Field>
-                                ))}
+                                {DATES.map((item, index) => {
+                                    // Ouverture verrouillée dès qu'une demande a été déposée (refusé aussi par le serveur).
+                                    const verrouillee = item.name === 'periode_debut' && ouvertureVerrouillee;
+                                    return (
+                                        <Field
+                                            key={item.name}
+                                            id={item.name}
+                                            label={item.label}
+                                            required
+                                            error={errors[item.name]?.message}
+                                            hint={verrouillee ? `Non modifiable : ${demandes} demande(s) déjà déposée(s) dans cette campagne.` : item.hint}
+                                        >
+                                            <Controller
+                                                control={control}
+                                                name={item.name}
+                                                render={({ field }) => (
+                                                    <DatePicker
+                                                        id={item.name}
+                                                        value={field.value}
+                                                        onChange={(valeur) => {
+                                                            field.onChange(valeur);
+                                                            clearErrors(item.name);
+                                                        }}
+                                                        min={index > 0 ? values[DATES[index - 1].name] || undefined : undefined}
+                                                        invalid={!!errors[item.name]}
+                                                        disabled={verrouillee}
+                                                        aria-describedby={describedBy(item.name)}
+                                                    />
+                                                )}
+                                            />
+                                        </Field>
+                                    );
+                                })}
                             </div>
                         </>
                     )}

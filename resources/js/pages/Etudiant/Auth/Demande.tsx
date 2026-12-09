@@ -23,13 +23,17 @@ import {
     type DemandeHebergement,
     type DocumentDemande,
     ETAPES,
-    NOTE_BAC_MAX,
+    TYPES_BAC,
+    baremeBac,
     demandeHebergementSchema,
 } from '@/schemas/demande-hebergement';
 import type { SharedProps } from '@/types/global';
 
 type Option = { id: string; libelle: string };
 type Niveau = Option & { terminale: boolean };
+
+/** Types de baccalauréat proposés à un nouveau bachelier (le barème de la note est rappelé sous le champ de la note). */
+const OPTIONS_TYPE_BAC: Option[] = TYPES_BAC.map((item) => ({ id: item.value, libelle: item.label }));
 
 type DemandeProps = {
     campagne: { id: string; annee: string; dateLimite: string | null } | null;
@@ -152,7 +156,10 @@ function AvantDeCommencer({ documents, onCommencer }: { documents: DocumentDeman
                     {documents.map((document) => (
                         <li key={document.slug} className="flex items-center gap-3 px-3 py-2.5 text-sm">
                             <FileText {...ICON} className="shrink-0 text-primary" />
-                            <span className="min-w-0 flex-1 text-gray-900">{document.nom}</span>
+                            <span className="min-w-0 flex-1 text-gray-900">
+                                {document.nom}
+                                {document.bachelier && <span className="block text-xs text-muted">Si votre niveau d’étude précédent est la Terminale</span>}
+                            </span>
                             <span className={cn('shrink-0 rounded-brand px-2 py-0.5 text-xs', document.requis ? 'bg-accent/15 text-amber-800' : 'bg-surface text-muted')}>
                                 {document.requis ? 'Obligatoire' : 'Facultatif'}
                             </span>
@@ -231,6 +238,7 @@ function Formulaire({
             niveau_precedent: '',
             niveau: '',
             filiere: '',
+            type_bac: '',
             moyenne: '',
             credit_valider: '',
             ville_bac: '',
@@ -250,6 +258,7 @@ function Formulaire({
     const ville = useWatch({ control, name: 'ville' });
     const villeBac = useWatch({ control, name: 'ville_bac' });
     const niveauPrecedent = useWatch({ control, name: 'niveau_precedent' });
+    const typeBac = useWatch({ control, name: 'type_bac' });
     const villesRegion = useMemo(() => villes.filter((item) => item.region === region).map((item) => ({ value: item.id, label: item.libelle })), [villes, region]);
     // Ville du bac enregistrée en clair : la liste propose les villes connues, une saisie libre reste possible.
     const villesBac = useMemo(() => {
@@ -258,7 +267,8 @@ function Formulaire({
         return noms.map((nom) => ({ value: nom, label: nom }));
     }, [villes, villeBac]);
     // La Terminale ne peut pas être le niveau actuel. Le niveau précédent décide des autres champs de l'étape « Études » :
-    // Terminale → filière, note au bac (/400), ville et numéro de table du bac ; sinon → matricule, filière, moyenne (/20), crédits.
+    // Terminale → type de bac, filière, note au bac (sur 400 en enseignement général, 480 en enseignement technique), ville et
+    // numéro de table du bac ; sinon → matricule, filière, moyenne (/20), crédits.
     // Niveaux fournis dans l'ordre : le niveau actuel ne peut pas être inférieur au niveau précédent (redoublement possible).
     const niveauxActuels = useMemo(() => {
         const rangPrecedent = Math.max(0, niveaux.findIndex((item) => item.id === niveauPrecedent));
@@ -283,8 +293,12 @@ function Formulaire({
         } else if (parcours === 'etudiant') {
             setValue('ville_bac', '');
             setValue('num_table_bac', '');
+            setValue('type_bac', '');
+            documents.filter((document) => document.bachelier).forEach((document) => setValue(`documents.${document.slug}`, null));
         }
-    }, [parcours, setValue]);
+    }, [parcours, setValue, documents]);
+    // Pièces de l'étape « Documents » : celles réservées aux nouveaux bacheliers (relevé de notes du bac) seulement après la Terminale.
+    const documentsDemandes = useMemo(() => documents.filter((document) => !document.bachelier || apresTerminale), [documents, apresTerminale]);
 
     // Changer de région invalide la ville choisie.
     const regionPrecedente = useRef(region);
@@ -411,7 +425,7 @@ function Formulaire({
                             <ChampListe control={control} name="niveau_precedent" id="dh-niveau-prec" label="Niveau d’étude précédent" options={niveaux} placeholder="Choisir un niveau" erreur={errors.niveau_precedent?.message} requis />
                             <ChampListe control={control} name="niveau" id="dh-niveau" label="Niveau d’étude actuel" options={niveauxActuels} placeholder="Choisir un niveau" erreur={errors.niveau?.message} requis />
                             {parcours === 'bachelier' && (
-                                <Field id="dh-num-table-bac" label="Numéro de table au bac" required error={errors.num_table_bac?.message} hint="Inscrit sur votre convocation ou votre relevé de notes du bac.">
+                                <Field id="dh-num-table-bac" label="Numéro de table au bac" required error={errors.num_table_bac?.message}>
                                     <Input id="dh-num-table-bac" autoComplete="off" placeholder="Ex. : 2501234567" className="uppercase" invalid={!!errors.num_table_bac} {...register('num_table_bac')} />
                                 </Field>
                             )}
@@ -446,12 +460,15 @@ function Formulaire({
                                             )}
                                         />
                                     </Field>
+                                    {parcours === 'bachelier' && (
+                                        <ChampListe control={control} name="type_bac" id="dh-type-bac" label="Type de baccalauréat" options={OPTIONS_TYPE_BAC} placeholder="Choisir le type de bac" erreur={errors.type_bac?.message} requis />
+                                    )}
                                     <Field
                                         id="dh-moyenne"
                                         label={apresTerminale ? 'Note obtenue au bac' : 'Moyenne générale'}
                                         required
                                         error={errors.moyenne?.message}
-                                        hint={apresTerminale ? `Sur ${NOTE_BAC_MAX}.` : 'Sur 20.'}
+                                        hint={apresTerminale ? (baremeBac(typeBac) ? `Sur ${baremeBac(typeBac)}.` : undefined) : 'Sur 20.'}
                                     >
                                         <Input id="dh-moyenne" inputMode="decimal" placeholder={apresTerminale ? 'Ex. : 245' : 'Ex. : 12,50'} invalid={!!errors.moyenne} {...register('moyenne')} />
                                     </Field>
@@ -550,8 +567,8 @@ function Formulaire({
 
                 {derniere && (
                     <>
-                        {documents.length ? (
-                            documents.map((document) => {
+                        {documentsDemandes.length ? (
+                            documentsDemandes.map((document) => {
                                 const erreur = errors.documents?.[document.slug]?.message;
                                 const formats = document.formats.length ? document.formats.join(', ').toUpperCase() : 'PDF, JPG, PNG';
                                 return (
@@ -630,7 +647,7 @@ type ChampProps = {
     erreur?: string;
 };
 
-type NomTexte = 'genre' | 'type_piece' | 'groupe_sanguin' | 'niveau_precedent' | 'niveau';
+type NomTexte = 'genre' | 'type_piece' | 'groupe_sanguin' | 'niveau_precedent' | 'niveau' | 'type_bac';
 
 function ChampListe({ control, name, id, label, options, placeholder, erreur, requis }: ChampProps & { name: NomTexte; options: Option[]; placeholder: string; requis?: boolean }) {
     return (

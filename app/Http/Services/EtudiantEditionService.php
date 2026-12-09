@@ -14,6 +14,7 @@ use App\Models\Region;
 use App\Models\TypePiece;
 use App\Models\Ville;
 use App\Support\Telephone;
+use App\Support\TypeBac;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -28,7 +29,8 @@ use Illuminate\Validation\Rule;
  * Mêmes critères que le formulaire de demande (`DemandeHebergementRequest`) pour les informations d'études :
  * - matricule facultatif (un nouveau bachelier n'en a pas), unique s'il est saisi ;
  * - après la Terminale (nouveau bachelier) : ni matricule ni crédits (le matricule enregistré n'est pas modifié,
- *   les crédits sont effacés) et la moyenne est la note au bac saisie sur 400, enregistrée sur 20 ;
+ *   les crédits sont effacés), type de bac (`TypeBac`, celui de la demande s'il n'est pas envoyé) et la moyenne est la note
+ *   au bac saisie sur son barème (400 en enseignement général, 480 en enseignement technique), enregistrée sur 20 ;
  * - sinon moyenne générale sur 20 (entre 1 et 20) et crédits validés entre 0 et 60 ;
  * - la Terminale n'est pas un niveau actuel possible et le niveau actuel ne peut pas être inférieur au précédent.
  * Les autres champs obligatoires du formulaire de demande restent facultatifs ici, pour ne pas bloquer la modification
@@ -67,11 +69,14 @@ class EtudiantEditionService
         foreach (self::CHAMPS_DEMANDE as $champ) {
             $valeurs[$champ] = $texte($demande?->{$champ});
         }
-        // Moyenne non renseignée : enregistrée 0 (colonne NOT NULL). Nouveau bachelier : note au bac restituée sur 400.
+        // Nouveau bachelier : type de bac (enseignement général pour une demande antérieure à ce choix).
+        $bachelier = $demande && $this->bachelier($demande->niveau_etude_precedent_code);
+        $valeurs['type_bac'] = $bachelier ? TypeBac::normaliser($demande->type_bac) : '';
+        // Moyenne non renseignée : enregistrée 0 (colonne NOT NULL). Nouveau bachelier : note au bac restituée sur son barème.
         if ($demande && $valeurs['moyenne'] !== '' && (float) $demande->moyenne > 0) {
             $moyenne = (float) $demande->moyenne;
-            if ($this->bachelier($demande->niveau_etude_precedent_code)) {
-                $moyenne = $moyenne * DemandeHebergementRequest::NOTE_BAC_MAX / 20;
+            if ($bachelier) {
+                $moyenne = TypeBac::depuisVingt($moyenne, $demande->type_bac);
             }
             $valeurs['moyenne'] = rtrim(rtrim(number_format($moyenne, 2, '.', ''), '0'), '.');
         } else {
@@ -119,7 +124,10 @@ class EtudiantEditionService
         // Niveau précédent saisi (ou celui de la demande) : Terminale = nouveau bachelier.
         $precedent = $request->has('niveau_etude_precedent_code') ? $request->input('niveau_etude_precedent_code') : $demande?->niveau_etude_precedent_code;
         $bachelier = $demande instanceof DemandeEtudiant && $this->bachelier($precedent);
-        $noteMax = $bachelier ? DemandeHebergementRequest::NOTE_BAC_MAX : 20;
+        // Type de bac saisi, sinon celui de la demande ; il fixe le barème de la note au bac.
+        $typeBac = $request->input('type_bac');
+        $typeBac = in_array($typeBac, TypeBac::valeurs(), true) ? $typeBac : $demande?->type_bac;
+        $noteMax = $bachelier ? TypeBac::bareme($typeBac) : 20;
         $messageMoyenne = $bachelier ? 'La note au bac doit être comprise entre 1 et '.$noteMax.'.' : 'La moyenne doit être comprise entre 1 et 20.';
         $data = $request->validate([
             // `name` (« NOM Prénoms ») est recomposé par le modèle Etudiant.
@@ -158,6 +166,7 @@ class EtudiantEditionService
                 }
             }],
             'filiere_code' => ['nullable', Rule::exists('filiere', 'id_filiere')],
+            'type_bac' => $bachelier ? ['sometimes', 'nullable', Rule::in(TypeBac::valeurs())] : ['exclude'],
             'moyenne' => ['nullable', 'numeric', 'min:1', 'max:'.$noteMax],
             'credit_valider' => $bachelier ? ['exclude'] : ['nullable', 'integer', 'min:0', 'max:'.DemandeEtudiant::CREDITS_PAR_AN],
         ], [
@@ -170,6 +179,7 @@ class EtudiantEditionService
             'date_naissance.before' => 'La date de naissance doit être antérieure à aujourd’hui.',
             'ville_id.exists' => 'La ville choisie n’appartient pas à la région sélectionnée.',
             'matricule.max' => 'Le matricule ne doit pas dépasser 50 caractères.',
+            'type_bac.in' => 'Choisissez le type de baccalauréat : enseignement général ou enseignement technique.',
             'moyenne.numeric' => 'La note doit être un nombre.',
             'moyenne.min' => $messageMoyenne,
             'moyenne.max' => $messageMoyenne,
@@ -189,11 +199,15 @@ class EtudiantEditionService
         }
         $academique = collect($data)->only(self::CHAMPS_DEMANDE)->all();
         if (array_key_exists('moyenne', $academique)) {
-            // Note au bac (/400) enregistrée sur 20, comme dans le formulaire de demande.
+            // Note au bac (sur le barème du type de bac) enregistrée sur 20, comme dans le formulaire de demande.
             if ($bachelier && $academique['moyenne'] !== null) {
-                $academique['moyenne'] = round((float) $academique['moyenne'] * 20 / $noteMax, 2);
+                $academique['moyenne'] = TypeBac::versVingt((float) $academique['moyenne'], $typeBac);
             }
             $academique['moyenne'] ??= 0; // colonne demande.moyenne NOT NULL (défaut 0)
+        }
+        // Type de bac : celui d'un nouveau bachelier (s'il est envoyé) ; effacé pour un étudiant qui ne vient plus de la Terminale.
+        if ($request->has('type_bac') && $demande instanceof DemandeEtudiant) {
+            $academique['type_bac'] = $bachelier ? TypeBac::normaliser($typeBac) : null;
         }
         // Nouveau bachelier : pas de crédits validés (comme dans le formulaire de demande).
         if ($bachelier) {

@@ -2,12 +2,12 @@
 
 namespace App\Http\Services\Eligibilite;
 
-use App\Http\Requests\DemandeHebergementRequest;
 use App\Http\Services\NoteConduite;
 use App\Http\Services\ProcesVerbaux\ConcordanceProcesVerbal;
 use App\Models\Campagne;
 use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
+use App\Support\TypeBac;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
@@ -218,7 +218,10 @@ class ClassementProvisoire
             ->flip()->all();
     }
 
-    /** Mérite du public de l'étudiant : note du bac (sur 400) pour un nouveau bachelier, crédits validés (sur 60) sinon. */
+    /**
+     * Mérite du public de l'étudiant : note du bac (sur 400 en enseignement général, 480 en enseignement technique) pour un
+     * nouveau bachelier, crédits validés (sur 60) sinon. Le pourcentage du maximum rend les deux types de bac comparables.
+     */
     private function meriteAdmission(DemandeEtudiant $demande): ?array
     {
         $precedent = $demande->niveauEtudiantPrecedent;
@@ -229,10 +232,12 @@ class ClassementProvisoire
             if (! is_numeric($demande->moyenne)) {
                 return null;
             }
-            $max = DemandeHebergementRequest::NOTE_BAC_MAX;
-            $note = round((float) $demande->moyenne * $max / 20, 2);
+            $max = TypeBac::bareme($demande->type_bac);
+            $note = TypeBac::depuisVingt((float) $demande->moyenne, $demande->type_bac);
 
-            return ['libelle' => 'Note du bac', 'valeur' => $note, 'max' => $max, 'pourcentage' => round($note / $max * 100, 2)];
+            $libelle = TypeBac::normaliser($demande->type_bac) === TypeBac::TECHNIQUE ? 'Note du bac technique' : 'Note du bac général';
+
+            return ['libelle' => $libelle, 'valeur' => $note, 'max' => $max, 'pourcentage' => round($note / $max * 100, 2)];
         }
         if (! is_numeric($demande->credit_valider)) {
             return null;

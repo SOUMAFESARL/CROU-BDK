@@ -5,6 +5,7 @@ import {
     MERITE_ADMISSION,
     placesCasSociaux,
     type CritereDepartage,
+    type CleSeuilMerite,
     type MeriteRegle,
     type PlacesCite,
     type Regles,
@@ -197,16 +198,22 @@ const blocReadmission = z.object({
     report_places: z.enum(["C6_puis_admission", "C6", "admission", "vacant"]),
 });
 
-/** Un mérite d'admission ; le seuil est borné selon le mérite dans `superRefine`. */
+/** Un mérite d'admission ; les seuils sont bornés selon le mérite dans `superRefine`. */
 const meriteAdmission = z.object({
     actif: z.boolean(),
     seuil: z.string(),
 });
 
+/** Note du bac : un seuil par type de bac (`seuil` : enseignement général, `seuil_technique` : enseignement technique). */
+const meriteBac = meriteAdmission.extend({ seuil_technique: z.string() });
+
+/** Seuil saisi d'un mérite (texte), quel que soit le mérite. */
+const seuilSaisi = (m: { seuil: string; seuil_technique?: string }, cle: CleSeuilMerite) => m[cle] ?? "";
+
 const blocAdmission = z.object({
     merite: z
         .object({
-            moyenne_bac_desc: meriteAdmission,
+            moyenne_bac_desc: meriteBac,
             credits_desc: meriteAdmission,
         })
         .refine(
@@ -259,23 +266,25 @@ export const criteresSchema = z
         appliquer: z.boolean(),
     })
     .superRefine((v, ctx) => {
-        // Seuils de rejet en admission : bornés selon le mérite (note du bac sur 400, crédits sur 60), exigés quand le mérite est retenu.
+        // Seuils de rejet en admission : bornés selon le mérite (note du bac sur 400 en enseignement général et sur 480 en
+        // enseignement technique, crédits sur 60), exigés quand le mérite est retenu.
         const a = v.admission;
         if (!a) return;
         CODES_MERITE.forEach((code) => {
             const m = a.merite[code];
             if (!m.actif) return;
-            const info = MERITE_ADMISSION[code];
-            const resultat = nombreBorne(info.seuil.toLowerCase(), 0, info.max, {
-                decimal: true,
-            }).safeParse(m.seuil);
-            if (!resultat.success)
-                ctx.addIssue({
-                    code: "custom",
-                    path: ["admission", "merite", code, "seuil"],
-                    message:
-                        resultat.error.issues[0]?.message ?? "Seuil invalide.",
-                });
+            MERITE_ADMISSION[code].seuils.forEach((s) => {
+                const resultat = nombreBorne(s.label.toLowerCase(), 0, s.max, {
+                    decimal: true,
+                }).safeParse(seuilSaisi(m, s.cle));
+                if (!resultat.success)
+                    ctx.addIssue({
+                        code: "custom",
+                        path: ["admission", "merite", code, s.cle],
+                        message:
+                            resultat.error.issues[0]?.message ?? "Seuil invalide.",
+                    });
+            });
         });
     });
 
@@ -336,7 +345,10 @@ export function valeursInitiales(
             volet === "admission" && a
                 ? {
                       merite: {
-                          moyenne_bac_desc: meriteSaisi(a.merite.moyenne_bac_desc),
+                          moyenne_bac_desc: {
+                              ...meriteSaisi(a.merite.moyenne_bac_desc),
+                              seuil_technique: texte(a.merite.moyenne_bac_desc.seuil_technique),
+                          },
                           credits_desc: meriteSaisi(a.merite.credits_desc),
                       },
                       ville_bac: a.ville_bac,
@@ -397,7 +409,12 @@ export function reglesAEnvoyer(volet: Volet, v: CriteresFormOutput) {
                         code,
                         {
                             actif: a.merite[code].actif,
-                            seuil: nombre(a.merite[code].seuil),
+                            ...Object.fromEntries(
+                                MERITE_ADMISSION[code].seuils.map((s) => [
+                                    s.cle,
+                                    nombre(seuilSaisi(a.merite[code], s.cle)),
+                                ]),
+                            ),
                         },
                     ]),
                 ),

@@ -106,6 +106,7 @@ class CampagneService
         $documents = $data['documents'] ?? null;
         unset($data['residences'], $data['documents']);
 
+        $this->verifierOuvertureVerrouillee($campagne, $data['periode_debut'] ?? null);
         $this->validateDates($data);
         $data = $this->appliquerType($data);
 
@@ -121,6 +122,32 @@ class CampagneService
         });
 
         return $campagne->fresh();
+    }
+
+    /** Nombre de demandes d'hébergement déjà déposées dans la campagne. */
+    public function nombreDemandes(string $id): int
+    {
+        return DB::table('demande')->where('campagne_id', $id)->count();
+    }
+
+    /**
+     * La date d'ouverture d'une campagne qui contient déjà des demandes ne peut plus être modifiée :
+     * les demandes déposées l'ont été dans le calendrier annoncé.
+     */
+    protected function verifierOuvertureVerrouillee(Campagne $campagne, ?string $periodeDebut): void
+    {
+        if ($periodeDebut === null || $periodeDebut === '') {
+            return;
+        }
+        $actuelle = $campagne->periode_debut?->toDateString();
+        if ($actuelle === \Carbon\Carbon::parse($periodeDebut)->toDateString()) {
+            return;
+        }
+        if ($this->nombreDemandes($campagne->id_campagne) > 0) {
+            throw ValidationException::withMessages([
+                'periode_debut' => 'La date d’ouverture ne peut plus être modifiée : des étudiants ont déjà déposé une demande dans cette campagne.',
+            ]);
+        }
     }
 
     /**
@@ -187,6 +214,34 @@ class CampagneService
         $this->campagneRepository->update($campagne->id_campagne, $data);
 
         return $campagne->fresh();
+    }
+
+    /**
+     * Termine une campagne avant sa date de clôture (publication des listes définitives) : motif obligatoire ; la
+     * clôture est ramenée à la veille, les demandes ne sont plus acceptées. Le statut enregistré ne change pas (comme
+     * à la fin normale d'une campagne) : l'entrée en résidence des admis reste rattachée à la campagne.
+     */
+    public function terminerCampagne(Campagne $campagne, string $motif, ?string $auteur = null): Campagne
+    {
+        if ($campagne->clotureDepassee()) {
+            return $campagne;
+        }
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('campagne', 'motif_terminaison')) {
+            throw ValidationException::withMessages(['motif_terminaison' => 'La terminaison d’une campagne n’est pas encore disponible : la base de données doit être mise à jour.']);
+        }
+        $veille = today()->subDay();
+        if ($campagne->periode_debut !== null && $veille->lt($campagne->periode_debut)) {
+            throw ValidationException::withMessages(['motif_terminaison' => 'La campagne a ouvert le '.$campagne->periode_debut->format('d/m/Y').' : elle ne peut être terminée qu’à partir du lendemain de son ouverture.']);
+        }
+
+        $campagne->update([
+            'periode_fin' => $veille->toDateString(),
+            'terminee_at' => now(),
+            'motif_terminaison' => trim($motif),
+            'terminee_par' => $auteur,
+        ]);
+
+        return $campagne;
     }
 
     /** Lève la suspension d'une campagne : les dates ne changent pas (les modifier depuis « Modifier la campagne »). */

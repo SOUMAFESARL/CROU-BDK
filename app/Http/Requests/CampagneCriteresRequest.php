@@ -72,15 +72,16 @@ class CampagneCriteresRequest extends FormRequest
         ];
 
         if ($jeu === 'admission') {
-            // Un mérite par public (note du bac sur 400 en Licence 1, crédits sur 60 de la Licence 2 au doctorat), chacun
-            // avec son seuil de rejet, obligatoire quand le mérite est retenu.
+            // Un mérite par public (note du bac en Licence 1, crédits sur 60 de la Licence 2 au doctorat), chacun avec son
+            // seuil de rejet, obligatoire quand le mérite est retenu ; la note du bac a un seuil par type de bac (sur 400 en
+            // enseignement général, sur 480 en enseignement technique).
             $merites = [];
-            foreach (C::MERITE_ADMISSION as $code) {
+            foreach (C::SEUILS_ADMISSION as $code => $seuils) {
                 $m = "regles.admission.merite.{$code}.";
-                $merites += [
-                    $m.'actif' => 'required_with:regles|boolean',
-                    $m.'seuil' => "nullable|required_if_accepted:{$m}actif|numeric|min:0|max:".C::SEUIL_MAX_ADMISSION[$code],
-                ];
+                $merites[$m.'actif'] = 'required_with:regles|boolean';
+                foreach ($seuils as $cle => $max) {
+                    $merites[$m.$cle] = "nullable|required_if_accepted:{$m}actif|numeric|min:0|max:{$max}";
+                }
             }
 
             return $communes + $merites + [
@@ -138,7 +139,8 @@ class CampagneCriteresRequest extends FormRequest
             'regles.age_max.*.niveau' => 'niveau d’études',
             'regles.age_max.*.age' => 'âge maximum',
             'regles.priorite_boursiers' => 'priorité aux boursiers',
-            'regles.admission.merite.moyenne_bac_desc.seuil' => 'note minimale au baccalauréat',
+            'regles.admission.merite.moyenne_bac_desc.seuil' => 'note minimale au baccalauréat de l’enseignement général',
+            'regles.admission.merite.moyenne_bac_desc.seuil_technique' => 'note minimale au baccalauréat de l’enseignement technique',
             'regles.admission.merite.credits_desc.seuil' => 'nombre minimum de crédits',
             'regles.conditions.caution_mois' => 'nombre de mois de caution',
             'regles.conditions.avance_mois' => 'nombre de mois d’avance',

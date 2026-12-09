@@ -53,6 +53,10 @@ class DemandeRepository implements DemandeRepositoryInterface
             if (filled($datas['num_table_bac'] ?? null)) {
                 $data['num_table_bac'] = trim((string) $datas['num_table_bac']);
             }
+            // Type de bac (barème de la note au bac, App\Support\TypeBac) : idem.
+            if (filled($datas['type_bac'] ?? null)) {
+                $data['type_bac'] = (string) $datas['type_bac'];
+            }
             //dd( $data);
            // dd($datas);
 

@@ -30,6 +30,7 @@ class Campagne extends Model
         'validation_auto_effectuee_at' => 'datetime',
         'lien_demande_masque' => 'boolean',
         'suspendue_at' => 'datetime',
+        'terminee_at' => 'datetime',
         'admission' => 'boolean',
         //'old_bachelier' => 'boolean',
         'readmission' => 'boolean',
@@ -71,6 +72,9 @@ class Campagne extends Model
         'suspendue_at',
         'motif_suspension',
         'suspendue_par',
+        'terminee_at',
+        'motif_terminaison',
+        'terminee_par',
         'statut',
         'admission',
        // 'old_bachelier',
@@ -207,6 +211,15 @@ class Campagne extends Model
     public function estSuspendue(): bool
     {
         return $this->suspendue_at !== null;
+    }
+
+    /**
+     * Date de clôture dépassée (le jour de clôture compte encore dans la campagne). Sans date de clôture, rien
+     * n'est attendu. Condition de la publication des listes définitives.
+     */
+    public function clotureDepassee(): bool
+    {
+        return $this->periode_fin === null || today()->gt($this->periode_fin);
     }
 
     /** Validation automatique différée : la date fixée par l'admin n'est pas encore atteinte. */

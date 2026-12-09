@@ -14,6 +14,8 @@ type DatePickerProps = {
     min?: string;
     max?: string;
     invalid?: boolean;
+    /** Date affichée en lecture seule (le calendrier ne s'ouvre pas). */
+    disabled?: boolean;
     /** Listes mois / année dans l'en-tête du calendrier (dates éloignées : naissance, expiration). */
     listesMoisAnnee?: boolean;
     className?: string;
@@ -33,18 +35,19 @@ const toIso = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}
 const toDisplay = (date: Date) => `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 
 /** Sélecteur de date shadcn/ui (Popover + Calendar), affiché au format jj/mm/aaaa. */
-export function DatePicker({ id, value, onChange, placeholder = 'jj/mm/aaaa', min, max, invalid, listesMoisAnnee, className, ...props }: DatePickerProps) {
+export function DatePicker({ id, value, onChange, placeholder = 'jj/mm/aaaa', min, max, invalid, disabled, listesMoisAnnee, className, ...props }: DatePickerProps) {
     const [open, setOpen] = useState(false);
     const selected = parse(value);
     const fromDate = parse(min);
     const toDate = parse(max);
 
     return (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open && !disabled} onOpenChange={(ouvert) => setOpen(ouvert && !disabled)}>
             <PopoverTrigger asChild>
                 <button
                     type="button"
                     id={id}
+                    disabled={disabled}
                     aria-label={props['aria-label']}
                     aria-describedby={props['aria-describedby']}
                     aria-invalid={invalid || undefined}
@@ -52,6 +55,7 @@ export function DatePicker({ id, value, onChange, placeholder = 'jj/mm/aaaa', mi
                         'flex h-11 w-full cursor-pointer items-center gap-2 rounded-brand border border-gray-300 bg-white px-3 text-left text-sm whitespace-nowrap transition-colors',
                         'focus:border-primary focus:ring-2 focus:ring-soft focus:outline-none',
                         'aria-invalid:border-red-500 aria-invalid:focus:ring-red-100',
+                        'disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-500',
                         selected ? 'text-gray-900' : 'text-gray-400',
                         className,
                     )}

@@ -376,6 +376,11 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame([6, 3, 3], [$groupee()['nombre'], $groupee()['validees'], $groupee()['attente']]);
         $this->post($url)->assertSessionHasErrors('pv');
         $this->assertDatabaseCount('commission_admission_pvs', 0);
+        // Un membre présent ne peut pas être aussi absent excusé.
+        $doublon = $pv;
+        $doublon['pv']['absents_excuses'] = ['absent-pv', 'secretaire-pv'];
+        $this->post($url, $doublon)->assertSessionHasErrors('pv.absents_excuses');
+        $this->assertDatabaseCount('commission_admission_pvs', 0);
         $this->post($url, $pv)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('commission_admission_pvs', ['volet' => 'admission', 'demandes_validees' => 3, 'demandes_en_attente' => 3]);
         $saved = DB::table('commission_admission_pvs')->first();
@@ -712,6 +717,20 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         // La Terminale n'est pas un niveau actuel possible.
         $this->put($url, $base + ['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'TLE', 'moyenne' => '245'])
             ->assertSessionHasErrors(['niveau_etude_actuel_code']);
+
+        // Bac de l'enseignement technique : note sur 480 (450 accepté, 490 refusé), enregistrée sur 20.
+        (require database_path('migrations/2026_12_09_000001_add_type_bac_to_demande.php'))->up();
+        $bachelier = $base + ['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'type_bac' => 'technique'];
+        $this->put($url, $bachelier + ['moyenne' => '490'])->assertSessionHasErrors('moyenne');
+        $this->put($url, $bachelier + ['moyenne' => '450'])->assertSessionHasNoErrors();
+        $this->assertSame('technique', $demande()->type_bac);
+        $this->assertEquals(18.75, (float) $demande()->moyenne);
+        $valeurs = $edition->valeurs(\App\Models\Etudiant::with('derniereDemande')->findOrFail('student'));
+        $this->assertSame(['technique', '450'], [$valeurs['type_bac'], $valeurs['moyenne']]);
+        // Plus nouveau bachelier : le type de bac est effacé.
+        $this->put($url, $base + ['niveau_etude_precedent_code' => 'L1', 'niveau_etude_actuel_code' => 'L2', 'moyenne' => '12', 'type_bac' => 'technique'])
+            ->assertSessionHasNoErrors();
+        $this->assertNull($demande()->type_bac);
     }
 
     public function test_informations_saisies_regroupees_par_etape_du_formulaire(): void
@@ -789,7 +808,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame('modele', $eligibilite['origine']);
         // Pas de sanction à l'admission : la discipline ne concerne que les anciens résidents (réadmission).
         $this->assertSame(['Note du baccalauréat', 'Étudiants internationaux'], array_column($eligibilite['regles'], 'label'));
-        $this->assertSame(['≥ 200/400', '180/400', 'nok'], [$eligibilite['regles'][0]['campagne'], $eligibilite['regles'][0]['etudiant'], $eligibilite['regles'][0]['etat']]);
+        $this->assertSame(['≥ 200/400 (enseignement général)', '180/400', 'nok'], [$eligibilite['regles'][0]['campagne'], $eligibilite['regles'][0]['etudiant'], $eligibilite['regles'][0]['etat']]);
         $this->assertSame('ok', $eligibilite['regles'][1]['etat']);
         $this->assertSame(1, $eligibilite['non_conformes']);
 
@@ -802,6 +821,25 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame('ok', $regles['Note du baccalauréat']['etat']);
         $this->assertFalse($regles->has('Crédits validés'));
         $this->assertSame(['≤ 22 ans', '25 ans', 'nok'], array_values(collect($regles['Âge maximum (Licence 1)'])->only(['campagne', 'etudiant', 'etat'])->all()));
+    }
+
+    public function test_note_du_bac_technique_comparee_au_seuil_technique(): void
+    {
+        $this->agentEligibilite();
+        (require database_path('migrations/2026_12_09_000001_add_type_bac_to_demande.php'))->up();
+        // Bac de l'enseignement technique : 11/20 enregistré = 264/480.
+        DB::table('demande')->where('etudiant_id', 'student')->update(['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'moyenne' => 11, 'type_bac' => 'technique']);
+
+        // Seuil technique de la campagne (300/480) : rejet, même si 264 dépasse le seuil de l'enseignement général (200/400).
+        $this->enVigueur('admission', ['admission' => ['merite' => ['moyenne_bac_desc' => ['actif' => true, 'seuil' => 200, 'seuil_technique' => 300], 'credits_desc' => ['actif' => false, 'seuil' => null]]]]);
+        $regle = collect($this->eligibilite()['regles'])->keyBy('label')['Note du baccalauréat'];
+        $this->assertSame(['≥ 300/480 (enseignement technique)', '264/480', 'nok'], [$regle['campagne'], $regle['etudiant'], $regle['etat']]);
+
+        // Fiche de la demande : type de bac et note sur 480.
+        $etudes = $this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['profil']['etudes'];
+        $this->assertSame('Enseignement technique', $etudes['type_bac']);
+        $this->assertEquals(264, $etudes['note_bac']);
+        $this->assertSame(480, $etudes['note_bac_max']);
     }
 
     public function test_criteres_de_readmission_pour_un_ancien_resident(): void
@@ -1087,7 +1125,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertNull($definitives['classement']['approbation']);
         // Liste pas encore publiée : bouton « Publier », pas de téléchargement (refusé côté serveur).
         $publier = route('admin.hebergement.campagnes_admission.liste_definitive_publier', ['volet' => 'toutes']);
-        $this->assertSame(['publiee' => false, 'date' => null, 'url' => $publier, 'validees' => 2, 'attente' => 0], $definitives['classement']['publication']);
+        $this->assertSame(['publiee' => false, 'date' => null, 'url' => $publier, 'validees' => 2, 'attente' => 0, 'cloture' => null], $definitives['classement']['publication']);
         $this->assertNull($definitives['classement']['exports']);
         $this->get(route('admin.hebergement.campagnes_admission.liste_definitive_export', ['liste' => 'validees', 'volet' => 'toutes', 'format' => 'excel']))
             ->assertRedirect()->assertSessionHas('error');
@@ -1160,6 +1198,49 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         // Le dossier réexaminé (« Soumis », liste clôturée) n'est plus admis.
         $this->assertSame(['other' => 'recevable_non_admis', 'student' => 'admis'], DB::table('resultats_admission')->orderBy('etudiant_id')->pluck('resultat', 'etudiant_id')->all());
         $this->assertNotNull($liste('definitives')['classement']['exports']);
+    }
+
+    public function test_publication_d_une_campagne_en_cours_exige_sa_terminaison_avec_motif(): void
+    {
+        $this->agentEligibilite(['hebergement.admissions.validate']);
+        foreach (['2026_11_17_000001_add_ville_bac_to_demande', '2026_11_20_000001_add_approbation_commission_to_demande', '2026_11_20_000002_add_attente_commission_to_demande',
+            '2026_11_20_000003_add_liste_approbation_commission_to_demande', '2026_11_20_000004_create_publication_liste_definitive_table', '2026_12_09_000003_add_terminaison_to_campagne'] as $migration) {
+            (require database_path('migrations/'.$migration.'.php'))->up();
+        }
+        Schema::table('campagne', function (Blueprint $t) {
+            $t->date('periode_debut')->nullable();
+            $t->date('periode_fin')->nullable();
+        });
+        // Campagne ouverte depuis dix jours, clôture dans cinq jours.
+        DB::table('campagne')->update(['periode_debut' => today()->subDays(10)->toDateString(), 'periode_fin' => today()->addDays(5)->toDateString()]);
+        $this->dossier('other');
+        DB::table('etudiants')->where('id_etudiant', 'other')->update(['name' => 'Yao Marc', 'nationalite' => 'IVOIRIENNE', 'date_naissance' => now()->subYears(20)->toDateString()]);
+        foreach (['student' => 'Bondoukou', 'other' => 'Abidjan'] as $id => $ville) {
+            DB::table('demande')->where('etudiant_id', $id)->update(['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'moyenne' => 12, 'ville_bac' => $ville]);
+        }
+        $liste = fn (string $etat) => $this->page('liste', ['etat' => $etat], '/admin/gestion-hebergement/campagnes_admissions/liste/'.$etat, ['liste' => 'admission'])['props'];
+        foreach (collect($liste('recevables')['classement']['lignes']['data'])->keyBy('id') as $ligne) {
+            $this->post($ligne['decision']['url'], ['etat' => 'eligible'])->assertRedirect();
+        }
+        $this->post(route('admin.hebergement.campagnes_admission.liste_validee_approuver', ['volet' => 'toutes']))->assertRedirect();
+
+        // Clôture pas encore dépassée : la page l'annonce, la publication sans motif est refusée.
+        $publier = route('admin.hebergement.campagnes_admission.liste_definitive_publier', ['volet' => 'toutes']);
+        $this->assertSame(today()->addDays(5)->toDateString(), $liste('definitives')['classement']['publication']['cloture']);
+        $this->post($publier)->assertSessionHasErrors('motif_terminaison');
+        $this->post($publier, ['motif_terminaison' => 'abc'])->assertSessionHasErrors('motif_terminaison');
+        $this->assertSame(0, DB::table('publication_liste_definitive')->count());
+        $this->assertNull(DB::table('campagne')->value('terminee_at'));
+
+        // Avec un motif : la campagne est terminée (clôture à la veille, statut inchangé), puis les listes sont publiées.
+        $this->post($publier, ['motif_terminaison' => 'Places attribuées, commission tenue.'])->assertRedirect()->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($message) => str_starts_with($message, 'Campagne terminée (clôture au '.today()->subDay()->format('d/m/Y').').'));
+        $campagne = DB::table('campagne')->first();
+        $this->assertSame([today()->subDay()->toDateString(), 'Places attribuées, commission tenue.', 'limite', 'active'],
+            [\Carbon\Carbon::parse($campagne->periode_fin)->toDateString(), $campagne->motif_terminaison, $campagne->terminee_par, $campagne->statut]);
+        $this->assertNotNull($campagne->terminee_at);
+        $this->assertSame(1, DB::table('publication_liste_definitive')->count());
+        $this->assertNull($liste('definitives')['classement']['publication']['cloture']);
     }
 
     public function test_mise_en_attente_par_la_commission(): void

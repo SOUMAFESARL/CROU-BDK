@@ -123,20 +123,27 @@ class  frontedController extends Controller
             ->map(fn ($item) => ['id' => (string) $item->{$cle}, 'libelle' => (string) $item->name])
             ->values();
 
+        $piece = fn (Document $document, bool $requis, bool $bachelier = false) => [
+            'slug' => $document->slug,
+            'nom' => $document->name,
+            'requis' => $requis,
+            // Pièce demandée aux seuls nouveaux bacheliers (niveau précédent : Terminale).
+            'bachelier' => $bachelier,
+            'formats' => collect(preg_split('/[\s,;|]+/', (string) $document->format_accepte))
+                ->map(fn ($format) => strtolower(ltrim($format, '.')))
+                ->filter()
+                ->values(),
+        ];
+        $releve = \App\Support\ReleveNotesBac::document();
         $documents = $campagne
             ? $campagne->documentCampagnes
                 ->flatMap(fn ($lien) => $lien->documents)
                 ->unique('id_document')
+                ->reject(fn (Document $document) => $document->slug === \App\Support\ReleveNotesBac::SLUG)
                 ->sortBy('ordre_affiche')
-                ->map(fn (Document $document) => [
-                    'slug' => $document->slug,
-                    'nom' => $document->name,
-                    'requis' => (bool) $document->champs_requis,
-                    'formats' => collect(preg_split('/[\s,;|]+/', (string) $document->format_accepte))
-                        ->map(fn ($format) => strtolower(ltrim($format, '.')))
-                        ->filter()
-                        ->values(),
-                ])
+                ->map(fn (Document $document) => $piece($document, (bool) $document->champs_requis))
+                // Relevé de notes du bac : exigé des nouveaux bacheliers, quels que soient les documents de la campagne.
+                ->when($releve, fn ($liste) => $liste->push($piece($releve, true, true)))
                 ->values()
             : [];
 

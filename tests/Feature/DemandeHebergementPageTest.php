@@ -133,6 +133,52 @@ class DemandeHebergementPageTest extends TestCase
         $this->assertSame(route('register.post'), $props['liens']['envoyer']);
     }
 
+    public function test_releve_de_notes_du_bac_exige_des_seuls_nouveaux_bacheliers(): void
+    {
+        $this->campagneOuverte();
+        // Document du référentiel créé par la migration ; la campagne ne le retient pas.
+        (require database_path('migrations/2026_12_09_000002_add_releve_notes_bac_document.php'))->up();
+        DB::table('niveau_etude')->insert(['id_niveau_etude' => 'tle', 'name' => 'Terminale', 'ordre' => 1]);
+
+        // Proposé en dernier, réservé aux nouveaux bacheliers ; pas un type de pièce d'identité.
+        $props = $this->pageProps();
+        $this->assertSame(['cmu', 'extrait-de-naissance', 'releve-notes-bac'], array_column($props['documents'], 'slug'));
+        $this->assertSame([false, false, true], array_column($props['documents'], 'bachelier'));
+        $this->assertTrue($props['documents'][2]['requis']);
+        $this->assertSame(['pdf', 'jpg', 'png'], $props['documents'][2]['formats']);
+        $this->assertSame(['d1'], array_column($props['typesPiece'], 'id'));
+
+        Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('nom')->nullable();
+            $t->string('prenoms')->nullable();
+            $t->string('id_etudiant')->primary();
+            $t->string('email1')->nullable();
+            $t->string('telephone1')->nullable();
+            $t->string('numero_piece')->nullable();
+            $t->string('matricule')->nullable();
+        });
+        $this->withoutMiddleware([EnforceSystemSecurity::class, LogUserActivity::class, \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class]);
+        $fichier = fn (string $nom, string $type) => \Illuminate\Http\UploadedFile::fake()->create($nom, 10, $type);
+
+        // Après la Terminale : obligatoire, au format PDF, JPG ou PNG.
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1'])
+            ->assertSessionHasErrors(['releve-notes-bac' => 'Le document Relevé de notes du bac est obligatoire pour un nouveau bachelier.']);
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1', 'releve-notes-bac' => $fichier('releve.txt', 'text/plain')])
+            ->assertSessionHasErrors(['releve-notes-bac' => 'Le document Relevé de notes du bac doit être au format pdf, jpg, png.']);
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1', 'releve-notes-bac' => $fichier('releve.pdf', 'application/pdf')])
+            ->assertSessionDoesntHaveErrors('releve-notes-bac');
+
+        // Autre niveau précédent : jamais exigé, et un fichier envoyé est écarté (même si la campagne retient le document).
+        $releve = DB::table('document')->where('slug', 'releve-notes-bac')->value('id_document');
+        DB::table('document_campagne')->insert(['id_document_campagne' => 'dc3', 'id_campagne' => 'c1', 'document_id' => $releve]);
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'l1', 'niveau' => 'l1'])
+            ->assertSessionDoesntHaveErrors('releve-notes-bac');
+        $etudiant = \App\Http\Requests\DemandeHebergementRequest::create('/register', 'POST', ['niveau_precedent' => 'l1', 'niveau' => 'l1'], [], ['releve-notes-bac' => $fichier('releve.pdf', 'application/pdf')]);
+        $this->assertArrayHasKey('releve-notes-bac', $etudiant->allFiles());
+        (new \ReflectionMethod($etudiant, 'prepareForValidation'))->invoke($etudiant);
+        $this->assertArrayNotHasKey('releve-notes-bac', $etudiant->allFiles());
+    }
+
     public function test_type_de_piece_propose_les_documents_obligatoires_de_la_campagne(): void
     {
         $this->campagneOuverte();
@@ -245,21 +291,34 @@ class DemandeHebergementPageTest extends TestCase
                 'niveau' => 'La Terminale ne peut pas être votre niveau d’étude actuel.',
                 'ville_bac' => 'La ville/commune d’obtention du bac est obligatoire.',
                 'num_table_bac' => 'Le numéro de table au bac est obligatoire.',
+                'type_bac' => 'Choisissez le type de baccalauréat.',
             ])
             ->assertSessionDoesntHaveErrors(['matricule', 'niveau_precedent', 'credit_valider']);
 
         // Hors Terminale : matricule obligatoire, ville du bac non demandée, moyenne sur 20.
         $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'l1', 'niveau' => 'l1', 'moyenne' => '25'])
             ->assertSessionHasErrors(['moyenne' => 'La moyenne doit être comprise entre 1 et 20.', 'matricule' => 'Le matricule universitaire est obligatoire.'])
-            ->assertSessionDoesntHaveErrors(['niveau', 'ville_bac', 'num_table_bac']);
+            ->assertSessionDoesntHaveErrors(['niveau', 'ville_bac', 'num_table_bac', 'type_bac']);
         $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'l1', 'niveau' => 'l1', 'matricule' => 'MAT-9'])
             ->assertSessionDoesntHaveErrors(['matricule']);
 
-        // Après la Terminale : note au bac sur 400, ramenée sur 20 ; ni crédits ni matricule, ville du bac écartée sinon.
-        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1', 'moyenne' => '450'])
+        // Après la Terminale : note au bac sur 400 (enseignement général) ou 480 (enseignement technique), ramenée sur 20 ;
+        // ni crédits ni matricule, informations du bac écartées sinon.
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1', 'type_bac' => 'general', 'moyenne' => '450'])
             ->assertSessionHasErrors(['moyenne' => 'La note au bac doit être comprise entre 1 et 400.']);
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1', 'type_bac' => 'technique', 'moyenne' => '490'])
+            ->assertSessionHasErrors(['moyenne' => 'La note au bac doit être comprise entre 1 et 480.']);
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1', 'type_bac' => 'technique', 'moyenne' => '450'])
+            ->assertSessionDoesntHaveErrors(['moyenne', 'type_bac']);
+        $this->from('/register')->post('/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'tle', 'niveau' => 'l1', 'type_bac' => 'professionnel'])
+            ->assertSessionHasErrors(['type_bac' => 'Choisissez le type de baccalauréat : enseignement général ou enseignement technique.']);
+        $technique = \App\Http\Requests\DemandeHebergementRequest::create('/register', 'POST', ['niveau_precedent' => 'tle', 'niveau' => 'l1', 'type_bac' => 'technique', 'moyenne' => '300']);
+        $this->app->instance(\App\Http\Services\ReferentielLibreService::class, \Mockery::mock(\App\Http\Services\ReferentielLibreService::class)->shouldIgnoreMissing());
+        (new \ReflectionMethod($technique, 'prepareForValidation'))->invoke($technique);
+        (new \ReflectionMethod($technique, 'passedValidation'))->invoke($technique);
+        $this->assertSame(12.5, $technique->input('moyenne'));
         $bachelier = \App\Http\Requests\DemandeHebergementRequest::create('/register', 'POST', [
-            'niveau_precedent' => 'tle', 'niveau' => 'l1', 'moyenne' => '250', 'matricule' => 'MAT-1', 'credit_valider' => '30', 'num_table_bac' => ' 25ab123 ',
+            'niveau_precedent' => 'tle', 'niveau' => 'l1', 'type_bac' => 'general', 'moyenne' => '250', 'matricule' => 'MAT-1', 'credit_valider' => '30', 'num_table_bac' => ' 25ab123 ',
         ]);
         (new \ReflectionMethod($bachelier, 'prepareForValidation'))->invoke($bachelier);
         $this->assertSame('25AB123', $bachelier->input('num_table_bac'));
@@ -268,10 +327,11 @@ class DemandeHebergementPageTest extends TestCase
         $this->app->instance(\App\Http\Services\ReferentielLibreService::class, \Mockery::mock(\App\Http\Services\ReferentielLibreService::class)->shouldIgnoreMissing());
         (new \ReflectionMethod($bachelier, 'passedValidation'))->invoke($bachelier);
         $this->assertSame(12.5, $bachelier->input('moyenne'));
-        $etudiant = \App\Http\Requests\DemandeHebergementRequest::create('/register', 'POST', ['niveau_precedent' => 'l1', 'niveau' => 'l1', 'ville_bac' => 'Bondoukou', 'num_table_bac' => '25AB123']);
+        $etudiant = \App\Http\Requests\DemandeHebergementRequest::create('/register', 'POST', ['niveau_precedent' => 'l1', 'niveau' => 'l1', 'ville_bac' => 'Bondoukou', 'num_table_bac' => '25AB123', 'type_bac' => 'technique']);
         (new \ReflectionMethod($etudiant, 'prepareForValidation'))->invoke($etudiant);
         $this->assertNull($etudiant->input('ville_bac'));
         $this->assertNull($etudiant->input('num_table_bac'));
+        $this->assertNull($etudiant->input('type_bac'));
 
         // Redoublement et année précédente déduits par le serveur (plus de saisie).
         $requete = \App\Http\Requests\DemandeHebergementRequest::create('/register', 'POST', [

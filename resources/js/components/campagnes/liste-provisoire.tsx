@@ -122,9 +122,10 @@ export type Classement = {
     /**
      * Listes définitives : publication de l'onglet ouvert (type de demande filtré), `date` : date de publication
      * (Y-m-d H:i). `url` : bouton « Publier » des deux onglets, sur « Demandes validées » seulement (null une fois tout
-     * publié ou sans droit) ; `validees` / `attente` : demandes restant à publier dans chaque onglet. Null ailleurs.
+     * publié ou sans droit) ; `validees` / `attente` : demandes restant à publier dans chaque onglet ; `cloture` : date
+     * de clôture (Y-m-d) d'une campagne encore en cours, que la publication termine avec un motif (null sinon). Null ailleurs.
      */
-    publication: { publiee: boolean; date: string | null; url: string | null; validees: number; attente: number } | null;
+    publication: { publiee: boolean; date: string | null; url: string | null; validees: number; attente: number; cloture: string | null } | null;
     /**
      * « Approuver » les demandes validées et la file d'attente, depuis l'un ou l'autre onglet de la décision de
      * la commission (même action) : elles passent dans l'onglet correspondant des listes définitives — celles de la file d'attente

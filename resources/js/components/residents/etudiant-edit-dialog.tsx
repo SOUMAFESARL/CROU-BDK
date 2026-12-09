@@ -15,6 +15,7 @@ import { Stepper } from '@/components/ui/stepper';
 import { aujourdhui, Encadre, repartirErreurs } from '@/components/vie-residentielle/shared';
 import { envoyer } from '@/lib/inertia-form';
 import { avecFormatTelephone, formatTelephone, PROPS_TELEPHONE, telephoneObligatoire } from '@/lib/telephone';
+import { baremeBac, TYPES_BAC } from '@/schemas/demande-hebergement';
 
 const requis = (message: string) => z.string().trim().min(1, message);
 const optionnel = (max: number) => z.string().trim().max(max, `${max} caractères au maximum.`);
@@ -30,13 +31,14 @@ const nombre = (min: number, max: number | null, message: string, entier = false
             return Number.isFinite(n) && n >= min && (max === null || n <= max) && (!entier || Number.isInteger(n));
         }, message);
 
-/** Note au bac saisie sur 400 par un nouveau bachelier (`DemandeHebergementRequest::NOTE_BAC_MAX`). */
-const NOTE_BAC_MAX = 400;
+/** Types de baccalauréat d'un nouveau bachelier (`App\Support\TypeBac`) ; le barème de la note est rappelé dans son libellé. */
+const OPTIONS_TYPE_BAC = TYPES_BAC.map((item) => ({ id: item.value, name: item.label }));
 
 /**
  * Uniquement les informations saisies dans le formulaire de demande initiale (`EtudiantEditionService`), avec les mêmes
- * critères : matricule facultatif ; après la Terminale (`terminales` : niveaux précédents d'un nouveau bachelier), note au
- * bac sur 400, ni matricule ni crédits ; sinon moyenne sur 20. Le serveur revérifie.
+ * critères : matricule facultatif ; après la Terminale (`terminales` : niveaux précédents d'un nouveau bachelier), type de
+ * bac et note au bac sur son barème (400 en enseignement général, 480 en enseignement technique), ni matricule ni crédits ;
+ * sinon moyenne sur 20. Le serveur revérifie.
  */
 const creerSchema = (terminales: string[]) =>
     z
@@ -65,6 +67,7 @@ const creerSchema = (terminales: string[]) =>
             niveau_etude_precedent_code: z.string(),
             niveau_etude_actuel_code: z.string(),
             filiere_code: z.string(),
+            type_bac: z.string(),
             moyenne: z.string().trim(),
             credit_valider: nombre(0, 60, 'Le nombre de crédits doit être un entier entre 0 et 60.', true),
             // Situation
@@ -72,9 +75,11 @@ const creerSchema = (terminales: string[]) =>
         })
         .superRefine((valeurs, ctx) => {
             const bachelier = terminales.includes(valeurs.niveau_etude_precedent_code);
-            const max = bachelier ? NOTE_BAC_MAX : 20;
-            const message = bachelier ? `La note au bac doit être comprise entre 1 et ${NOTE_BAC_MAX}.` : 'La moyenne doit être comprise entre 1 et 20.';
-            if (!nombre(1, max, message).safeParse(valeurs.moyenne).success) ctx.addIssue({ code: 'custom', path: ['moyenne'], message });
+            const bareme = baremeBac(valeurs.type_bac);
+            if (bachelier && bareme === null) ctx.addIssue({ code: 'custom', path: ['type_bac'], message: 'Choisissez le type de baccalauréat.' });
+            const max = bachelier ? bareme : 20;
+            const message = bachelier ? `La note au bac doit être comprise entre 1 et ${bareme}.` : 'La moyenne doit être comprise entre 1 et 20.';
+            if (max !== null && !nombre(1, max, message).safeParse(valeurs.moyenne).success) ctx.addIssue({ code: 'custom', path: ['moyenne'], message });
             if (terminales.includes(valeurs.niveau_etude_actuel_code)) {
                 ctx.addIssue({ code: 'custom', path: ['niveau_etude_actuel_code'], message: 'La Terminale ne peut pas être le niveau d’étude actuel.' });
             }
@@ -105,7 +110,7 @@ const CHAMPS_ETAPES: Champ[][] = [
     ['nom', 'prenoms', 'genre_id', 'date_naissance', 'lieu_naissance', 'nationalite', 'groupe_sanguin_id'],
     ['type_piece_id', 'numero_piece', 'date_expiration'],
     ['telephone1', 'email1', 'regions_id', 'ville_id', 'adresse', 'distance'],
-    ['matricule', 'niveau_etude_precedent_code', 'niveau_etude_actuel_code', 'filiere_code', 'moyenne', 'credit_valider', 'boursier'],
+    ['matricule', 'niveau_etude_precedent_code', 'niveau_etude_actuel_code', 'filiere_code', 'type_bac', 'moyenne', 'credit_valider', 'boursier'],
 ];
 const ETAPES = ['Identité', 'Pièce d’identité', 'Coordonnées', 'Études & situation'];
 
@@ -138,8 +143,11 @@ export function EtudiantEditDialog({ etudiant, options, onClose }: Props) {
     const region = useWatch({ control, name: 'regions_id' });
     const precedent = useWatch({ control, name: 'niveau_etude_precedent_code' });
     const avecDemande = etudiant?.valeurs.avec_demande ?? false;
-    // Nouveau bachelier (niveau précédent : Terminale) : note au bac sur 400, ni matricule ni crédits, comme le formulaire de demande.
+    // Nouveau bachelier (niveau précédent : Terminale) : type de bac et note au bac sur son barème, ni matricule ni crédits,
+    // comme le formulaire de demande.
     const bachelier = avecDemande && terminales.includes(precedent ?? '');
+    const typeBac = useWatch({ control, name: 'type_bac' });
+    const bareme = baremeBac(typeBac ?? '');
 
     useEffect(() => {
         if (etudiant) {
@@ -303,12 +311,18 @@ export function EtudiantEditDialog({ etudiant, options, onClose }: Props) {
                                             options.niveaux.filter((niveau) => !niveau.terminale),
                                         )}
                                     {avecDemande && <div className="sm:col-span-2">{liste('filiere_code', 'Filière', options.filieres)}</div>}
-                                    {avecDemande && champ('moyenne', bachelier ? `Note au bac (sur ${NOTE_BAC_MAX})` : 'Moyenne (sur 20)', { inputMode: 'decimal' })}
+                                    {bachelier && liste('type_bac', 'Type de baccalauréat', OPTIONS_TYPE_BAC, { required: true })}
+                                    {avecDemande &&
+                                        champ('moyenne', bachelier ? (bareme ? `Note au bac (sur ${bareme})` : 'Note au bac') : 'Moyenne (sur 20)', { inputMode: 'decimal' })}
                                     {avecDemande && !bachelier && champ('credit_valider', 'Crédits validés (sur 60)', { inputMode: 'numeric' })}
                                     {caseACocher('boursier', 'Boursier')}
                                 </Grille>
                                 {!avecDemande && <Encadre ton="info">Aucune demande : niveau, filière, moyenne et crédits ne sont pas modifiables.</Encadre>}
-                                {bachelier && <Encadre ton="info">Nouveau bachelier : ni matricule ni crédits validés, la note au bac est saisie sur {NOTE_BAC_MAX}.</Encadre>}
+                                {bachelier && (
+                                    <Encadre ton="info">
+                                        Nouveau bachelier : ni matricule ni crédits validés, la note au bac est saisie sur 400 (enseignement général) ou sur 480 (enseignement technique).
+                                    </Encadre>
+                                )}
                             </>
                         )}
 

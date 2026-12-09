@@ -227,10 +227,11 @@ class CriteresCampagneTest extends TestCase
         $this->assertSame(['calendrier', 'recevabilite', 'admission', 'classement', 'conditions'], array_keys($criteres['regles']));
         $this->assertSame(['caution_mois' => 3, 'avance_mois' => 2], $criteres['regles']['conditions']);
         $this->assertArrayNotHasKey('date_controle_prealables', $criteres['regles']['calendrier']);
-        // Rejet : mérites cumulables (note du bac en L1 avec seuil, crédits de la L2 au doctorat) ; l'âge maximum du
-        // paramétrage général s'applique toujours. Classement : mérite, bac hors Bondoukou, puis âge. Pas de priorité boursiers.
+        // Rejet : mérites cumulables (note du bac en L1 avec un seuil par type de bac : 200/400 en enseignement général,
+        // 240/480 en enseignement technique ; crédits de la L2 au doctorat) ; l'âge maximum du paramétrage général
+        // s'applique toujours. Classement : mérite, bac hors Bondoukou, puis âge. Pas de priorité boursiers.
         $this->assertSame([
-            'moyenne_bac_desc' => ['actif' => true, 'seuil' => 200],
+            'moyenne_bac_desc' => ['actif' => true, 'seuil' => 200, 'seuil_technique' => 240],
             'credits_desc' => ['actif' => true, 'seuil' => null],
         ], $criteres['regles']['admission']['merite']);
         $this->assertArrayNotHasKey('age_actif', $criteres['regles']['admission']);
@@ -483,6 +484,7 @@ class CriteresCampagneTest extends TestCase
         $this->assertSame('en_vigueur', $version->statut);
         $parametres = json_decode($version->parametres, true);
         $this->assertEquals(250.5, $parametres['admission']['merite']['moyenne_bac_desc']['seuil']);
+        $this->assertEquals(300, $parametres['admission']['merite']['moyenne_bac_desc']['seuil_technique']);
         $this->assertEquals(['actif' => true, 'seuil' => 45], $parametres['admission']['merite']['credits_desc']);
         $this->assertSame('Abidjan', $parametres['admission']['ville_bac']);
         $this->assertSame(['age_plus_jeune', 'hors_ville_bac'], $parametres['classement']['departage']);
@@ -540,13 +542,19 @@ class CriteresCampagneTest extends TestCase
     {
         $this->admin();
         $admission = $this->admission();
-        $admission['regles']['admission']['merite']['moyenne_bac_desc']['seuil'] = 450; // note du bac sur 400
+        $admission['regles']['admission']['merite']['moyenne_bac_desc']['seuil'] = 450; // note du bac général sur 400
+        $admission['regles']['admission']['merite']['moyenne_bac_desc']['seuil_technique'] = 490; // note du bac technique sur 480
         $admission['regles']['admission']['merite']['credits_desc']['seuil'] = 70; // crédits sur 60
         // Le comportement ne départage pas les nouveaux étudiants.
         $admission['regles']['classement']['departage'] = ['comportement'];
         $this->put(route(self::BASE.'update', ['k1', 'admission']), $admission)->assertSessionHasErrors([
-            'regles.admission.merite.moyenne_bac_desc.seuil', 'regles.admission.merite.credits_desc.seuil', 'regles.classement.departage.0',
+            'regles.admission.merite.moyenne_bac_desc.seuil', 'regles.admission.merite.moyenne_bac_desc.seuil_technique',
+            'regles.admission.merite.credits_desc.seuil', 'regles.classement.departage.0',
         ]);
+        // Le seuil de l'enseignement technique est obligatoire quand la note du bac est retenue.
+        $admission = $this->admission();
+        $admission['regles']['admission']['merite']['moyenne_bac_desc']['seuil_technique'] = null;
+        $this->put(route(self::BASE.'update', ['k1', 'admission']), $admission)->assertSessionHasErrors('regles.admission.merite.moyenne_bac_desc.seuil_technique');
         // Le seuil d'un mérite retenu est obligatoire ; celui d'un mérite non retenu ne l'est pas.
         $admission = $this->admission();
         $admission['regles']['admission']['merite']['credits_desc']['seuil'] = null;
@@ -673,9 +681,39 @@ class CriteresCampagneTest extends TestCase
 
         $admission = $this->niveau('admission')['regles']['admission'];
         $this->assertSame(['actif' => true, 'seuil' => 30], $admission['merite']['credits_desc']);
-        $this->assertSame(['actif' => true, 'seuil' => 200], $admission['merite']['moyenne_bac_desc']);
+        $this->assertSame(['actif' => true, 'seuil' => 200, 'seuil_technique' => 240], $admission['merite']['moyenne_bac_desc']);
         $this->assertSame(['merite', 'ville_bac'], array_keys($admission));
         $this->assertSame('Bouna', $admission['ville_bac']);
+    }
+
+    public function test_seuil_du_bac_technique_sur_480(): void
+    {
+        $this->appliquerGeneral();
+        $admission = $this->admission(['appliquer' => true]);
+        $admission['regles']['admission']['merite']['moyenne_bac_desc']['seuil_technique'] = 450; // au-delà de 400, permis sur 480
+        $this->put(route(self::BASE.'update', ['k1', 'admission']), $admission)->assertSessionHasNoErrors();
+
+        $merite = app(CriteresCampagne::class)->enVigueur(Campagne::find('k1'), 'admission')->parametres['admission']['merite']['moyenne_bac_desc'];
+        $this->assertEquals(['actif' => true, 'seuil' => 250.5, 'seuil_technique' => 450], $merite);
+    }
+
+    public function test_ancien_seuil_du_bac_sans_type_converti(): void
+    {
+        $this->admin();
+        // Version enregistrée avant le choix du type de bac : un seul seuil, sur 400 (enseignement général) ; celui de
+        // l'enseignement technique en est l'équivalent sur 480.
+        DB::table('campagne_regles')->insert([
+            'id' => 'v-bac', 'campagne_id' => 'k1', 'volet' => 'admission', 'version' => 1, 'statut' => 'en_vigueur',
+            'parametres' => json_encode(['admission' => ['merite' => [
+                'moyenne_bac_desc' => ['actif' => true, 'seuil' => 250],
+                'credits_desc' => ['actif' => true, 'seuil' => 30],
+            ], 'ville_bac' => 'Bouna']]),
+            'places' => json_encode([]),
+        ]);
+
+        $merite = $this->niveau('admission')['regles']['admission']['merite'];
+        $this->assertEquals(['actif' => true, 'seuil' => 250, 'seuil_technique' => 300], $merite['moyenne_bac_desc']);
+        $this->assertSame(['actif' => true, 'seuil' => 30], $merite['credits_desc']);
     }
 
     public function test_anciennes_versions_completees_par_le_modele(): void
@@ -824,7 +862,7 @@ class CriteresCampagneTest extends TestCase
                 'conditions' => ['caution_mois' => 2, 'avance_mois' => 6],
                 'admission' => [
                     'merite' => [
-                        'moyenne_bac_desc' => ['actif' => true, 'seuil' => 250.5],
+                        'moyenne_bac_desc' => ['actif' => true, 'seuil' => 250.5, 'seuil_technique' => 300],
                         'credits_desc' => ['actif' => true, 'seuil' => 45],
                     ],
                     'ville_bac' => 'Abidjan',

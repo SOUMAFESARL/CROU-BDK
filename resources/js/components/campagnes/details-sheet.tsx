@@ -79,6 +79,15 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
                     </Section>
                 )}
 
+                {campagne.terminaison && (
+                    <Section titre="Terminaison anticipée" icon={<CircleX />}>
+                        <div className="space-y-1 rounded-brand border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+                            <p className="font-medium">Terminée le {formatDate(campagne.terminaison.date)}, pour publier les listes définitives</p>
+                            <p className="whitespace-pre-line">{campagne.terminaison.motif}</p>
+                        </div>
+                    </Section>
+                )}
+
                 <Section titre="Calendrier" icon={<CalendarClock />}>
                     <Lignes
                         lignes={[

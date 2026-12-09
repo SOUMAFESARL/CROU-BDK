@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use App\Http\Services\EtudiantService;
 use App\Models\Document;
 use App\Http\Requests\CampagneRequest;
-use App\Http\Requests\DemandeHebergementRequest;
+use App\Support\TypeBac;
 use App\Http\Services\CampagneService;
 use Illuminate\Http\RedirectResponse;
 use \App\Models\Cite;
@@ -408,7 +408,7 @@ class CampagnesAdmissionController extends Controller
     /**
      * Informations saisies par l'étudiant, regroupées comme les étapes du formulaire de demande
      * (Identité, Études, Situation, Adresse). Les informations académiques viennent de la dernière demande.
-     * Après la Terminale, la moyenne enregistrée (sur 20) est la note au bac saisie sur 400 : elle est restituée sur 400.
+     * Après la Terminale, la moyenne enregistrée (sur 20) est la note au bac : elle est restituée sur le barème du type de bac.
      */
     private function profilDemande(Etudiant $etudiant, ?DemandeEtudiant $demande): array
     {
@@ -444,7 +444,10 @@ class CampagnesAdmissionController extends Controller
                 'matricule' => $etudiant->matricule,
                 'filiere' => $filiere,
                 'moyenne' => $moyenne,
-                'note_bac' => $bachelier && $moyenne !== null ? round($moyenne * DemandeHebergementRequest::NOTE_BAC_MAX / 20, 2) : null,
+                // Note au bac sur le barème du type de bac (400 en enseignement général, 480 en enseignement technique).
+                'type_bac' => $bachelier ? TypeBac::libelle($demande?->type_bac) : null,
+                'note_bac' => $bachelier && $moyenne !== null ? TypeBac::depuisVingt($moyenne, $demande?->type_bac) : null,
+                'note_bac_max' => $bachelier ? TypeBac::bareme($demande?->type_bac) : null,
                 'credits' => $credits,
                 'credits_max' => DemandeEtudiant::CREDITS_PAR_AN,
                 'ville_bac' => $demande?->ville_bac,
@@ -603,6 +606,8 @@ class CampagnesAdmissionController extends Controller
                     : null,
                 'validees' => $aPublier('validees'),
                 'attente' => $aPublier('attente'),
+                // Campagne encore en cours : date de clôture (Y-m-d) ; la publier la termine, avec un motif. Null sinon.
+                'cloture' => $campagne && ! $campagne->clotureDepassee() ? $campagne->periode_fin->toDateString() : null,
             ];
         }
         // Téléchargement de la liste provisoire ou de la liste définitive ouverte, une fois publiée (Excel, PDF
@@ -825,6 +830,8 @@ class CampagnesAdmissionController extends Controller
      * des demandes approuvées et n'est pas encore publié (ou a reçu une approbation depuis sa publication) est publié :
      * les listes peuvent alors être téléchargées, les demandes validées passent dans « Admis à loger » et les étudiants
      * peuvent consulter leur résultat (`ResultatsAdmission`). Aucun message n'est envoyé.
+     * La date de clôture de la campagne doit être dépassée ; sinon la campagne est d'abord terminée avec le motif
+     * donné (`motif_terminaison`, obligatoire dans ce cas) : sa clôture est ramenée à la veille.
      */
     public function publierListeDefinitive(Request $request, string $volet, \App\Http\Services\Eligibilite\ResultatsAdmission $resultats)
     {
@@ -832,6 +839,12 @@ class CampagnesAdmissionController extends Controller
         if (! Schema::hasTable('publication_liste_definitive') || ! $resultats->disponible()) {
             throw ValidationException::withMessages(['publication' => 'La publication n’est pas encore disponible : la base de données doit être mise à jour.']);
         }
+        $motif = trim((string) ($request->validate([
+            'motif_terminaison' => ['nullable', 'string', 'min:5', 'max:1000'],
+        ], [
+            'motif_terminaison.min' => 'Le motif doit contenir au moins 5 caractères.',
+            'motif_terminaison.max' => 'Le motif ne doit pas dépasser 1 000 caractères.',
+        ])['motif_terminaison'] ?? ''));
         $admin = $request->user('admin');
         $population = app(\App\Repositories\EtudiantRepository::class)->getPopulationDemandes($this->campagneAdmis());
         $classement = app(\App\Http\Services\Eligibilite\RecevabiliteDemandes::class)->classer($population);
@@ -842,8 +855,8 @@ class CampagnesAdmissionController extends Controller
             throw ValidationException::withMessages(['publication' => 'Aucune demande approuvée à publier.']);
         }
 
-        [$publiees, $bilan] = DB::transaction(function () use ($campagne, $listes, $publies, $admin, $population, $classement, $resultats) {
-            Campagne::query()->whereKey($campagne->getKey())->lockForUpdate()->firstOrFail();
+        [$publiees, $bilan, $terminee] = DB::transaction(function () use ($campagne, $listes, $publies, $admin, $population, $classement, $resultats, $motif) {
+            $verrou = Campagne::query()->whereKey($campagne->getKey())->lockForUpdate()->firstOrFail();
 
             $etats = collect(['validees', 'attente'])
                 ->mapWithKeys(fn (string $liste) => [$liste => $this->etatPublication($campagne, $listes['definitives'], $publies, $liste)]);
@@ -853,6 +866,15 @@ class CampagnesAdmissionController extends Controller
             $etats = $etats->filter(fn (array $etat) => $etat['a_publier'] !== []);
             if ($etats->isEmpty()) {
                 throw ValidationException::withMessages(['publication' => 'Les listes définitives sont déjà publiées.']);
+            }
+
+            // Campagne encore en cours (date de clôture pas dépassée) : terminée d'abord, avec un motif.
+            $terminee = null;
+            if (! $verrou->clotureDepassee()) {
+                if ($motif === '') {
+                    throw ValidationException::withMessages(['motif_terminaison' => 'La campagne est encore en cours (clôture le '.$verrou->periode_fin->format('d/m/Y').') : indiquez le motif de sa terminaison pour publier les listes.']);
+                }
+                $terminee = $this->campagneService->terminerCampagne($verrou, $motif, (string) $admin?->getKey())->periode_fin;
             }
 
             $date = now();
@@ -870,10 +892,10 @@ class CampagnesAdmissionController extends Controller
 
             $bilan = $resultats->publier($campagne, $etats->flatMap(fn (array $etat) => $etat['a_publier'])->unique()->values()->all(), $population, $classement);
 
-            return [$etats->keys()->all(), $bilan];
+            return [$etats->keys()->all(), $bilan, $terminee];
         }, 3);
 
-        $message = match ($publiees) {
+        $message = ($terminee ? 'Campagne terminée (clôture au '.$terminee->format('d/m/Y').'). ' : '').match ($publiees) {
             ['validees'] => 'Liste des demandes validées publiée : elle peut être téléchargée.',
             ['attente'] => 'File d’attente publiée : elle peut être téléchargée.',
             default => 'Liste des demandes validées et file d’attente publiées : elles peuvent être téléchargées.',
@@ -1494,7 +1516,20 @@ class CampagnesAdmissionController extends Controller
             $pv['annee'] = (string) $campagne->annee_campagne;
             $roles = ['president', 'secretaire'];
             $groupes = ['presents', 'absents_excuses', 'absents_non_excuses'];
-            $selections = collect([...$roles, ...$groupes])->mapWithKeys(fn ($champ) => [$champ => $pv[$champ] ?? []]);
+            // Un membre ne figure que dans un seul groupe (présent, absent excusé ou absent non excusé).
+            $libellesGroupes = ['presents' => 'membres présents', 'absents_excuses' => 'absents excusés', 'absents_non_excuses' => 'absents non excusés'];
+            $dejaPlaces = [];
+            foreach ($groupes as $champ) {
+                foreach ($pv[$champ] ?? [] as $id) {
+                    if (isset($dejaPlaces[$id])) {
+                        throw ValidationException::withMessages([
+                            'pv.'.$champ => 'Un même membre ne peut pas figurer à la fois parmi les '.$libellesGroupes[$dejaPlaces[$id]].' et les '.$libellesGroupes[$champ].'.',
+                        ]);
+                    }
+                    $dejaPlaces[$id] = $champ;
+                }
+            }
+            $selections =collect([...$roles, ...$groupes])->mapWithKeys(fn ($champ) => [$champ => $pv[$champ] ?? []]);
             $noms = \App\Models\User::whereKey($selections->flatten()->unique()->all())->pluck('name', 'id_user');
             $pv['utilisateurs'] = $selections->all();
             foreach ($roles as $champ) {
@@ -1921,6 +1956,7 @@ class CampagnesAdmissionController extends Controller
                 'documents' => $documentIds,
             ],
             'dossiers' => $this->campagneService->nombreDossiers($campagne->id_campagne),
+            'demandes' => $this->campagneService->nombreDemandes($campagne->id_campagne),
             'urls' => [
                 'hebergement' => route('admin.hebergement.index'),
                 'index' => route('admin.hebergement.campagnes_admission.campagnes'),
@@ -2087,6 +2123,11 @@ class CampagnesAdmissionController extends Controller
             'suspension' => $campagne->suspendue_at ? [
                 'date' => $campagne->suspendue_at->toDateString(),
                 'motif' => (string) $campagne->motif_suspension,
+            ] : null,
+            // Terminaison avant la date de clôture prévue (publication des listes définitives) ; null sinon.
+            'terminaison' => $campagne->terminee_at ? [
+                'date' => $campagne->terminee_at->toDateString(),
+                'motif' => (string) $campagne->motif_terminaison,
             ] : null,
             'criteres' => [
                 'moyenne_min' => $campagne->moyenne_min,

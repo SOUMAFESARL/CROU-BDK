@@ -9,6 +9,7 @@ use App\Models\Chambre;
 use App\Models\Cite;
 use App\Models\NiveauEtude;
 use App\Models\User;
+use App\Support\TypeBac;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -101,14 +102,18 @@ class CriteresCampagne
     public const BASES_C4 = ['places_readmission_cite', 'capacite_cite'];
 
     /**
-     * Mérites des nouveaux étudiants, cumulables : note du baccalauréat (sur 400) pour les nouveaux bacheliers
-     * (Licence 1, venant de la Terminale), nombre de crédits validés (sur 60) de la Licence 2 au doctorat. Chacun a
-     * son seuil de rejet, obligatoire quand le mérite est retenu.
+     * Mérites des nouveaux étudiants, cumulables : note du baccalauréat pour les nouveaux bacheliers (Licence 1, venant
+     * de la Terminale), nombre de crédits validés (sur 60) de la Licence 2 au doctorat. Chacun a son seuil de rejet,
+     * obligatoire quand le mérite est retenu ; la note du bac a un seuil par type de bac (`TypeBac`) : `seuil` pour
+     * l'enseignement général (sur 400), `seuil_technique` pour l'enseignement technique (sur 480).
      */
     public const MERITE_ADMISSION = ['moyenne_bac_desc', 'credits_desc'];
 
-    /** Bornes du seuil de rejet en admission selon le mérite. */
-    public const SEUIL_MAX_ADMISSION = ['moyenne_bac_desc' => 400, 'credits_desc' => 60];
+    /** Seuils de rejet en admission par mérite, avec leur borne. */
+    public const SEUILS_ADMISSION = [
+        'moyenne_bac_desc' => ['seuil' => 400, 'seuil_technique' => 480],
+        'credits_desc' => ['seuil' => 60],
+    ];
 
     /** Les anciennes versions notaient le bac sur 20 : facteur de conversion vers la note sur 400. */
     private const FACTEUR_BAC_ANCIEN = 20;
@@ -155,11 +160,11 @@ class CriteresCampagne
                 'calendrier' => ['date_liste_provisoire' => null, 'delai_completude_jours' => 7],
                 'recevabilite' => $recevabilite,
                 'admission' => [
-                    // Mérites cumulables, chacun avec son seuil de rejet (à saisir quand il est vide) : note du bac sur 400
-                    // (Licence 1) et crédits validés sur 60 (Licence 2 au doctorat). L'âge maximum par niveau du paramétrage général
-                    // s'applique toujours (un niveau sans âge n'a pas de limite).
+                    // Mérites cumulables, chacun avec son seuil de rejet (à saisir quand il est vide) : note du bac (Licence 1),
+                    // sur 400 en enseignement général et sur 480 en enseignement technique, et crédits validés sur 60 (Licence 2
+                    // au doctorat). L'âge maximum par niveau du paramétrage général s'applique toujours (un niveau sans âge n'a pas de limite).
                     'merite' => [
-                        'moyenne_bac_desc' => ['actif' => true, 'seuil' => 200],
+                        'moyenne_bac_desc' => ['actif' => true, 'seuil' => 200, 'seuil_technique' => 240],
                         'credits_desc' => ['actif' => true, 'seuil' => null],
                     ],
                     // Classement : un bac obtenu hors de cette ville est prioritaire.
@@ -537,13 +542,29 @@ class CriteresCampagne
      *   (un code inconnu laisse le modèle) ;
      * - mérites avec `seuil_actif` : un seuil désactivé devient « aucun minimum ».
      * Dans ces deux formats, la note du bac était sur 20 : elle est ramenée sur 400.
+     * Avant le choix du type de bac, la note du bac n'avait qu'un seuil (sur 400) : il reste celui de l'enseignement
+     * général, et celui de l'enseignement technique en est l'équivalent sur 480.
      */
     private function meritesAnciens(array $parametres): array
     {
-        $ancien = $parametres['admission']['merite'] ?? null;
         if (! isset($parametres['admission'])) {
             return $parametres;
         }
+        $parametres = $this->meritesAnciensSansType($parametres);
+        $bac = $parametres['admission']['merite']['moyenne_bac_desc'] ?? null;
+        if (is_array($bac) && array_key_exists('seuil', $bac) && ! array_key_exists('seuil_technique', $bac)) {
+            $parametres['admission']['merite']['moyenne_bac_desc']['seuil_technique'] = is_numeric($bac['seuil'])
+                ? round((float) $bac['seuil'] * TypeBac::BAREMES[TypeBac::TECHNIQUE] / TypeBac::BAREMES[TypeBac::GENERAL], 2)
+                : null;
+        }
+
+        return $parametres;
+    }
+
+    /** Formats antérieurs au mérite par public `{actif, seuil}`. */
+    private function meritesAnciensSansType(array $parametres): array
+    {
+        $ancien = $parametres['admission']['merite'] ?? null;
         if (is_array($ancien)) {
             foreach ($ancien as $code => $merite) {
                 if (is_array($merite) && array_key_exists('seuil_actif', $merite)) {
@@ -802,10 +823,9 @@ class CriteresCampagne
                     'delai_completude_jours' => (int) $saisie['calendrier']['delai_completude_jours'],
                 ],
                 'admission' => [
-                    'merite' => collect(self::MERITE_ADMISSION)->mapWithKeys(fn (string $code) => [$code => [
+                    'merite' => collect(self::SEUILS_ADMISSION)->map(fn (array $seuils, string $code) => [
                         'actif' => (bool) $saisie['admission']['merite'][$code]['actif'],
-                        'seuil' => $nombre($saisie['admission']['merite'][$code]['seuil'] ?? null),
-                    ]])->all(),
+                    ] + collect($seuils)->map(fn ($max, string $cle) => $nombre($saisie['admission']['merite'][$code][$cle] ?? null))->all())->all(),
                     'ville_bac' => trim((string) $saisie['admission']['ville_bac']),
                 ],
                 'classement' => $classement,

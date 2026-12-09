@@ -64,6 +64,8 @@ export type CampagneItem = {
     lien_demande_masque: boolean;
     /** Suspension de la campagne (null : non suspendue) ; elle désactive le lien de la page de connexion. */
     suspension: { date: string; motif: string } | null;
+    /** Terminaison avant la date de clôture prévue, pour publier les listes définitives (null sinon). */
+    terminaison: { date: string; motif: string } | null;
     criteres: {
         moyenne_min: number | null;
         pourcentage_validate: number | null;
@@ -145,6 +147,8 @@ export type EditCampagneProps = CreateCampagneProps & {
     campagne: CampagneFormValues & { id: string };
     /** Dossiers (demandes, attributions, dérogations) déjà rattachés à la campagne. */
     dossiers: number;
+    /** Demandes déjà déposées : la date d'ouverture n'est alors plus modifiable. */
+    demandes: number;
 };
 
 /** `aaaa-mm-jj` → `jj/mm/aaaa` (sans passer par Date, donc sans décalage de fuseau). */

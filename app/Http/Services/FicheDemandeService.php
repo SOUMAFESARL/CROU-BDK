@@ -2,12 +2,12 @@
 
 namespace App\Http\Services;
 
-use App\Http\Requests\DemandeHebergementRequest;
 use App\Http\Services\Eligibilite\CriteresCampagne;
 use App\Models\DemandeEtudiant;
 use App\Models\DocumentEtudiant;
 use App\Models\Etudiant;
 use App\Models\Filiere;
+use App\Support\TypeBac;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DocumentPdf;
 use Illuminate\Support\Facades\URL;
@@ -118,7 +118,10 @@ class FicheDemandeService
         ]);
     }
 
-    /** Après la Terminale, la moyenne enregistrée (sur 20) est la note au bac : elle est restituée sur 400. */
+    /**
+     * Après la Terminale, la moyenne enregistrée (sur 20) est la note au bac : elle est restituée sur le barème du type de
+     * bac (400 en enseignement général, 480 en enseignement technique).
+     */
     private function etudes(DemandeEtudiant $demande, Etudiant $etudiant): array
     {
         $precedent = $demande->niveauEtudiantPrecedent;
@@ -128,13 +131,14 @@ class FicheDemandeService
         return $this->lignes([
             'Matricule universitaire' => $etudiant->matricule,
             'Numéro de table au bac' => $demande->num_table_bac,
+            'Type de baccalauréat' => $bachelier ? TypeBac::libelle($demande->type_bac) : null,
             'Ville d’obtention du bac' => $demande->ville_bac,
             'Niveau précédent' => $precedent?->name,
             'Niveau actuel' => $demande->niveauEtudiantActuel?->name,
             'Filière' => filled($demande->filiere_code) ? Filiere::query()->whereKey($demande->filiere_code)->value('name') : null,
             'Moyenne générale' => ! $bachelier && $moyenne !== null ? $this->nombre($moyenne).' / 20' : null,
             'Note obtenue au bac' => $bachelier && $moyenne !== null
-                ? $this->nombre($moyenne * DemandeHebergementRequest::NOTE_BAC_MAX / 20).' / '.DemandeHebergementRequest::NOTE_BAC_MAX : null,
+                ? $this->nombre(TypeBac::depuisVingt($moyenne, $demande->type_bac)).' / '.TypeBac::bareme($demande->type_bac) : null,
             'Crédits validés' => filled($demande->credit_valider)
                 ? $this->nombre((float) $demande->credit_valider).' / '.DemandeEtudiant::CREDITS_PAR_AN : null,
         ]);

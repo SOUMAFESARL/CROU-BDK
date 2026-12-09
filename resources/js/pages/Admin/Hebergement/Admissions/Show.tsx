@@ -72,7 +72,10 @@ type ProfilDemande = {
         filiere: string | null;
         /** Moyenne enregistrée, sur 20 (note au bac ramenée sur 20 pour un nouveau bachelier). */
         moyenne: number | null;
+        /** Nouveau bachelier : type de bac (« Enseignement général » ou « Enseignement technique ») et note sur son barème (400 ou 480). */
+        type_bac: string | null;
         note_bac: number | null;
+        note_bac_max: number | null;
         credits: number | null;
         credits_max: number;
         ville_bac: string | null;
@@ -692,10 +695,11 @@ function Profil({ etudiant, profil, documents }: { etudiant: Props['etudiant']; 
                 <Ligne terme="Filière">{valeur(etudes.filiere, 'Non renseignée')}</Ligne>
                 {etudes.bachelier ? (
                     <>
+                        <Ligne terme="Type de bac">{valeur(etudes.type_bac)}</Ligne>
                         <Ligne terme="Note au bac">
                             {etudes.note_bac !== null ? (
                                 <>
-                                    {scoreFr(etudes.note_bac)}/400 <span className="text-muted">({scoreFr(etudes.moyenne ?? 0)}/20)</span>
+                                    {scoreFr(etudes.note_bac)}/{etudes.note_bac_max ?? 400} <span className="text-muted">({scoreFr(etudes.moyenne ?? 0)}/20)</span>
                                 </>
                             ) : (
                                 valeur(null, 'Non renseignée')

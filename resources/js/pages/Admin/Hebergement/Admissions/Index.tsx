@@ -112,6 +112,9 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
     const [aPublier, setAPublier] = useState(false);
     const [publication, setPublication] = useState(false);
     const [erreurPublication, setErreurPublication] = useState<string | null>(null);
+    /** Campagne encore en cours : motif de sa terminaison, exigé pour publier. */
+    const [motifTerminaison, setMotifTerminaison] = useState('');
+    const [erreurTerminaison, setErreurTerminaison] = useState<string | null>(null);
     /** « Tout valider » la liste provisoire des admissions : fenêtre de confirmation. */
     const [aValider, setAValider] = useState(false);
     /** Onglet « Liste provisoire » ouvert (admission ou réadmission), décision de la commission ou listes définitives : le classement remplace la liste des demandes. */
@@ -165,10 +168,24 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
     };
     const publier = async () => {
         if (!classement?.publication?.url) return;
+        // Campagne encore en cours : motif de la terminaison obligatoire (le serveur le revérifie).
+        const enCours = classement.publication.cloture !== null;
+        if (enCours && motifTerminaison.trim().length < 5) {
+            setErreurTerminaison(motifTerminaison.trim() === '' ? 'Indiquez le motif de la terminaison de la campagne.' : 'Le motif doit contenir au moins 5 caractères.');
+            return;
+        }
         setPublication(true);
-        const ok = await envoyer(classement.publication.url, {}, { onError: (retour) => setErreurPublication(retour.publication ?? Object.values(retour)[0] ?? null) });
+        const ok = await envoyer(classement.publication.url, enCours ? { motif_terminaison: motifTerminaison.trim() } : {}, {
+            onError: (retour) => {
+                setErreurTerminaison(retour.motif_terminaison ?? null);
+                setErreurPublication(retour.motif_terminaison ? null : (retour.publication ?? Object.values(retour)[0] ?? null));
+            },
+        });
         setPublication(false);
-        if (ok) setAPublier(false);
+        if (ok) {
+            setAPublier(false);
+            setMotifTerminaison('');
+        }
     };
     const approuver = async () => {
         if (!classement?.approbation) return;
@@ -496,6 +513,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                                         disabled={classement.publication.validees + classement.publication.attente === 0}
                                         onClick={() => {
                                             setErreurPublication(null);
+                                            setErreurTerminaison(null);
                                             setAPublier(true);
                                         }}
                                     >
@@ -697,11 +715,37 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                             )}
                         </>
                     }
-                    confirmLabel="Publier"
+                    confirmLabel={classement.publication.cloture ? 'Terminer et publier' : 'Publier'}
                     confirmIcon={<Send className="size-4" aria-hidden />}
                     processing={publication}
                     onConfirm={publier}
-                />
+                >
+                    {classement.publication.cloture && (
+                        // Campagne encore en cours : la publication la termine (clôture ramenée à la veille), avec un motif.
+                        <div className="space-y-3">
+                            <p role="status" className="flex items-start gap-2 rounded-brand border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+                                <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden />
+                                <span>
+                                    La campagne est encore en cours : sa clôture est prévue le {dateFr(classement.publication.cloture)}. Pour publier maintenant, elle sera terminée : la
+                                    clôture passera à la veille et plus aucune demande ne sera acceptée.
+                                </span>
+                            </p>
+                            <Field id="terminaison-motif" label="Motif de la terminaison" required error={erreurTerminaison ?? undefined} hint="5 à 1 000 caractères.">
+                                <Textarea
+                                    id="terminaison-motif"
+                                    rows={3}
+                                    maxLength={1000}
+                                    invalid={!!erreurTerminaison}
+                                    value={motifTerminaison}
+                                    onChange={(event) => {
+                                        setMotifTerminaison(event.target.value);
+                                        setErreurTerminaison(null);
+                                    }}
+                                />
+                            </Field>
+                        </div>
+                    )}
+                </ConfirmDialog>
             )}
 
             <ConfirmDialog

@@ -28,7 +28,8 @@ class PiecesIdentiteDemande
 
         return $campagne->loadMissing('documentCampagnes.documents')->documentCampagnes
             ->flatMap(fn ($lien) => $lien->documents)
-            ->filter(fn (Document $document) => (bool) $document->champs_requis)
+            // Le relevé de notes du bac n'est pas une pièce d'identité (exigé des seuls nouveaux bacheliers : ReleveNotesBac).
+            ->filter(fn (Document $document) => (bool) $document->champs_requis && $document->slug !== \App\Support\ReleveNotesBac::SLUG)
             ->unique('id_document')
             ->sortBy(fn (Document $document) => [(int) $document->ordre_affiche, $document->name])
             ->values();

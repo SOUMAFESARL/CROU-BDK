@@ -297,6 +297,7 @@ class CampagnesPageTest extends TestCase
         // La cité liée reste proposée même fermée depuis, pour ne pas la retirer à l'insu de l'utilisateur.
         $this->assertSame(['cA'], array_column($page['props']['residences'], 'id'));
         $this->assertSame(0, $page['props']['dossiers']);
+        $this->assertSame(0, $page['props']['demandes']);
         $this->assertSame(route('admin.hebergement.campagnes_admission.update_campagne', 'k1'), $page['props']['urls']['submit']);
     }
 
@@ -475,6 +476,30 @@ class CampagnesPageTest extends TestCase
             ->assertSessionHas('error');
 
         $this->assertNull(DB::table('campagne')->where('id_campagne', 'k1')->value('deleted_at'));
+    }
+
+    public function test_la_date_d_ouverture_d_une_campagne_avec_des_demandes_n_est_plus_modifiable(): void
+    {
+        $this->withoutMiddleware();
+        DB::table('demande')->insert(['id_demande' => 'dm1', 'etudiant_id' => 'e1', 'campagne_id' => 'k1']);
+
+        $this->assertSame(1, $this->page('editCampagne', '/admin/gestion-hebergement/campagnes_admissions/campagnes/k1/modifier', ['id' => 'k1'])['props']['demandes']);
+
+        $this->from(route('admin.hebergement.campagnes_admission.edit_campagne', 'k1'))
+            ->put(route('admin.hebergement.campagnes_admission.update_campagne', 'k1'), $this->donnees(['libelle' => 'Campagne modifiée']))
+            ->assertSessionHasErrors('periode_debut');
+        $campagne = DB::table('campagne')->where('id_campagne', 'k1')->first();
+        $this->assertStringStartsWith('2025-09-01', $campagne->periode_debut);
+        $this->assertSame('Campagne principale 2025', $campagne->libelle);
+
+        // Date d'ouverture inchangée : le reste de la campagne reste modifiable.
+        $this->put(route('admin.hebergement.campagnes_admission.update_campagne', 'k1'), $this->donnees([
+            'libelle' => 'Campagne modifiée', 'periode_debut' => '2025-09-01', 'periode_fin' => '2030-10-01',
+        ]))->assertSessionHas('success');
+        $campagne = DB::table('campagne')->where('id_campagne', 'k1')->first();
+        $this->assertSame('Campagne modifiée', $campagne->libelle);
+        $this->assertStringStartsWith('2030-10-01', $campagne->periode_fin);
+        $this->assertStringStartsWith('2025-09-01', $campagne->periode_debut);
     }
 
     private function donnees(array $surcharge = []): array

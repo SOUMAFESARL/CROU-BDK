@@ -2,7 +2,6 @@
 
 namespace App\Http\Services\Eligibilite;
 
-use App\Http\Requests\DemandeHebergementRequest;
 use App\Http\Services\CatalogueSanctions;
 use App\Http\Services\NoteConduite;
 use App\Http\Services\ProcesVerbaux\ConcordanceProcesVerbal;
@@ -12,8 +11,10 @@ use App\Models\Etudiant;
 use App\Models\Filiere;
 use App\Models\Loyer;
 use App\Models\NiveauEtude;
+use App\Support\TypeBac;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * Conformité d'une demande aux critères de rejet de son volet (docs/notes/eligibilite-criteres-campagne.md),
@@ -103,12 +104,14 @@ class ConformiteDemande
                 $liste[] = $this->regle('Mérite', 'Note du bac ou crédits validés selon le niveau précédent', 'Niveau précédent non renseigné', 'nd');
             }
         } elseif (CriteresCampagne::niveauSansAgeMax($precedent->name, $precedent->abreviation ?? null)) {
-            // Nouveau bachelier : moyenne enregistrée sur 20, seuil de la campagne sur 400.
+            // Nouveau bachelier : moyenne enregistrée sur 20, seuil de la campagne selon le type de bac (sur 400 en
+            // enseignement général, sur 480 en enseignement technique).
             $merite = $merites['moyenne_bac_desc'] ?? [];
             if (! empty($merite['actif'])) {
-                $max = DemandeHebergementRequest::NOTE_BAC_MAX;
-                $note = $moyenne === null ? null : round($moyenne * $max / 20, 2);
-                $liste[] = $this->seuil('Note du baccalauréat', $note, $this->nombre($merite['seuil'] ?? null), '/'.$max);
+                $type = TypeBac::normaliser($demande->type_bac);
+                $note = $moyenne === null ? null : TypeBac::depuisVingt($moyenne, $type);
+                $seuil = $type === TypeBac::TECHNIQUE ? ($merite['seuil_technique'] ?? null) : ($merite['seuil'] ?? null);
+                $liste[] = $this->seuil('Note du baccalauréat', $note, $this->nombre($seuil), '/'.TypeBac::bareme($type), ' ('.Str::lower(TypeBac::libelle($type)).')');
             }
         } else {
             $merite = $merites['credits_desc'] ?? [];
@@ -283,10 +286,10 @@ class ConformiteDemande
         return $this->regle('Note de conduite', $regle, $this->texte($note).'/'.$this->texte($initiale), $note >= $minimum ? 'ok' : 'nok');
     }
 
-    /** Valeur comparée à un seuil minimum (un seuil vide = aucun minimum). */
-    private function seuil(string $label, ?float $valeur, ?float $seuil, string $unite): array
+    /** Valeur comparée à un seuil minimum (un seuil vide = aucun minimum) ; `$precision` complète la règle affichée. */
+    private function seuil(string $label, ?float $valeur, ?float $seuil, string $unite, string $precision = ''): array
     {
-        $regle = $seuil === null ? 'Aucun minimum' : '≥ '.$this->texte($seuil).$unite;
+        $regle = ($seuil === null ? 'Aucun minimum' : '≥ '.$this->texte($seuil).$unite).$precision;
         if ($valeur === null) {
             return $this->regle($label, $regle, 'Non renseigné'.(str_starts_with($label, 'Note') ? 'e' : 's'), 'nd');
         }

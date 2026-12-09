@@ -247,12 +247,17 @@ function Detail({ page, regles, places }: DetailProps) {
                                 ...(a
                                     ? (CODES_MERITE.filter(
                                           (code) => a.merite[code].actif,
-                                      ).map((code) => [
-                                          `${MERITE_ADMISSION[code].seuil} (${MERITE_ADMISSION[code].public})`,
-                                          a.merite[code].seuil !== null
-                                              ? `${String(a.merite[code].seuil).replace(".", ",")} ${MERITE_ADMISSION[code].unite}`
-                                              : "Aucun minimum",
-                                      ]) as [string, ReactNode][])
+                                      ).flatMap((code) =>
+                                          MERITE_ADMISSION[code].seuils.map((s) => {
+                                              const seuil = a.merite[code][s.cle] ?? null;
+                                              return [
+                                                  `${s.label} (${MERITE_ADMISSION[code].public})`,
+                                                  seuil !== null
+                                                      ? `${String(seuil).replace(".", ",")} ${s.unite}`
+                                                      : "Aucun minimum",
+                                              ];
+                                          }),
+                                      ) as [string, ReactNode][])
                                     : []),
                                 [
                                     "Âge maximum par niveau",

@@ -30,6 +30,7 @@ import {
     MERITE_ADMISSION,
     placesCasSociaux,
     type CampagneCriteres,
+    type CleSeuilMerite,
     type GeneralApplique,
     type Jeu,
     type PageCriteres,
@@ -649,15 +650,19 @@ function Assistant({
                                                     )}
                                                 />
                                                 {m.actif &&
-                                                    champNombre(
-                                                        `admission.merite.${code}.seuil`,
-                                                        info.seuil,
-                                                        info.unite,
-                                                        {
-                                                            requis: true,
-                                                            decimal: true,
-                                                        },
-                                                    )}
+                                                    info.seuils.map((s) => (
+                                                        <div key={s.cle}>
+                                                            {champNombre(
+                                                                `admission.merite.${code}.${s.cle}` as Path<CriteresFormInput>,
+                                                                s.label,
+                                                                s.unite,
+                                                                {
+                                                                    requis: true,
+                                                                    decimal: true,
+                                                                },
+                                                            )}
+                                                        </div>
+                                                    ))}
                                             </div>
                                         );
                                     })}
@@ -678,7 +683,7 @@ function Assistant({
                             {interrupteur(
                                 "recevabilite.internationaux",
                                 "Ouvert aux étudiants internationaux",
-                                "Décoché : « Campagne non ouverte aux étudiants internationaux » (A-04).",
+                                "Décoché : « Campagne non ouverte aux étudiants internationaux ».",
                             )}
                         </>
                     )}
@@ -880,12 +885,12 @@ function Assistant({
                                                       label: "Rejet",
                                                       valeur: [
                                                           ...CODES_MERITE.filter(
-                                                              (code) =>
-                                                                  admission.merite[code].actif &&
-                                                                  admission.merite[code].seuil.trim() !== "",
-                                                          ).map(
-                                                              (code) =>
-                                                                  `${MERITE_ADMISSION[code].seuil.toLowerCase()} : ${admission.merite[code].seuil} ${MERITE_ADMISSION[code].unite}`,
+                                                              (code) => admission.merite[code].actif,
+                                                          ).flatMap((code) =>
+                                                              MERITE_ADMISSION[code].seuils
+                                                                  .map((s) => ({ ...s, valeur: (admission.merite[code] as Partial<Record<CleSeuilMerite, string>>)[s.cle] ?? "" }))
+                                                                  .filter((s) => s.valeur.trim() !== "")
+                                                                  .map((s) => `${s.label.toLowerCase()} : ${s.valeur} ${s.unite}`),
                                                           ),
                                                           "âge maximum (paramétrage général)",
                                                       ].join(" · "),

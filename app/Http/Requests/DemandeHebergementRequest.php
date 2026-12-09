@@ -10,6 +10,8 @@ use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
 use App\Models\NiveauEtude;
 use App\Support\NomEtudiant;
+use App\Support\ReleveNotesBac;
+use App\Support\TypeBac;
 use Illuminate\Validation\Rule;
 
 /**
@@ -33,9 +35,6 @@ class DemandeHebergementRequest extends EtudiantRequest
         return $this->compteExistant;
     }
 
-    /** Note au baccalauréat saisie sur 400 ; stockée sur 20 comme les moyennes (critères, classement). */
-    public const NOTE_BAC_MAX = 400;
-
     private ?bool $apresTerminale = null;
 
     /** Vrai si le niveau précédent saisi est la Terminale (nouveau bachelier). */
@@ -46,8 +45,8 @@ class DemandeHebergementRequest extends EtudiantRequest
 
     /**
      * Redoublant si le niveau précédent est le niveau actuel (plus de case à cocher) ;
-     * après la Terminale, ni crédits ni matricule : la moyenne saisie est la note au bac (/400), la ville et le numéro de table du bac
-     * sont demandés ; sinon, ni la ville ni le numéro de table du bac ne sont demandés.
+     * après la Terminale, ni crédits ni matricule : le type de bac (général ou technique), la note au bac (sur 400 ou 480 selon le
+     * type, `TypeBac`), la ville et le numéro de table du bac sont demandés ; sinon, aucune de ces informations du bac n'est demandée.
      * L'année académique précédente n'est plus saisie : elle se déduit de celle de la campagne (2026-2027 → 2025-2026).
      */
     protected function prepareForValidation(): void
@@ -71,6 +70,10 @@ class DemandeHebergementRequest extends EtudiantRequest
         } else {
             $donnees['ville_bac'] = null;
             $donnees['num_table_bac'] = null;
+            $donnees['type_bac'] = null;
+            // Le relevé de notes du bac n'est demandé qu'à un nouveau bachelier : un fichier envoyé sinon n'est pas enregistré.
+            $this->files->remove(ReleveNotesBac::SLUG);
+            $this->convertedFiles = null; // cache de allFiles()
         }
         $this->merge($donnees);
     }
@@ -88,14 +91,22 @@ class DemandeHebergementRequest extends EtudiantRequest
         return $this->campagne;
     }
 
+    /** Barème de la note au bac du type choisi ; type absent ou inconnu (refusé par la validation) : le plus grand barème. */
+    private function baremeBac(): int
+    {
+        $type = $this->input('type_bac');
+
+        return in_array($type, TypeBac::valeurs(), true) ? TypeBac::bareme($type) : max(TypeBac::BAREMES);
+    }
+
     /**
-     * Note au bac ramenée sur 20 avant l'enregistrement, type de pièce choisi (document obligatoire de la campagne)
+     * Note au bac ramenée sur 20 (barème du type de bac) avant l'enregistrement, type de pièce choisi (document obligatoire de la campagne)
      * rattaché au référentiel `type_piece`, puis traitement des saisies libres.
      */
     protected function passedValidation(): void
     {
         if ($this->apresTerminale() && is_numeric($this->input('moyenne'))) {
-            $this->merge(['moyenne' => round((float) $this->input('moyenne') * 20 / self::NOTE_BAC_MAX, 2)]);
+            $this->merge(['moyenne' => TypeBac::versVingt((float) $this->input('moyenne'), $this->input('type_bac'))]);
         }
         $this->merge(['type_piece_id' => app(PiecesIdentiteDemande::class)->typePieceId($this->campagne(), (string) $this->input('type_piece'))]);
         parent::passedValidation();
@@ -134,12 +145,21 @@ class DemandeHebergementRequest extends EtudiantRequest
         $rules['niveau_precedent'] = ['required'];
         // Type de pièce : un des choix proposés par le formulaire (documents obligatoires de la campagne, ou types de pièce).
         $rules['type_piece'] = ['required', 'string', Rule::in(app(PiecesIdentiteDemande::class)->valeursAcceptees($this->campagne()))];
-        // Après la Terminale : note au bac sur 400 et ville du bac obligatoire ; sinon moyenne générale sur 20.
+        // Après la Terminale : type de bac obligatoire, note au bac sur son barème (400 en enseignement général, 480 en
+        // enseignement technique) et ville du bac obligatoire ; sinon moyenne générale sur 20.
+        $rules['type_bac'] = $this->apresTerminale() ? ['required', 'string', Rule::in(TypeBac::valeurs())] : ['nullable'];
         $rules['moyenne'] = $this->apresTerminale()
-            ? ['nullable', 'numeric', 'min:1', 'max:'.self::NOTE_BAC_MAX]
+            ? ['nullable', 'numeric', 'min:1', 'max:'.$this->baremeBac()]
             : ['nullable', 'numeric', 'min:1', 'max:20'];
         $rules['ville_bac'] = $this->apresTerminale() ? ['required', 'string', 'max:150'] : ['nullable'];
         $rules['num_table_bac'] = $this->apresTerminale() ? ['required', 'string', 'max:50'] : ['nullable'];
+        // Relevé de notes du bac : obligatoire après la Terminale (document du référentiel, s'il est actif), même si la
+        // campagne ne l'a pas retenu ; jamais exigé sinon, même si la campagne le retient.
+        if ($releve = ReleveNotesBac::document()) {
+            $rules[ReleveNotesBac::SLUG] = $this->apresTerminale()
+                ? ['required', 'file', 'max:2048', 'mimes:'.implode(',', ReleveNotesBac::formats($releve))]
+                : ['exclude'];
+        }
         // Nombre de crédits validés sur l'année précédente (60 crédits par an), pas un pourcentage.
         $rules['credit_valider'] = ['nullable', 'integer', 'min:0', 'max:'.DemandeEtudiant::CREDITS_PAR_AN];
         if ($this->compteExistant()) {
@@ -160,6 +180,28 @@ class DemandeHebergementRequest extends EtudiantRequest
         if (! $this->compteExistant()) {
             parent::withValidator($validator);
         }
+    }
+
+    /** Messages du relevé de notes du bac (nom du document du référentiel). */
+    private function messagesReleve(): array
+    {
+        $nom = ReleveNotesBac::document()?->name ?? ReleveNotesBac::NOM;
+        $slug = ReleveNotesBac::SLUG;
+
+        return [
+            $slug.'.required' => "Le document {$nom} est obligatoire pour un nouveau bachelier.",
+            $slug.'.file' => "Le document {$nom} n’a pas été reçu correctement. Sélectionnez-le de nouveau.",
+            $slug.'.uploaded' => "Le document {$nom} n’a pas pu être envoyé (2 Mo maximum).",
+            $slug.'.max' => "Le document {$nom} ne doit pas dépasser 2 Mo.",
+            $slug.'.mimes' => "Le document {$nom} doit être au format :values.",
+        ];
+    }
+
+    private function messageMoyenne(): string
+    {
+        return $this->apresTerminale()
+            ? 'La note au bac doit être comprise entre 1 et '.$this->baremeBac().'.'
+            : 'La moyenne doit être comprise entre 1 et 20.';
     }
 
     public function messages()
@@ -186,8 +228,11 @@ class DemandeHebergementRequest extends EtudiantRequest
             'matricule.required' => 'Le matricule universitaire est obligatoire.',
             'matricule.max' => 'Le matricule ne doit pas dépasser 50 caractères.',
             'moyenne.numeric' => 'La note doit être un nombre.',
-            'moyenne.min' => $this->apresTerminale() ? 'La note au bac doit être comprise entre 1 et '.self::NOTE_BAC_MAX.'.' : 'La moyenne doit être comprise entre 1 et 20.',
-            'moyenne.max' => $this->apresTerminale() ? 'La note au bac doit être comprise entre 1 et '.self::NOTE_BAC_MAX.'.' : 'La moyenne doit être comprise entre 1 et 20.',
+            ...$this->messagesReleve(),
+            'type_bac.required' => 'Choisissez le type de baccalauréat.',
+            'type_bac.in' => 'Choisissez le type de baccalauréat : enseignement général ou enseignement technique.',
+            'moyenne.min' => $this->messageMoyenne(),
+            'moyenne.max' => $this->messageMoyenne(),
             'credit_valider.integer' => 'Le nombre de crédits validés doit être un nombre entier.',
             'credit_valider.min' => 'Le nombre de crédits validés doit être compris entre 0 et '.DemandeEtudiant::CREDITS_PAR_AN.'.',
             'credit_valider.max' => 'Le nombre de crédits validés doit être compris entre 0 et '.DemandeEtudiant::CREDITS_PAR_AN.'.',

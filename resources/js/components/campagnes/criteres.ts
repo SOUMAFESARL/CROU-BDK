@@ -60,10 +60,17 @@ export type ReglesReadmission = {
 
 export type MeriteAdmission = "moyenne_bac_desc" | "credits_desc";
 
-/** Un mérite d'admission : retenu ou non, avec son seuil de rejet (`null` : aucun minimum). */
+/**
+ * Seuils de rejet d'un mérite : `seuil` (crédits, ou note du bac de l'enseignement général sur 400) et, pour la note
+ * du bac, `seuil_technique` (enseignement technique, sur 480).
+ */
+export type CleSeuilMerite = "seuil" | "seuil_technique";
+
+/** Un mérite d'admission : retenu ou non, avec ses seuils de rejet (`null` : aucun minimum). */
 export type MeriteRegle = {
     actif: boolean;
     seuil: number | null;
+    seuil_technique?: number | null;
 };
 
 /**
@@ -347,33 +354,33 @@ export const BASES_C4: Record<ReglesGenerales["cas_sociaux"]["base"], string> =
         capacite_cite: "de la capacité de la cité",
     };
 
-/** Mérites des nouveaux étudiants, un par public : servent au seuil de rejet et au classement. */
+/**
+ * Mérites des nouveaux étudiants, un par public : servent aux seuils de rejet et au classement. La note du bac a un
+ * seuil par type de bac (`CriteresCampagne::SEUILS_ADMISSION`).
+ */
 export const MERITE_ADMISSION: Record<
     MeriteAdmission,
     {
         label: string;
         public: string;
         description: string;
-        seuil: string;
-        unite: string;
-        max: number;
+        seuils: { cle: CleSeuilMerite; label: string; unite: string; max: number }[];
     }
 > = {
     moyenne_bac_desc: {
         label: "Note du baccalauréat",
         public: "Licence 1",
-        description: "Nouveaux bacheliers venant de la Terminale : note du bac, sur 400.",
-        seuil: "Note minimale au baccalauréat",
-        unite: "/ 400",
-        max: 400,
+        description: "Nouveaux bacheliers venant de la Terminale.",
+        seuils: [
+            { cle: "seuil", label: "Note minimale au bac – enseignement général", unite: "/ 400", max: 400 },
+            { cle: "seuil_technique", label: "Note minimale au bac – enseignement technique", unite: "/ 480", max: 480 },
+        ],
     },
     credits_desc: {
         label: "Nombre de crédits",
         public: "Licence 2 au doctorat",
         description: "Étudiants déjà inscrits à l’université : crédits validés, sur 60.",
-        seuil: "Crédits minimum",
-        unite: "/ 60",
-        max: 60,
+        seuils: [{ cle: "seuil", label: "Crédits minimum", unite: "/ 60", max: 60 }],
     },
 };
 

@@ -2,10 +2,14 @@ import { useState, type FormEvent } from 'react';
 import type { Classement } from '@/components/campagnes/liste-provisoire';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { MultiCombobox } from '@/components/ui/multi-combobox';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { TimePicker } from '@/components/ui/time-picker';
 import { envoyer } from '@/lib/inertia-form';
 import { nombre } from '@/lib/text';
 
@@ -73,6 +77,9 @@ export function PvCommissionDialog({ validation, onClose }: { validation: Valida
 
     };
     const [membres, setMembres] = useState<Record<string, string[]>>({});
+    /** Un membre déjà placé dans un autre groupe (présents, absents excusés, non excusés) n'est plus proposé. */
+    const dansAutreGroupe = (groupe: string, utilisateur: string) =>
+        Object.entries(membres).some(([cle, liste]) => cle !== groupe && liste.includes(utilisateur));
     const utilisateurs = validation.pv.utilisateurs;
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
@@ -127,35 +134,31 @@ export function PvCommissionDialog({ validation, onClose }: { validation: Valida
                                                     <Combobox id={id} value={value} onChange={changer} options={utilisateurs}
                                                         placeholder="Sélectionner un utilisateur" searchPlaceholder="Rechercher un utilisateur…" invalid={!!erreur} />
                                                 ) : champ.type === 'utilisateurs' ? (
-                                                    <div className="space-y-2">
-                                                        <Combobox id={id} value="" onChange={(utilisateur) => {
-                                                            setMembres((prev) => ({ ...prev, [champ.cle]: [...selection, utilisateur] }));
-                                                        }} options={utilisateurs.filter((option) => !selection.includes(option.value))}
-                                                            placeholder="Ajouter un utilisateur" searchPlaceholder="Rechercher un utilisateur…" invalid={!!erreur} />
-                                                        {selection.length > 0 && (
-                                                            <ul className="flex flex-wrap gap-2">
-                                                                {selection.map((utilisateur) => {
-                                                                    const nom = utilisateurs.find((option) => option.value === utilisateur)?.label ?? utilisateur;
-                                                                    return <li key={utilisateur}>
-                                                                        <Button type="button" size="sm" variant="outline" aria-label={`Retirer ${nom}`}
-                                                                            onClick={() => setMembres((prev) => ({ ...prev, [champ.cle]: selection.filter((id) => id !== utilisateur) }))}>
-                                                                            {nom} ×
-                                                                        </Button>
-                                                                    </li>;
-                                                                })}
-                                                            </ul>
-                                                        )}
-                                                    </div>
+                                                    <MultiCombobox id={id} value={selection}
+                                                        options={utilisateurs.filter((option) => !dansAutreGroupe(champ.cle, option.value))}
+                                                        onChange={(liste) => setMembres((prev) => ({ ...prev, [champ.cle]: liste }))}
+                                                        placeholder="Sélectionner des utilisateurs" searchPlaceholder="Rechercher un utilisateur…" invalid={!!erreur} />
                                                 ) : champ.type === 'textarea' ? (
-                                                    <Textarea id={id} value={value} onChange={(event) => changer(event.target.value)} required={champ.requis} rows={2} maxLength={10000} />
+                                                    <Textarea id={id} value={value} onChange={(event) => changer(event.target.value)} required={champ.requis}
+                                                        rows={2} maxLength={10000} invalid={!!erreur} />
                                                 ) : champ.type === 'nature' ? (
-                                                    <select id={id} className="h-9 w-full rounded-brand border bg-white px-2 text-sm" value={value} onChange={(event) => changer(event.target.value)} required>
-                                                        <option value="ordinaire">Ordinaire</option>
-                                                        <option value="extraordinaire">Extraordinaire</option>
-                                                    </select>
+                                                    <Select value={value} onValueChange={changer} required>
+                                                        <SelectTrigger id={id} invalid={!!erreur}>
+                                                            <SelectValue placeholder="Sélectionner la nature" />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            <SelectItem value="ordinaire">Ordinaire</SelectItem>
+                                                            <SelectItem value="extraordinaire">Extraordinaire</SelectItem>
+                                                        </SelectContent>
+                                                    </Select>
+                                                ) : champ.type === 'date' ? (
+                                                    <DatePicker id={id} value={value} onChange={changer} invalid={!!erreur} />
+                                                ) : champ.type === 'time' ? (
+                                                    <TimePicker id={id} value={value} onChange={changer} invalid={!!erreur} />
                                                 ) : (
-                                                    <Input id={id} type={champ.type ?? 'text'} value={value} onChange={(event) => changer(event.target.value)} required={champ.requis}
-                                                        readOnly={champ.lectureSeule} maxLength={255} />
+                                                    <Input id={id} type="text" value={value} onChange={(event) => changer(event.target.value)} required={champ.requis}
+                                                        readOnly={champ.lectureSeule} maxLength={255} invalid={!!erreur}
+                                                        className={champ.lectureSeule ? 'cursor-default bg-surface text-muted focus:border-gray-300 focus:ring-0' : undefined} />
                                                 )}
                                             </Field>
                                         </div>
