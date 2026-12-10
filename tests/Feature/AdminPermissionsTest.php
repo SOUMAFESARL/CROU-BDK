@@ -114,7 +114,7 @@ class AdminPermissionsTest extends TestCase
 
         $parametres = collect($menu->forUser(new User(['role_id' => 1]), $request))->firstWhere('label', 'Paramètres');
         $this->assertTrue($parametres['active']);
-        $this->assertCount(12, $parametres['children']);
+        $this->assertCount(13, $parametres['children']);
         $this->assertSame(['Villes'], array_column(array_filter($parametres['children'], fn ($c) => $c['active']), 'label'));
     }
 
@@ -304,11 +304,15 @@ class AdminPermissionsTest extends TestCase
         $migration = require database_path('migrations/2026_09_29_000001_complete_admin_permissions.php');
         $migration->up();
         $count = DB::table('permissions')->count();
+        $referentiels = DB::table('permissions')->where('slug', 'parametrage.referentiels.view')->first();
+        DB::table('permissions')->where('id', $referentiels->id)->update(['module_id' => 1]);
+        (require database_path('migrations/2026_12_10_000001_repair_referentiels_permission_module.php'))->up();
+        $this->assertDatabaseHas('permissions', ['id' => $referentiels->id, 'module_id' => $referentiels->module_id]);
         $migration->up();
         $this->assertSame($count, DB::table('permissions')->count());
         $this->assertSame(1, DB::table('role_permission')->where('role_id', 2)->count());
         // Permissions ajoutées par les migrations suivantes (même principe : rôle 1 seulement).
-        foreach (['2026_10_17_000001_add_campagne_update_delete_permissions.php', '2026_11_10_000002_add_eligibilite_permissions.php', '2026_11_13_000002_add_discipline_configure_permission.php', '2026_11_23_000003_add_types_paiement_permissions.php', '2026_11_24_000001_add_admission_screen_permissions.php', '2026_11_24_000006_add_reclamations_permissions.php', '2026_11_24_000009_rename_reclamations_update_permission_to_traiter.php', '2026_11_25_000001_ranger_droits_admissions_en_sous_modules.php', '2026_11_25_000004_add_resultats_permissions.php', '2026_11_25_000007_add_resultats_admettre_permission.php', '2026_11_25_000008_remove_attributions_module.php'] as $suivante) {
+        foreach (['2026_10_17_000001_add_campagne_update_delete_permissions.php', '2026_11_10_000002_add_eligibilite_permissions.php', '2026_11_13_000002_add_discipline_configure_permission.php', '2026_11_23_000003_add_types_paiement_permissions.php', '2026_11_24_000001_add_admission_screen_permissions.php', '2026_11_24_000006_add_reclamations_permissions.php', '2026_11_24_000009_rename_reclamations_update_permission_to_traiter.php', '2026_11_25_000001_ranger_droits_admissions_en_sous_modules.php', '2026_11_25_000004_add_resultats_permissions.php', '2026_11_25_000007_add_resultats_admettre_permission.php', '2026_11_25_000008_remove_attributions_module.php', '2026_11_30_000003_add_proces_verbaux_permissions.php', '2026_11_30_000007_add_proces_verbaux_export_permission.php'] as $suivante) {
             (require database_path('migrations/'.$suivante))->up();
         }
         $this->assertSame(1, DB::table('role_permission')->where('role_id', 2)->count());

@@ -473,7 +473,8 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
 
             Route::get('/liste/{etat?}', 'liste')->name('admission');
-            Route::get('/commission/pv/{pv}/pdf', 'pdfPvCommission')->whereNumber('pv')->name('commission_pv_pdf');
+            Route::get('/commission/pv/{pv}/pdf', [CampagnesAdmissionController::class, 'pdfPvCommission'])
+                ->whereNumber('pv')->name('commission_pv_pdf');
             Route::put('/etudiants/{etudiant}', 'updateEtudiant')->name('update_etudiant');
 
             // Attribution d'une chambre à un étudiant admis à loger.
