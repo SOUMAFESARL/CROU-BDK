@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BedDouble, Check, ChevronRight, CircleDot, DoorOpen, Download, FilePen, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send, XCircle } from 'lucide-react';
+import { ArrowLeftRight, BedDouble, Check, ChevronRight, CircleDot, DoorOpen, Download, FilePen, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { DemandeSortie, type FormulaireSortie } from '@/components/etudiant/demande-sortie';
+import { ReaffectationsEtudiant, type ReaffectationProps } from '@/components/etudiant/reaffectations';
 import { Liste, Ligne, Notice, Panneau, Vide } from '@/components/etudiant/panneau';
 import { ReponseProposition, type Proposition } from '@/components/etudiant/reponse-proposition';
 import { ICON } from '@/components/layout/app-sidebar';
@@ -19,7 +20,7 @@ import { envoyer } from '@/lib/inertia-form';
 import { cn } from '@/lib/utils';
 import { MAX_MOTIF_TRANSITION, transitionSchema, type Transition } from '@/schemas/demandes';
 
-type Onglet = 'dossier' | 'sortie';
+type Onglet = 'dossier' | 'sortie' | 'reaffectation';
 type Ton = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 type Etat = { code: string; libelle: string; ton: Ton };
 type Action = { etat: 'soumis' | 'annule'; libelle: string; motifObligatoire: boolean };
@@ -65,6 +66,8 @@ type MesDemandesProps = {
     dossier: Dossier | null;
     autres: { id: string; annee: string | null; reference: string; soumiseLe: string | null; etat: Etat; moyenne: string | number | null; credits: string | number | null; ficheUrl: string | null }[];
     sortie: Sortie;
+    /** Onglet « Réaffectation / permutation » (App\Services\EtudiantReaffectations). */
+    reaffectation: ReaffectationProps;
     focusSortie: boolean;
     /** Déjà logé par le CROU : une nouvelle demande passe par la réadmission ; sinon par le formulaire public de la campagne ouverte. */
     dejaResident: boolean;
@@ -72,17 +75,19 @@ type MesDemandesProps = {
     liens: { readmission: string | null; entree: string };
 };
 
-/** Page « Mes demandes » : onglets « Mon dossier » (suivi + demandes précédentes) et « Sortie de chambre ». */
-export default function MesDemandes({ dossier, autres, sortie, focusSortie, dejaResident, liens }: MesDemandesProps) {
+/** Page « Mes demandes » : onglets « Mon dossier » (suivi + demandes précédentes), « Sortie de chambre » et « Réaffectation / permutation ». */
+export default function MesDemandes({ dossier, autres, sortie, reaffectation, focusSortie, dejaResident, liens }: MesDemandesProps) {
     // Non résident : une demande par campagne ouverte, même avec un dossier en cours sur une autre campagne.
     const nouvelleDemande =
         !!dossier &&
         (['refuse', 'annule', 'expire', 'cloture'].includes(dossier.etat.code) || (!dejaResident && !['accepte', 'attribue_definitif'].includes(dossier.etat.code)));
 
-    // « Quitter ma chambre » (focus=departure) ou ?onglet=sortie ouvrent directement l'onglet Sortie.
-    const [actif, setActif] = useState<Onglet>(() =>
-        focusSortie || (typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('onglet') === 'sortie') ? 'sortie' : 'dossier',
-    );
+    // « Quitter ma chambre » (focus=departure) ou ?onglet=… ouvrent directement l'onglet demandé.
+    const [actif, setActif] = useState<Onglet>(() => {
+        const onglet = typeof window !== 'undefined' ? new URL(window.location.href).searchParams.get('onglet') : null;
+        if (focusSortie || onglet === 'sortie') return 'sortie';
+        return onglet === 'reaffectation' ? 'reaffectation' : 'dossier';
+    });
 
     // L'onglet ouvert reste dans l'URL (?onglet=…) pour le partage et le retour arrière.
     const changerOnglet = (valeur: string) => {
@@ -99,7 +104,7 @@ export default function MesDemandes({ dossier, autres, sortie, focusSortie, deja
         <EtudiantLayout title="Demandes">
             <header className="mb-5">
                 <h1 className="page-title text-xl font-medium text-gray-900">Mes demandes</h1>
-                <p className="mt-1 text-sm text-muted">Suivez votre dossier d’hébergement, répondez à la proposition de chambre et demandez votre sortie.</p>
+                <p className="mt-1 text-sm text-muted">Suivez votre dossier d’hébergement, répondez à la proposition de chambre, demandez votre sortie ou un changement de chambre.</p>
             </header>
 
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -124,7 +129,7 @@ export default function MesDemandes({ dossier, autres, sortie, focusSortie, deja
                 />
             </div>
 
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+            <div className="flex w-full flex-col gap-5">
                 <Tabs value={actif} onValueChange={changerOnglet}>
                     <TabsList aria-label="Rubriques des demandes" className="bg-white px-1">
                         <TabsTrigger value="dossier">
@@ -134,6 +139,13 @@ export default function MesDemandes({ dossier, autres, sortie, focusSortie, deja
                         <TabsTrigger value="sortie">
                             <DoorOpen {...ICON} />
                             Sortie de chambre
+                        </TabsTrigger>
+                        <TabsTrigger value="reaffectation">
+                            <ArrowLeftRight {...ICON} />
+                            Réaffectation / permutation
+                            {reaffectation.recues.length > 0 && (
+                                <span className="rounded-sm bg-accent px-1.5 text-xs font-medium text-gray-900 tabular-nums">{reaffectation.recues.length}</span>
+                            )}
                         </TabsTrigger>
                     </TabsList>
 
@@ -204,6 +216,12 @@ export default function MesDemandes({ dossier, autres, sortie, focusSortie, deja
                         <Panneau surtitre="Départ" titre="Sortie de chambre">
                             <SortieChambre sortie={sortie} />
                         </Panneau>
+                    </TabsContent>
+
+                    <TabsContent value="reaffectation">
+                        <section aria-label="Réaffectation / permutation" className="rounded-brand border bg-white p-4 md:p-5">
+                            <ReaffectationsEtudiant reaffectation={reaffectation} />
+                        </section>
                     </TabsContent>
                 </Tabs>
             </div>

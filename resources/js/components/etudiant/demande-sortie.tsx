@@ -1,9 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ChevronLeft, ChevronRight, Loader2, Send, TriangleAlert } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Send } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
-import { Notice } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -177,14 +176,14 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
                             <Info libelle="Date de sortie" valeur={valeurs.date_sortie_prevue ? dateFr(valeurs.date_sortie_prevue) : null} />
                             <Info libelle="Motif" valeur={motif} />
                         </dl>
-                        <Notice icone={TriangleAlert} className="bg-amber-50 text-amber-800">
+                        <div className="rounded-brand bg-amber-50 p-3 text-sm text-amber-800">
                             <p className="font-medium">Conditions de sortie</p>
                             <ul className="mt-1 list-disc space-y-0.5 pl-4">
                                 {CONDITIONS.map((condition) => (
                                     <li key={condition}>{condition}</li>
                                 ))}
                             </ul>
-                        </Notice>
+                        </div>
                         <div>
                             <label
                                 htmlFor="sortie-conditions"

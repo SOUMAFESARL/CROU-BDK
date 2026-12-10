@@ -191,6 +191,14 @@ class dashboardController extends Controller
             ->with('success', 'Votre demande de sortie a été enregistrée.');
     }
 
+    /** Libellé de la filière : celle de la dernière demande, sinon celle de la fiche étudiant. */
+    private function filiereProfil($student): ?string
+    {
+        $id = $student->derniereDemande?->filiere_code ?: $student->filiere_code;
+
+        return filled($id) ? \App\Models\Filiere::query()->whereKey($id)->value('name') : null;
+    }
+
     public function profile(Request $request)
     {
         $student = $request->user('etudiant');
@@ -214,8 +222,8 @@ class dashboardController extends Controller
                 'dateNaissance' => $student->date_naissance?->format('d/m/Y'),
                 'lieuNaissance' => $student->lieu_naissance,
                 'nationalite' => $student->nationalite ? mb_convert_case($student->nationalite, MB_CASE_TITLE) : null,
-                'faculte' => $student->faculte,
-                'niveauPrecedent' => $student->derniereDemande?->niveauEtudiantPrecedent?->name,
+                'filiere' => $this->filiereProfil($student),
+                'niveauActuel' => $student->derniereDemande?->niveauEtudiantActuel?->name,
                 'email1' => $student->email1,
             ],
             'coordonnees' => [

@@ -44,6 +44,15 @@ La migration `2026_11_24_000006_add_reclamations_permissions.php` ajoute le modu
 | `admin.hebergement.reclamations.configuration`, `.periodes.store`, `.periodes.update`, `.periodes.destroy` | `hebergement.reclamations.configure` |
 | `admin.hebergement.reclamations.traiter` | `hebergement.reclamations.traiter` (« Favorable » : et `hebergement.resultats.admettre`) |
 
+La migration `2026_12_10_000002_add_reaffectations_permissions.php` ajoute le module **« Réaffectations et permutations »** (`hebergement.reaffectations`) et ses droits `.view`, `.create`, `.traiter` et `.export`, accordés au seul rôle 1 (voir `docs/reaffectations.md`).
+
+| Route | Permission(s) |
+| --- | --- |
+| `admin.hebergement.reaffectations.index` | `hebergement.reaffectations.view` |
+| `admin.hebergement.reaffectations.traiter` | `hebergement.reaffectations.traiter` |
+| `admin.hebergement.reaffectations.store` | `hebergement.reaffectations.create` |
+| `admin.hebergement.reaffectations.export` | `hebergement.reaffectations.export` |
+
 La migration `2026_11_25_000004_add_resultats_permissions.php` ajoute le module **« Résultats d'admission »** (`hebergement.resultats`) et ses droits `.view`, `.publier` et `.export`, accordés au seul rôle 1 (libellé du module : `2026_11_25_000005` ; droit `.admettre` : `2026_11_25_000007` ; voir `docs/resultats-admission.md`). Publier, admettre et exporter exigent aussi `.view`.
 
 | Route | Permission(s) |

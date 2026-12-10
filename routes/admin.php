@@ -365,6 +365,17 @@ Route::middleware(['admin'])->group(function () {
 
         });
 
+    // Réaffectations dans une nouvelle chambre et permutations entre résidents (docs/reaffectations.md).
+    Route::prefix('gestion-hebergement/reaffectations')
+        ->name('hebergement.reaffectations.')
+        ->controller(\App\Http\Controllers\admin\immobilier\reaffectations\ReaffectationController::class)
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/export', 'export')->name('export');
+            Route::post('/', 'store')->name('store');
+            Route::put('/{reaffectation}/traitement', 'traiter')->name('traiter');
+        });
+
     Route::prefix('gestion-hebergement/depart-etat-des-lieux/parametres')
         ->name('hebergement.depart_etat_des_lieux.settings.')
         ->controller(DepartureSettingController::class)

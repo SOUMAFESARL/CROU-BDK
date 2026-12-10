@@ -15,6 +15,15 @@ Route::middleware(['etudiants'])->group(function () {
     Route::post('/dossiers/{demande}/transition', [\App\Http\Controllers\DossierWorkflowController::class,'student'])
         ->middleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('dossiers.transition');
     Route::get('/demandes/{demande}/fiche', [\App\Http\Controllers\FicheDemandeController::class, 'etudiant'])->name('demandes.fiche');
+
+    // Réaffectation dans une nouvelle chambre ou permutation avec un autre résident (onglet de « Mes demandes »).
+    Route::prefix('reaffectations')->name('reaffectations.')
+        ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])
+        ->controller(\App\Http\Controllers\etudiant\ReaffectationController::class)->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::post('/{reaffectation}/reponse', 'repondre')->name('repondre');
+            Route::post('/{reaffectation}/annulation', 'annuler')->name('annuler');
+        });
     Route::get('/mon-contrat/approbation', [\App\Http\Controllers\etudiant\ContractApprovalController::class, 'show'])->name('contract.approval');
     Route::post('/mon-contrat/approbation', [\App\Http\Controllers\etudiant\ContractApprovalController::class, 'store'])
         ->middleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('contract.approve');

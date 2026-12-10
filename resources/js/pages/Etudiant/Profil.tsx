@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Check, Circle, CircleCheck, Eye, EyeOff, Gavel, IdCard, Info, KeyRound, Loader2, Lock, Phone, ShieldCheck } from 'lucide-react';
+import { Check, Circle, CircleCheck, Eye, EyeOff, Gavel, IdCard, KeyRound, Loader2, Lock, Phone } from 'lucide-react';
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { HistoriqueSanctions, NoteConduite, type Conduite } from '@/components/etudiant/conduite';
@@ -36,8 +36,8 @@ type ProfilProps = {
         dateNaissance: string | null;
         lieuNaissance: string | null;
         nationalite: string | null;
-        faculte: string | null;
-        niveauPrecedent: string | null;
+        filiere: string | null;
+        niveauActuel: string | null;
         email1: string | null;
     };
     /** Note de conduite et historique des retraits de points. */
@@ -102,9 +102,6 @@ export default function Profil({ onglet, etudiant, conduite, coordonnees, regles
                         <Panneau surtitre="Ma conduite" titre="Note de conduite et retraits de points">
                             <div className="flex flex-col gap-5">
                                 <NoteConduite conduite={conduite} />
-                                <Notice icone={<ShieldCheck {...ICON} />}>
-                                    Chaque sanction retire des points à votre note de conduite. Une sanction annulée vous les restitue. Cette note est prise en compte lors de votre réadmission.
-                                </Notice>
                                 <div>
                                     <h3 className="mb-2 text-sm font-medium text-gray-900">Historique</h3>
                                     <HistoriqueSanctions sanctions={conduite.sanctions} />
@@ -138,15 +135,6 @@ function Panneau({ surtitre, titre, children }: { surtitre: string; titre: strin
     );
 }
 
-function Notice({ icone, children }: { icone: ReactNode; children: ReactNode }) {
-    return (
-        <div className="flex items-start gap-2.5 rounded-brand bg-soft p-3 text-sm text-primary [&_svg]:mt-0.5 [&_svg]:shrink-0">
-            {icone}
-            <span>{children}</span>
-        </div>
-    );
-}
-
 function Identite({ etudiant }: { etudiant: ProfilProps['etudiant'] }) {
     const lignes: [string, string | null][] = [
         ['Nom', etudiant.nomFamille],
@@ -157,8 +145,8 @@ function Identite({ etudiant }: { etudiant: ProfilProps['etudiant'] }) {
         ['Date de naissance', etudiant.dateNaissance],
         ['Lieu de naissance', etudiant.lieuNaissance],
         ['Nationalité', etudiant.nationalite],
-        ['Faculté', etudiant.faculte],
-        ['Niveau d\'études précédent', etudiant.niveauPrecedent],
+        ['Filière', etudiant.filiere],
+        ['Niveau d\'études actuel', etudiant.niveauActuel],
         ['E-mail principal', etudiant.email1],
     ];
 
@@ -172,7 +160,6 @@ function Identite({ etudiant }: { etudiant: ProfilProps['etudiant'] }) {
                     </div>
                 ))}
             </dl>
-            <Notice icone={<Info {...ICON} />}>Une information est inexacte ? Rapprochez-vous de l’administration du CROU pour la faire corriger.</Notice>
         </div>
     );
 }
@@ -290,7 +277,6 @@ function FormulaireMotDePasse({ regles, url }: { regles: ReglesMotDePasse; url: 
             <Field id="password_confirmation" label="Confirmer le nouveau mot de passe" required error={errors.password_confirmation?.message}>
                 <ChampMotDePasse id="password_confirmation" invalid={!!errors.password_confirmation} {...register('password_confirmation')} />
             </Field>
-            <Notice icone={<ShieldCheck {...ICON} />}>Choisissez un mot de passe que vous n’utilisez sur aucun autre site et ne le communiquez à personne.</Notice>
             <div className="flex justify-end pt-1">
                 <Button type="submit" disabled={isSubmitting} className="w-full font-medium sm:w-auto">
                     {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <KeyRound {...ICON} />}

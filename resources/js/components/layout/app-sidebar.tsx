@@ -1,5 +1,6 @@
 import { usePage } from '@inertiajs/react';
 import {
+    ArrowLeftRight,
     BedDouble,
     BookOpen,
     CalendarCheck,
@@ -109,6 +110,7 @@ const ICONS: Record<string, LucideIcon> = {
     'file-text': FileText,
     'file-spreadsheet': FileSpreadsheet,
     'folder-open': FolderOpen,
+    'arrow-left-right': ArrowLeftRight,
 };
 
 const BUTTON_CLASS = 'rounded-none border-r-3 border-transparent data-[active=true]:border-primary data-[active=true]:font-medium';
