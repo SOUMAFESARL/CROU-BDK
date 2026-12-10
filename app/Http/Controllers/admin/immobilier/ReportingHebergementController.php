@@ -5,6 +5,7 @@ namespace App\Http\Controllers\admin\immobilier;
 use App\Http\Controllers\Controller;
 use App\Models\Cite;
 use App\Services\HousingReportingService;
+use App\Services\ParkReportingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -15,7 +16,8 @@ class ReportingHebergementController extends Controller
     public function index(Request $request, HousingReportingService $service, string $module = 'synthese')
     {
         abort_unless($module === 'synthese' || isset(HousingReportingService::MODULES[$module]), 404);
-        $modules = $service->visibleModules($request->user('admin'));
+        $user = $request->user('admin');
+        $modules = $service->visibleModules($user);
         abort_unless($module === 'synthese' || isset($modules[$module]), 403);
         $filters = $request->validate([
             'periode' => ['nullable', Rule::in(['week', 'month', 'quarter', 'year', 'custom'])],
@@ -32,12 +34,13 @@ class ReportingHebergementController extends Controller
             default => now()->startOfMonth(),
         };
         $fin = $periode === 'custom' ? Carbon::parse($filters['fin'])->endOfDay() : now()->endOfDay();
-        $citeId = $filters['cite'] ?? null;
-        $cites = Cite::query()->orderBy('name')->get(['id_cite', 'name']);
+        $citeId = $module === 'audit' ? null : ($filters['cite'] ?? null);
+        $citeQuery = $module === 'parc-immobilier' ? app(ParkReportingService::class)->cites($user) : Cite::query();
+        abort_if($module === 'parc-immobilier' && $citeId && !(clone $citeQuery)->whereKey($citeId)->exists(), 403);
+        $cites = $citeQuery->orderBy('name')->get(['id_cite', 'name']);
         // The entry page lets users choose a module without loading every report.
-        $reports = $module === 'synthese' ? [] : $service->reports($module, $debut, $fin, $citeId, $request->user('admin'));
+        $reports = $module === 'synthese' ? [] : $service->reports($module, $debut, $fin, $citeId, $user);
         $query = array_filter(['periode' => $filters['periode'] ?? null, 'debut' => $filters['debut'] ?? null, 'fin' => $filters['fin'] ?? null, 'cite' => $citeId]);
-        $user = $request->user('admin');
 
         return Inertia::render('Admin/Hebergement/Reporting/Index', [
             'module' => $module,

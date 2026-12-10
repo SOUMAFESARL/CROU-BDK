@@ -199,6 +199,7 @@ return [
         'admin.hebergement.reporting.index' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.module' => 'hebergement.reporting.view',
         'admin.hebergement.residents_contrat.admission' => 'hebergement.residents.view',
+        'admin.hebergement.residents_contrat.commission_pv_pdf' => AdmissionPermissions::slug('commission', 'view'),
         'admin.hebergement.residents_contrat.attribution' => 'hebergement.residents.attribuer',
         'admin.hebergement.residents_contrat.attribution.store' => 'hebergement.residents.attribuer',
         'admin.hebergement.residents_contrat.attribution.pmr' => 'hebergement.residents.pmr',

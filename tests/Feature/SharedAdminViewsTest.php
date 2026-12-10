@@ -93,7 +93,7 @@ class SharedAdminViewsTest extends TestCase
     {
         $actor = $this->actor(['hebergement.reporting.view', 'hebergement.maintenance.view']);
         $service = new HousingReportingService;
-        $this->assertSame(['vie-cite'], array_keys($service->visibleModules($actor)));
+        $this->assertSame(['vie-cite', 'maintenance'], array_keys($service->visibleModules($actor)));
         DB::enableQueryLog();
         $this->assertSame([], $service->reports('finances', now()->startOfMonth(), now(), null, $actor));
         $this->assertSame([], DB::getQueryLog());

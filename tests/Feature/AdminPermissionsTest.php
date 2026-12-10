@@ -114,7 +114,7 @@ class AdminPermissionsTest extends TestCase
 
         $parametres = collect($menu->forUser(new User(['role_id' => 1]), $request))->firstWhere('label', 'Paramètres');
         $this->assertTrue($parametres['active']);
-        $this->assertCount(12, $parametres['children']);
+        $this->assertCount(13, $parametres['children']);
         $this->assertSame(['Villes'], array_column(array_filter($parametres['children'], fn ($c) => $c['active']), 'label'));
     }
 
@@ -304,6 +304,10 @@ class AdminPermissionsTest extends TestCase
         $migration = require database_path('migrations/2026_09_29_000001_complete_admin_permissions.php');
         $migration->up();
         $count = DB::table('permissions')->count();
+        $referentiels = DB::table('permissions')->where('slug', 'parametrage.referentiels.view')->first();
+        DB::table('permissions')->where('id', $referentiels->id)->update(['module_id' => 1]);
+        (require database_path('migrations/2026_12_10_000001_repair_referentiels_permission_module.php'))->up();
+        $this->assertDatabaseHas('permissions', ['id' => $referentiels->id, 'module_id' => $referentiels->module_id]);
         $migration->up();
         $this->assertSame($count, DB::table('permissions')->count());
         $this->assertSame(1, DB::table('role_permission')->where('role_id', 2)->count());

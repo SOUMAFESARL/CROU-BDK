@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
+    ArrowLeft,
     ArrowRight,
     BedDouble,
     Building2,
@@ -14,6 +15,8 @@ import {
     Settings2,
     Users,
     Wallet,
+    Wrench,
+    ShieldCheck,
     type LucideIcon,
 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -25,12 +28,14 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types/global';
 
 type Periode = 'week' | 'month' | 'quarter' | 'year' | 'custom';
 
 type Section = {
+    tab?: string;
     title: string;
     note: string;
     unavailable: boolean;
@@ -68,6 +73,9 @@ const MODULES: Record<string, { icon: LucideIcon; description: string }> = {
     departs: { icon: DoorOpen, description: 'Demandes de sortie, états des lieux et décomptes.' },
     finances: { icon: Wallet, description: 'Loyers facturés, encaissements et paiements en ligne.' },
     'parametrage-herb': { icon: Settings2, description: 'Types de chambres, de cités et d’équipements.' },
+    maintenance: { icon: Wrench, description: 'Ordres de travail, délais de résolution et historique des réparations.' },
+    direction: { icon: LayoutGrid, description: 'Indicateurs de pilotage des résidences, des admissions et des finances.' },
+    audit: { icon: ShieldCheck, description: 'Connexions et opérations enregistrées dans le journal d’activité.' },
 };
 
 /** Teintes des KPI dans un ordre fixe (voir components/ui/stat-card.tsx). */
@@ -86,6 +94,9 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
     const { errors } = usePage<SharedProps>().props;
     const courant = modules.find((item) => item.key === module);
     const titre = courant?.label ?? 'Statistiques par module';
+    const sections = reports.flatMap((report) => report.sections);
+    const overview = sections.find((section) => section.tab === 'overview');
+    const details = overview ? sections.filter((section) => section !== overview) : sections;
     const cite = cites.find((item) => item.id === filters.cite)?.name ?? 'Toutes les cités';
 
     return (
@@ -94,12 +105,14 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
                 <PageHeader
                     title={titre}
                     description={
-                        <span className="flex flex-wrap items-center gap-2">
-                            <CalendarDays {...ICON} className="size-4" />
-                            Du {dateFr(filters.debut)} au {dateFr(filters.fin)}
-                            <span className="h-3 w-px bg-gray-300" />
-                            {cite}
-                        </span>
+                        courant ? (
+                            <span className="flex flex-wrap items-center gap-2">
+                                <CalendarDays {...ICON} className="size-4" />
+                                Du {dateFr(filters.debut)} au {dateFr(filters.fin)}
+                                <span className="h-3 w-px bg-gray-300" />
+                                {cite}
+                            </span>
+                        ) : undefined
                     }
                     actions={
                         module !== 'synthese' && canExport ? (
@@ -118,22 +131,35 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
                     </div>
                 )}
 
-                <Filtres filters={filters} cites={cites} />
-
                 {module === 'synthese' ? (
                     <Annuaire modules={modules} />
                 ) : (
                     <>
-                        <nav aria-label="Statistiques par module" className="flex gap-2 overflow-x-auto pb-1 print:hidden">
-                            <ModuleLink href={synthese} label="Tous les modules" icon={LayoutGrid} />
-                            {modules.map((item) => (
-                                <ModuleLink key={item.key} href={item.href} label={item.label} icon={MODULES[item.key]?.icon ?? LayoutGrid} active={item.key === module} />
-                            ))}
-                        </nav>
-
-                        {reports.flatMap((report) => report.sections).map((section) => (
-                            <SectionRapport key={section.title} section={section} />
-                        ))}
+                        <Link href={synthese} className="inline-flex w-fit items-center gap-2 text-sm font-medium text-primary hover:underline print:hidden">
+                            <ArrowLeft {...ICON} className="size-4" />
+                            Tous les modules
+                        </Link>
+                        <Filtres key={module} filters={filters} cites={cites} showCite={module !== 'audit'} />
+                        {overview || details.length > 1 ? (
+                            <Tabs key={module} defaultValue="overview">
+                                <TabsList aria-label="Statistiques du module" className="print:hidden">
+                                    <TabsTrigger value="overview">Vue générale</TabsTrigger>
+                                    {details.map((section) => (
+                                        <TabsTrigger key={section.title} value={section.tab ?? section.title}>{section.title}</TabsTrigger>
+                                    ))}
+                                </TabsList>
+                                <TabsContent value="overview" className="flex flex-col gap-5">
+                                    {(overview ? [overview] : sections).map((section) => (
+                                        <SectionRapport key={section.title} section={section} />
+                                    ))}
+                                </TabsContent>
+                                {details.map((section) => (
+                                    <TabsContent key={section.title} value={section.tab ?? section.title}>
+                                        <SectionRapport section={section} detail />
+                                    </TabsContent>
+                                ))}
+                            </Tabs>
+                        ) : sections.map((section) => <SectionRapport key={section.title} section={section} />)}
 
                         <p className="text-xs text-muted">
                             Rapport généré le {generatedAt}. Les états et soldes correspondent aux données actuelles, même pour une période passée.
@@ -146,7 +172,7 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
 }
 
 /** Filtres GET (période, dates, cité) ; modifier une date bascule sur « Dates personnalisées ». */
-function Filtres({ filters, cites }: Pick<ReportingProps, 'filters' | 'cites'>) {
+function Filtres({ filters, cites, showCite }: Pick<ReportingProps, 'filters' | 'cites'> & { showCite: boolean }) {
     const [periode, setPeriode] = useState<Periode>(filters.periode);
     const [debut, setDebut] = useState(filters.debut);
     const [fin, setFin] = useState(filters.fin);
@@ -167,7 +193,7 @@ function Filtres({ filters, cites }: Pick<ReportingProps, 'filters' | 'cites'>) 
 
     return (
         <form onSubmit={appliquer} className="flex flex-col gap-3 rounded-md border bg-white p-4 print:hidden" noValidate>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] lg:items-end">
+            <div className={cn('grid gap-3 sm:grid-cols-2 lg:items-end', showCite ? 'lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]' : 'lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]')}>
                 <Champ label="Période" id="report-period">
                     <Select value={periode} onValueChange={(value) => setPeriode(value as Periode)}>
                         <SelectTrigger id="report-period" className="h-11">
@@ -206,7 +232,7 @@ function Filtres({ filters, cites }: Pick<ReportingProps, 'filters' | 'cites'>) 
                         }}
                     />
                 </Champ>
-                <Champ label="Cité" id="report-cite">
+                {showCite && <Champ label="Cité" id="report-cite">
                     <Select value={cite || 'all'} onValueChange={(value) => setCite(value === 'all' ? '' : value)}>
                         <SelectTrigger id="report-cite" className="h-11">
                             <SelectValue />
@@ -220,7 +246,7 @@ function Filtres({ filters, cites }: Pick<ReportingProps, 'filters' | 'cites'>) 
                             ))}
                         </SelectContent>
                     </Select>
-                </Champ>
+                </Champ>}
                 <Button type="submit">Appliquer</Button>
             </div>
             {erreur && (
@@ -243,23 +269,6 @@ function Champ({ label, id, children }: { label: string; id: string; children: R
     );
 }
 
-function ModuleLink({ href, label, icon: Icon, active = false }: { href: string; label: string; icon: LucideIcon; active?: boolean }) {
-    return (
-        <Link
-            href={href}
-            preserveScroll
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-                'flex shrink-0 items-center gap-2 rounded-brand border px-3 py-2 text-sm whitespace-nowrap transition-colors',
-                active ? 'border-primary bg-primary text-white' : 'bg-white text-muted hover:border-primary hover:text-primary',
-            )}
-        >
-            <Icon {...ICON} className="size-4" />
-            {label}
-        </Link>
-    );
-}
-
 /** Page d’entrée : choix d’un module (aucun rapport n’est calculé tant qu’il n’est pas choisi). */
 function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
     if (modules.length === 0) {
@@ -276,7 +285,6 @@ function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
                 <h2 id="choose-module" className="font-semibold text-gray-900">
                     Choisissez un module
                 </h2>
-                <p className="text-sm text-muted">Les filtres sélectionnés sont conservés d’un module à l’autre.</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {modules.map((item) => {
@@ -308,7 +316,7 @@ function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
     );
 }
 
-function SectionRapport({ section }: { section: Section }) {
+function SectionRapport({ section, detail = false }: { section: Section; detail?: boolean }) {
     const metrics = Object.entries(section.metrics).map(([label, value]) => metrique(label, value));
     // Un seul tableau prend toute la largeur ; deux ou plus se partagent la ligne.
     const pleine = section.tables.length === 1;
@@ -343,7 +351,7 @@ function SectionRapport({ section }: { section: Section }) {
                     {section.tables.length > 0 && (
                         <div className={cn('grid gap-4', !pleine && 'lg:grid-cols-2 2xl:grid-cols-3')}>
                             {section.tables.map((table) => (
-                                <ReportChartCard key={table.title} table={table} className="bg-white" />
+                                <ReportChartCard key={table.title} table={detail ? { ...table, kind: 'detail' } : table} className="bg-white" />
                             ))}
                         </div>
                     )}
