@@ -96,7 +96,8 @@ class FiliereController extends Controller
     }
 
     /**
-     * Import en masse. Le département (facultatif) est retrouvé par son nom ou son abréviation, sans tenir compte de la casse.
+     * Import en masse. Le département (facultatif) est retrouvé par son nom ou son abréviation, sans tenir compte de la casse,
+     * et créé s'il n'existe pas encore (voir departementImport()).
      * Une filière de même nom dans ce département (ou encore sans département) est mise à jour ; sinon elle est créée.
      */
     public function import(Request $request)
@@ -113,7 +114,7 @@ class FiliereController extends Controller
         }
         $existantes = Filiere::query()->get()->groupBy(fn (Filiere $f) => mb_strtolower(trim((string) $f->name)));
         $admin = getInfoAdmin()->users->code ?? null;
-        [$crees, $misAJour, $inchangees, $refusees] = [0, 0, 0, []];
+        [$crees, $misAJour, $inchangees, $refusees, $departementsCrees] = [0, 0, 0, [], 0];
 
         foreach ($lignes as $numero => $ligne) {
             $validator = Validator::make($ligne, [
@@ -123,14 +124,17 @@ class FiliereController extends Controller
             ], [], ['name' => 'nom', 'departement' => 'département']);
             if ($validator->fails()) {
                 $refusees[] = 'Ligne '.$numero.' : '.implode(' ', $validator->errors()->all());
+
                 continue;
             }
             $donnees = $validator->validated();
             $code = null;
             if (($donnees['departement'] ?? null) !== null) {
-                $code = $departements[mb_strtolower($donnees['departement'])] ?? null;
-                if ($code === null) {
-                    $refusees[] = 'Ligne '.$numero.' : département « '.$donnees['departement'].' » introuvable. Créez-le ou importez d\'abord les départements.';
+                try {
+                    $code = $this->departementImport($donnees['departement'], $departements, $admin, $departementsCrees);
+                } catch (\Throwable $e) {
+                    $refusees[] = 'Ligne '.$numero.' : département « '.$donnees['departement'].' » non créé : '.UserFacingErrors::caught($e);
+
                     continue;
                 }
             }
@@ -146,6 +150,7 @@ class FiliereController extends Controller
                     $filiere->fill(array_filter(['departement_code' => $code, 'description' => $donnees['description'] ?? null], fn ($v) => $v !== null));
                     if (! $filiere->isDirty()) {
                         $inchangees++;
+
                         continue;
                     }
                     $filiere->updated_by = $admin;
@@ -166,7 +171,42 @@ class FiliereController extends Controller
             }
         }
 
-        return $this->retourImport($crees, $misAJour, $inchangees, $refusees);
+        return $this->retourImport($crees, $misAJour, $inchangees, $refusees,
+            $departementsCrees ? $departementsCrees.' département(s) créé(s).' : '');
+    }
+
+    /**
+     * Code du département désigné par une cellule de l'import, créé s'il n'existe pas.
+     * « UFR Sciences Humaines et Sociales (SHS) » est découpé en nom + abréviation : il retrouve un département
+     * enregistré sous l'un ou l'autre, ou en crée un avec ces deux valeurs.
+     *
+     * @param  array<string, string>  $departements  libellé en minuscules (nom ou abréviation) → code, complété ici
+     */
+    private function departementImport(string $libelle, array &$departements, ?string $admin, int &$crees): string
+    {
+        [$nom, $abreviation] = [$libelle, null];
+        if (preg_match('/^(.+?)\s*\(([^()]{1,100})\)$/u', $libelle, $m)) {
+            [$nom, $abreviation] = [trim($m[1]), trim($m[2])];
+        }
+        $libelles = array_values(array_unique(array_filter([$libelle, $nom, $abreviation], fn ($v) => $v !== null && $v !== '')));
+        foreach ($libelles as $cle) {
+            if (isset($departements[mb_strtolower($cle)])) {
+                return $departements[mb_strtolower($cle)];
+            }
+        }
+
+        $departement = Departement::create([
+            'code_departement' => generate('departement', 'code_departement', 50, 'a-zA-Z0-9'),
+            'name' => $nom,
+            'abreviation' => $abreviation,
+            'created_by' => $admin,
+        ]);
+        foreach ($libelles as $cle) {
+            $departements[mb_strtolower($cle)] = $departement->code_departement;
+        }
+        $crees++;
+
+        return $departement->code_departement;
     }
 
     public function update(Request $request, $id)

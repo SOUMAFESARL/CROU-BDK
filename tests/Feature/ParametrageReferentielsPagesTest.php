@@ -215,17 +215,29 @@ class ParametrageReferentielsPagesTest extends TestCase
             ['Anglais', 'lettres et langues', 'Langue anglaise'],
             ['Histoire', 'Lettres et langues', ''],   // filière existante sans département : rattachée
             ['Physique-Chimie', 'ufr st', 'PC'],      // trouvée par l'abréviation : mise à jour
-            ['Biologie', 'Médecine', ''],             // département inconnu : refusée
+            ['Biologie', 'Médecine', ''],             // département inconnu : créé
             ['Mathématiques-Informatique', '', ''],   // rien à changer
+            ['Géographie', 'UFR Sciences Humaines et Sociales (SHS)', ''],  // créé avec son abréviation
+            ['Sociologie', 'ufr sciences humaines et sociales (shs)', ''],  // même département, non recréé
+            ['Chimie', 'Sciences et technologies (UFR ST)', ''],            // retrouvé par le nom entre parenthèses
+            ['', 'Médecine', ''],                     // nom manquant : refusée
         ])->getFile()->getPathname();
         $this->post(route(self::BASE.'filiere.import'), ['fichier' => new UploadedFile($xlsx, 'filieres.xlsx', null, null, true)])
-            ->assertSessionHas('import_rapport', fn ($r) => $r['message'] === '1 ligne(s) ajoutée(s), 2 mise(s) à jour, 1 déjà à jour.'
-                && $r['lignes'] === ['Ligne 5 : département « Médecine » introuvable. Créez-le ou importez d\'abord les départements.']);
+            ->assertSessionHas('import_rapport', fn ($r) => $r['message'] === '5 ligne(s) ajoutée(s), 2 mise(s) à jour, 1 déjà à jour. 2 département(s) créé(s).'
+                && count($r['lignes']) === 1 && str_starts_with($r['lignes'][0], 'Ligne 10 :'));
 
         $this->assertSame('D-LL', DB::table('filiere')->where('name', 'Anglais')->value('departement_code'));
         $this->assertSame('D-LL', DB::table('filiere')->where('id_filiere', 3)->value('departement_code'));
         $this->assertSame('PC', DB::table('filiere')->where('id_filiere', 2)->value('description'));
-        $this->assertSame(4, DB::table('filiere')->count());
+        $this->assertSame('D-ST', DB::table('filiere')->where('name', 'Chimie')->value('departement_code'));
+        $this->assertSame(8, DB::table('filiere')->count());
+
+        $this->assertSame(4, DB::table('departement')->count());
+        $this->assertNull(DB::table('departement')->where('name', 'Médecine')->value('abreviation'));
+        $shs = DB::table('departement')->where('name', 'UFR Sciences Humaines et Sociales')->first();
+        $this->assertSame('SHS', $shs->abreviation);
+        $this->assertSame([$shs->code_departement], DB::table('filiere')->whereIn('name', ['Géographie', 'Sociologie'])->distinct()->pluck('departement_code')->all());
+        $this->assertSame(DB::table('departement')->where('name', 'Médecine')->value('code_departement'), DB::table('filiere')->where('name', 'Biologie')->value('departement_code'));
     }
 
     public function test_import_refuse_sans_droit_de_creation(): void

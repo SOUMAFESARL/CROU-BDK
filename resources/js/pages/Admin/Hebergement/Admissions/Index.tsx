@@ -415,11 +415,10 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                             {classement.procesVerbaux.map((pv) => (
                                 <li key={pv.url} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                                     <span>{pv.reference} · Enregistré le {pv.date}</span>
-                                    <Button asChild size="sm" variant="outline">
-                                        <a href={pv.url} target="_blank" rel="noopener noreferrer">
-                                            <Printer {...ICON} aria-hidden /> Ouvrir le PV (PDF)
-                                        </a>
-                                    </Button>
+                                    <a href={pv.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                                        <Printer {...ICON} aria-hidden />
+                                        Ouvrir le PV (PDF)
+                                    </a>
                                 </li>
                             ))}
                         </ul>
@@ -692,28 +691,11 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                               : 'Publier les listes définitives ?'
                     }
                     description={
-                        <>
-                            {`${[
-                                classement.publication.validees > 0 &&
-                                    `la liste des demandes validées (${nombre(classement.publication.validees)} demande${classement.publication.validees > 1 ? 's' : ''})`,
-                                classement.publication.attente > 0 &&
-                                    `la file d’attente (${nombre(classement.publication.attente)} demande${classement.publication.attente > 1 ? 's' : ''})`,
-                            ]
-                                .filter(Boolean)
-                                .join(' et ')
-                                .replace(/^l/, 'L')}${
-                                classement.volet === 'readmission' ? ' de réadmission' : classement.volet === 'admission' ? ' d’admission' : ', admissions et réadmissions,'
-                            }${classement.campagne ? ` de la campagne ${classement.campagne}` : ''} ${
-                                classement.publication.validees > 0 && classement.publication.attente > 0
-                                    ? 'seront publiées : elles pourront ensuite être téléchargées'
-                                    : 'sera publiée : elle pourra ensuite être téléchargée'
-                            } en Excel ou en PDF. Les étudiants des demandes validées passeront dans « Admis à loger » et chacun pourra consulter son résultat sur la plateforme. Aucun message ne leur est envoyé.`}
-                            {erreurPublication && (
-                                <p role="alert" className="mt-2 text-xs font-medium text-red-600">
-                                    {erreurPublication}
-                                </p>
-                            )}
-                        </>
+                        erreurPublication && (
+                            <p role="alert" className="text-xs font-medium text-red-600">
+                                {erreurPublication}
+                            </p>
+                        )
                     }
                     confirmLabel={classement.publication.cloture ? 'Terminer et publier' : 'Publier'}
                     confirmIcon={<Send className="size-4" aria-hidden />}
@@ -721,13 +703,13 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                     onConfirm={publier}
                 >
                     {classement.publication.cloture && (
-                        // Campagne encore en cours : la publication la termine (clôture ramenée à la veille), avec un motif.
+                        // Campagne encore en cours : la publication la termine (close à l'instant, juste avant la publication), avec un motif.
                         <div className="space-y-3">
                             <p role="status" className="flex items-start gap-2 rounded-brand border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
                                 <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden />
                                 <span>
-                                    La campagne est encore en cours : sa clôture est prévue le {dateFr(classement.publication.cloture)}. Pour publier maintenant, elle sera terminée : la
-                                    clôture passera à la veille et plus aucune demande ne sera acceptée.
+                                    La campagne est encore en cours : sa clôture est prévue le {dateFr(classement.publication.cloture)}. Pour publier maintenant, elle sera close à
+                                    l’instant, juste avant la publication : plus aucune demande ne sera acceptée.
                                 </span>
                             </p>
                             <Field id="terminaison-motif" label="Motif de la terminaison" required error={erreurTerminaison ?? undefined} hint="5 à 1 000 caractères.">

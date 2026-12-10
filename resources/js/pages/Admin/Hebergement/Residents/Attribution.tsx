@@ -138,7 +138,7 @@ export default function ResidentsAttribution({ campagne, etudiants, chambres, et
     } = useForm<Valeurs>({
         resolver: zodResolver(schema),
         mode: 'onTouched',
-        defaultValues: { etudiant_id: initial, allocation_type: 'automatique', chambre_id: '', numero_lit: '' },
+        defaultValues: { etudiant_id: initial, allocation_type: 'manuelle', chambre_id: '', numero_lit: '' },
     });
     const [etudiantId, mode, chambreId, numeroLit] = useWatch({ control, name: ['etudiant_id', 'allocation_type', 'chambre_id', 'numero_lit'] });
     const etudiant = etudiants.find((item) => item.id === etudiantId);
@@ -225,7 +225,7 @@ export default function ResidentsAttribution({ campagne, etudiants, chambres, et
                                 )}
                             </Section>
 
-                            <Section icone={Route} titre="2. Mode d’attribution" description="Laissez l’application choisir la chambre ou choisissez-la vous-même.">
+                            <Section icone={Route} titre="2. Mode d’attribution" description="Choisissez la chambre vous-même ou laissez l’application la choisir.">
                                 <Controller
                                     control={control}
                                     name="allocation_type"
@@ -233,8 +233,8 @@ export default function ResidentsAttribution({ campagne, etudiants, chambres, et
                                         <div role="radiogroup" aria-label="Mode d’attribution" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                             {(
                                                 [
-                                                    ['automatique', 'Automatique', 'Première chambre compatible, selon le niveau d’études de l’étudiant.'],
                                                     ['manuelle', 'Manuelle', 'Vous choisissez la chambre et, si besoin, le lit.'],
+                                                    ['automatique', 'Automatique', 'Première chambre compatible, selon le niveau d’études de l’étudiant.'],
                                                 ] as const
                                             ).map(([valeur, titre, description]) => (
                                                 <label

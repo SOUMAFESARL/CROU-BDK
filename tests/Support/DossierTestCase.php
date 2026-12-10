@@ -163,6 +163,26 @@ abstract class DossierTestCase extends TestCase
         $this->workflow=app(\App\Http\Services\DossierWorkflow::class);
         $this->withoutMiddleware([\App\Http\Middleware\LogUserActivity::class,\App\Http\Middleware\EnsureTokenIsValid::class,\App\Http\Middleware\EnforceSystemSecurity::class]);
     }
+    /**
+     * Rattache une liste de PV (sans ligne) aux campagnes : condition de la validation et du rejet automatiques
+     * des demandes (`ProcesVerbalImport::rattacheeA`).
+     */
+    protected function rattacherPv(string ...$campagnes): void
+    {
+        if (!Schema::hasTable(\App\Models\ProcesVerbalImport::TABLE_CAMPAGNES)) {
+            (require database_path('migrations/2026_11_30_000002_create_proces_verbaux_table.php'))->up();
+            (require database_path('migrations/2026_11_30_000004_add_credits_valides_to_proces_verbaux_table.php'))->up();
+            (require database_path('migrations/2026_11_30_000005_create_proces_verbaux_import_campagnes_table.php'))->up();
+            (require database_path('migrations/2026_11_30_000006_add_civilite_to_proces_verbaux_table.php'))->up();
+        }
+        if (!DB::table('proces_verbaux_imports')->where('id_import', 'pv-test')->exists()) {
+            DB::table('proces_verbaux_imports')->insert(['id_import' => 'pv-test', 'titre' => 'PV test', 'fichier' => 'pv.csv', 'created_at' => now(), 'updated_at' => now()]);
+        }
+        foreach ($campagnes ?: ['campaign'] as $campagne) {
+            DB::table(\App\Models\ProcesVerbalImport::TABLE_CAMPAGNES)->insertOrIgnore(['import_id' => 'pv-test', 'campagne_id' => $campagne]);
+        }
+    }
+
     protected function dossier(string $student='student', bool $draft=false): \App\Models\DemandeEtudiant
     {
         // Saisie faite depuis l'espace admin (c'est la route, pas la seule session admin, qui en fait une saisie admin).

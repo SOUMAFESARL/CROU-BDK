@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /** Liste de procès-verbal importée (titre, campagnes, fichier) : ses lignes rejoignent la liste globale. */
@@ -43,6 +45,19 @@ class ProcesVerbalImport extends Model
     public function campagnes(): BelongsToMany
     {
         return $this->belongsToMany(Campagne::class, self::TABLE_CAMPAGNES, 'import_id', 'campagne_id', 'id_import', 'id_campagne')->withTrashed();
+    }
+
+    /**
+     * Au moins une liste de PV est rattachée à la campagne. Sans PV, aucune demande de la campagne n'est validée ni
+     * rejetée automatiquement (classement recevable / irrecevable, décision par barème) : l'administration décide.
+     */
+    public static function rattacheeA(?string $campagneId): bool
+    {
+        if (blank($campagneId) || ! Schema::hasTable(self::TABLE_CAMPAGNES)) {
+            return false;
+        }
+
+        return DB::table(self::TABLE_CAMPAGNES)->where('campagne_id', $campagneId)->exists();
     }
 
     public function auteur(): BelongsTo

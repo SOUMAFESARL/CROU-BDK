@@ -7,6 +7,7 @@ use App\Models\Campagne;
 use App\Models\DemandeEtudiant;
 use App\Models\DossierTransition;
 use App\Models\Etudiant;
+use App\Models\ProcesVerbalImport;
 use App\Repositories\EtudiantRepository;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -28,6 +29,9 @@ use Illuminate\Support\Facades\Schema;
  *   attribuées) occupent une ligne de la liste ; les demandes dérogées passent devant et n'en sont jamais écartées.
  * - sinon (aucun critère non conforme mais une information manquante) : ni recevable ni irrecevable, la demande ne figure
  *   que dans « Toutes les demandes ».
+ * - campagne sans PV rattaché (`ProcesVerbalImport::rattacheeA`) : aucune validation ni aucun rejet automatique, ses
+ *   demandes ne figurent que dans « Toutes les demandes » jusqu'au rattachement d'un PV (les demandes dérogées,
+ *   validées ou mises en attente par un agent gardent leur place).
  *
  * - « refusée » : demande refusée ou annulée par l'administration pendant la validation (état actuel « Refusé » ou
  *   « Annulé », dernière transition faite par un agent). Elle sort des listes recevables / irrecevables ;
@@ -78,7 +82,16 @@ class RecevabiliteDemandes
     /** États du dossier d'une demande déjà retenue : elle occupe une ligne de la liste élargie. */
     private const ETATS_RETENUS = ['eligible', 'confirme', 'pre_attribue', 'accepte', 'attribue_definitif', 'cloture'];
 
+    /** Présence d'un PV rattaché, par campagne : une seule lecture quand une liste de demandes est classée. */
+    private array $campagnesAvecPv = [];
+
     public function __construct(private ConformiteDemande $conformite, private ClassementProvisoire $provisoire, private CriteresCampagne $criteres) {}
+
+    /** Au moins une liste de PV est rattachée à la campagne : condition du classement automatique. */
+    public function campagneAvecPv(?string $campagneId): bool
+    {
+        return $this->campagnesAvecPv[(string) $campagneId] ??= ProcesVerbalImport::rattacheeA($campagneId);
+    }
 
     /**
      * @param  iterable<Etudiant>  $etudiants  avec `derniereDemande` (et sa campagne) chargée ; toutes les demandes de
@@ -233,6 +246,12 @@ class RecevabiliteDemandes
         $derogations ??= $this->derogationsApprouvees([$demande]);
         if (in_array((string) $demande->getKey(), $derogations, true)) {
             $classe = self::RECEVABLE;
+        } elseif (! $this->campagneAvecPv((string) $demande->campagne_id)) {
+            // Aucun PV rattaché à la campagne : ni validation ni rejet automatique, la demande reste dans « Toutes les
+            // demandes ». Seules les décisions déjà prises par un agent (validation, mise en attente) suivent leur cours.
+            $attentes ??= $this->misesEnAttente([$demande]);
+            $classe = $demande->etat_dossier === self::ETAT_VALIDE || in_array((string) $demande->getKey(), $attentes, true)
+                ? self::RECEVABLE : self::A_COMPLETER;
         } else {
             $regles = collect($this->conformite->evaluer($etudiant, $demande, true)['regles']);
             $classe = match (true) {

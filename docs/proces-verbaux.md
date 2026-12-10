@@ -71,6 +71,10 @@ Dès qu’une demande est déposée (et à chaque calcul des listes, donc aussi 
 
 **Rang du PV → catégorie C2** (« Rangs et places réservées » du paramétrage général, « Rang par filière », N premiers) : dans la liste provisoire de réadmission, les N candidats recevables les mieux classés au PV de chaque groupe (filière et niveau précédent de la demande, ou filière seule selon le paramétrage) passent en C2, après C1 (écoles sur concours) ; un premier du PV qui n’a pas fait de demande laisse sa place au suivant. Ordre en C2 : boursiers d’abord si la priorité est retenue, rang du PV croissant, puis moyenne. Les autres candidats (au-delà des N premiers, ou sans ligne au PV) restent en C6. Le rang est affiché dans la colonne « Mérite » (« Rang 3 au PV ») et dans l’export (« C2 · Mérite par filière (rang 3 au PV) ») ; `ClassementProvisoire::retenusC2`. Le % d’UE validées ne sert pas encore au classement.
 
+## Campagne sans PV
+
+Une campagne sans liste de PV rattachée n’a ni validation ni rejet automatique de ses demandes (elles restent dans « Toutes les demandes », voir `docs/cycle-dossier-hebergement.md`) ; le classement reprend dès qu’une liste lui est rattachée. Retirer la dernière liste d’une campagne suspend de nouveau le classement automatique.
+
 ## Droits
 
 Module `hebergement.proces_verbaux` (migrations `2026_11_30_000003` et `2026_11_30_000007` pour l’export, accordés au rôle 1) :

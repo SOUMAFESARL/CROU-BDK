@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Services;
 
-use App\Models\{Campagne,CampaignScoring,DemandeEtudiant,Etudiant};
+use App\Models\{Campagne,CampaignScoring,DemandeEtudiant,Etudiant,ProcesVerbalImport};
 use Illuminate\Support\Facades\{DB,Log,Schema};
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -10,7 +10,8 @@ use Throwable;
  * Décision automatique à la soumission d'un dossier, selon le barème de scoring actif de la campagne :
  * score ≥ « Score minimum pour l'attribution automatique » → Éligible ; score inférieur → Refusé.
  * Une donnée du barème non renseignée dans le dossier vaut 0 point pour son volet.
- * Sans barème actif, ou si l'éligibilité est bloquée (sanction…), le dossier reste « Soumis » pour une décision manuelle.
+ * Sans barème actif, sans PV rattaché à la campagne, ou si l'éligibilité est bloquée (sanction…), le dossier reste
+ * « Soumis » pour une décision manuelle.
  * Un refus automatique peut être levé par l'admin (passage direct en « Éligible »), avec un motif de dérogation obligatoire.
  * Si la campagne fixe une date de validation automatique (`date_validation_auto`), les dossiers soumis avant
  * cette date restent « Soumis » et sont décidés en lot ce jour-là (`dossiers:validation-auto`) ; ensuite, chaque
@@ -33,6 +34,8 @@ class DecisionAutomatiqueDossier
             if (!$demande || $demande->etat_dossier !== 'soumis' || !Schema::hasTable('campaign_scorings')) return null;
             // Validation différée : le dossier attend la date fixée par la campagne.
             if (Campagne::find($demande->campagne_id)?->validationAutoEnAttente()) return null;
+            // Aucun PV rattaché à la campagne : ni validation ni rejet automatique, l'administration décide.
+            if (!ProcesVerbalImport::rattacheeA((string) $demande->campagne_id)) return null;
             $config = CampaignScoring::where('campagne_id', $demande->campagne_id)->latest('id')->first();
             if (!$config || !$config->active) return null;
             $resultat = $this->scoring->calculate(Etudiant::findOrFail($demande->etudiant_id), $demande, $config);
@@ -65,8 +68,10 @@ class DecisionAutomatiqueDossier
     public function traiterValidationsDifferees(): int
     {
         if (!Schema::hasColumn('campagne', 'date_validation_auto')) return 0;
+        // Une campagne sans PV rattaché n'est pas traitée : son lot attend le rattachement d'un PV.
         return Campagne::whereNotNull('date_validation_auto')->whereDate('date_validation_auto', '<=', today())
             ->whereNull('validation_auto_effectuee_at')->get()
+            ->filter(fn (Campagne $campagne) => ProcesVerbalImport::rattacheeA((string) $campagne->getKey()))
             ->sum(fn (Campagne $campagne) => $this->traiterCampagne($campagne));
     }
 

@@ -1,9 +1,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckCheck, ChevronLeft, ChevronRight, Info, KeyRound, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { CheckCheck, ChevronLeft, ChevronRight, KeyRound, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type Control, type FieldErrors, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { toast } from "sonner";
-import { Notice, Panneau } from "@/components/etudiant/panneau";
+import { Panneau } from "@/components/etudiant/panneau";
 import { PhotosEdl } from "@/components/etudiant/photos-edl";
 import { SignaturePad } from "@/components/etudiant/signature-pad";
 import { ICON } from "@/components/layout/app-sidebar";
@@ -215,10 +215,6 @@ export function FormulaireEntreeEdl({ entree, lieu, etudiantId, urlCreation, ann
                                 />
                             </Field>
                         </div>
-                        <Notice icone={Info}>
-                            Faites le tour de votre logement dès votre arrivée et notez honnêtement l’état de chaque élément : ce constat sera
-                            comparé à l’état des lieux de sortie. Vous pourrez le modifier tant que le CROU ne l’a pas signé.
-                        </Notice>
                     </div>
                 )}
 

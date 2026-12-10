@@ -28,6 +28,7 @@ class DecisionAutomatiqueDossierTest extends \Tests\Support\DossierTestCase
             'points' => json_encode(['academique' => ['tb' => 100, 'bien' => 80, 'ab' => 60, 'passable' => 40, 'insuffisant' => 10]]),
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        $this->rattacherPv();
     }
 
     /** Dépôt par l'étudiant (aucun admin connecté). */
@@ -69,6 +70,28 @@ class DecisionAutomatiqueDossierTest extends \Tests\Support\DossierTestCase
         $this->assertSame('refuse', $dossier->etat_dossier);
         $this->assertStringContainsString('40/100', $dossier->transitions->last()->motif);
         $this->assertSame('annuler', DB::table('etudiants')->where('id_etudiant', 'student')->value('statut_inscription'));
+    }
+
+    public function test_sans_pv_rattache_a_la_campagne_le_dossier_reste_soumis(): void
+    {
+        DB::table('proces_verbaux_import_campagnes')->delete();
+        $this->assertSame('soumis', $this->depot(15)->etat_dossier);
+        $this->assertSame('soumis', $this->depot(5, 'other')->etat_dossier);
+    }
+
+    public function test_validation_differee_attend_le_rattachement_d_un_pv(): void
+    {
+        DB::table('proces_verbaux_import_campagnes')->delete();
+        DB::table('campagne')->update(['date_validation_auto' => today()->addDay()->toDateString()]);
+        $dossier = $this->depot(15);
+        $this->travel(1)->days();
+        $this->assertSame(0, app(DecisionAutomatiqueDossier::class)->traiterValidationsDifferees());
+        $this->assertSame('soumis', $dossier->fresh()->etat_dossier);
+        $this->assertNull(DB::table('campagne')->value('validation_auto_effectuee_at'));
+        // PV rattaché : le lot est décidé au passage suivant.
+        $this->rattacherPv();
+        $this->assertSame(1, app(DecisionAutomatiqueDossier::class)->traiterValidationsDifferees());
+        $this->assertSame('eligible', $dossier->fresh()->etat_dossier);
     }
 
     public function test_sans_bareme_actif_le_dossier_reste_soumis(): void

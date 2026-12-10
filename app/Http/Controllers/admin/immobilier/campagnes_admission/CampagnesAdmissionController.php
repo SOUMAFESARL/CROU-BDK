@@ -831,7 +831,7 @@ class CampagnesAdmissionController extends Controller
      * les listes peuvent alors être téléchargées, les demandes validées passent dans « Admis à loger » et les étudiants
      * peuvent consulter leur résultat (`ResultatsAdmission`). Aucun message n'est envoyé.
      * La date de clôture de la campagne doit être dépassée ; sinon la campagne est d'abord terminée avec le motif
-     * donné (`motif_terminaison`, obligatoire dans ce cas) : sa clôture est ramenée à la veille.
+     * donné (`motif_terminaison`, obligatoire dans ce cas) : elle est close à l'instant, juste avant la publication.
      */
     public function publierListeDefinitive(Request $request, string $volet, \App\Http\Services\Eligibilite\ResultatsAdmission $resultats)
     {
@@ -874,7 +874,7 @@ class CampagnesAdmissionController extends Controller
                 if ($motif === '') {
                     throw ValidationException::withMessages(['motif_terminaison' => 'La campagne est encore en cours (clôture le '.$verrou->periode_fin->format('d/m/Y').') : indiquez le motif de sa terminaison pour publier les listes.']);
                 }
-                $terminee = $this->campagneService->terminerCampagne($verrou, $motif, (string) $admin?->getKey())->periode_fin;
+                $terminee = $this->campagneService->terminerCampagne($verrou, $motif, (string) $admin?->getKey())->terminee_at;
             }
 
             $date = now();
@@ -891,11 +891,13 @@ class CampagnesAdmissionController extends Controller
             DB::table('publication_liste_definitive')->upsert($publications, ['campagne_id', 'liste', 'volet'], ['date_publication', 'publiee_par', 'updated_at']);
 
             $bilan = $resultats->publier($campagne, $etats->flatMap(fn (array $etat) => $etat['a_publier'])->unique()->values()->all(), $population, $classement);
+            // Les étudiants consultent leur résultat dès la publication (page `/resultats`).
+            $bilan['visible'] = $resultats->rendreVisible((string) $campagne->getKey(), $admin?->name);
 
             return [$etats->keys()->all(), $bilan, $terminee];
         }, 3);
 
-        $message = ($terminee ? 'Campagne terminée (clôture au '.$terminee->format('d/m/Y').'). ' : '').match ($publiees) {
+        $message = ($terminee ? 'Campagne terminée le '.$terminee->format('d/m/Y').' à '.$terminee->format('H:i').'. ' : '').match ($publiees) {
             ['validees'] => 'Liste des demandes validées publiée : elle peut être téléchargée.',
             ['attente'] => 'File d’attente publiée : elle peut être téléchargée.',
             default => 'Liste des demandes validées et file d’attente publiées : elles peuvent être téléchargées.',
@@ -909,9 +911,9 @@ class CampagnesAdmissionController extends Controller
                     1 => ' 1 étudiant passe dans « Admis à loger ».',
                     default => ' '.$bilan['admis'].' étudiants passent dans « Admis à loger ».',
                 }
-                .(in_array((string) $campagne->getKey(), $resultats->campagnesVisibles(), true)
-                    ? ' Les étudiants peuvent consulter leur résultat sur la plateforme.'
-                    : ' Pour que les étudiants consultent leur résultat, cochez cette campagne dans le menu « Résultats d’admission ».')
+                .($bilan['visible']
+                    ? ' Les résultats sont visibles : les étudiants peuvent consulter leur résultat sur la plateforme.'
+                    : ' Les résultats ne sont pas encore consultables : la base de données doit être mise à jour.')
                 .($bilan['bloques'] !== [] ? ' Non admis à loger : '.implode(' ; ', $bilan['bloques']) : ''));
     }
 
@@ -1867,7 +1869,7 @@ class CampagnesAdmissionController extends Controller
                             'destroy' => $lien('admin.hebergement.campagnes_admission.destroy_campagne', $campagne),
                             'lienDemande' => $campagne->estSuspendue() ? null : $lien('admin.hebergement.campagnes_admission.lien_demande_campagne', $campagne),
                             // Suspension proposée tant que la campagne n'est pas terminée ; reprise d'une campagne suspendue.
-                            'suspendre' => !$campagne->estSuspendue() && ($campagne->periode_fin === null || $campagne->periode_fin->gte(today()))
+                            'suspendre' => !$campagne->estSuspendue() && ($campagne->periode_fin === null || ! $campagne->clotureDepassee())
                                 ? $lien('admin.hebergement.campagnes_admission.suspendre_campagne', $campagne) : null,
                             'reprendre' => $campagne->estSuspendue() ? $lien('admin.hebergement.campagnes_admission.reprendre_campagne', $campagne) : null,
                             'criteres' => $voirCriteres ? $vueCriteres->lienPage($admin, $campagne) : null,

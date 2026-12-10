@@ -36,6 +36,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         (require database_path('migrations/2026_11_24_000004_add_body_html_to_admission_result_deliveries.php'))->up();
         (require database_path('migrations/2026_10_14_000002_create_etudiant_password_reset_tokens_table.php'))->up();
         (require database_path('migrations/2026_11_25_000002_create_resultats_admission_table.php'))->up();
+        (require database_path('migrations/2026_11_25_000003_create_resultats_visibilite_table.php'))->up();
         Schema::table('admission_derogations', function (Blueprint $t) {
             $t->string('etudiant_id')->nullable();
             $t->string('campagne_id')->nullable();
@@ -49,6 +50,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         DB::table('etudiants')->update(['statut_inscription' => 'demande']);
         DB::table('etudiants')->where('id_etudiant', 'student')->update(['name' => 'Konan Awa', 'matricule' => 'M-001']);
         $this->dossier();
+        $this->rattacherPv();
     }
 
     /** Admin qui voit les admissions sans les données personnelles ni les documents (et, par défaut, sans l'historique). */
@@ -272,6 +274,30 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame('recevables', $this->page('liste', ['etat' => 'en_attente'])['props']['etat']);
         $this->assertSame('rejetees', $this->page('liste', ['etat' => 'annuler'])['props']['etat']);
         $this->assertSame('toutes', $this->page('liste', ['etat' => 'nouvelles_demandes'])['props']['etat']);
+    }
+
+    public function test_sans_pv_rattache_ni_validation_ni_rejet_automatique(): void
+    {
+        $this->agentEligibilite();
+        $demande = DB::table('demande')->where('etudiant_id', 'student');
+        $ids = fn (string $etat) => collect($this->page('liste', ['etat' => $etat])['props']['dossiers']['data'])->pluck('id')->all();
+        DB::table('proces_verbaux_import_campagnes')->delete();
+
+        // Critère non conforme (9/20) ou tous conformes (12/20) : la demande reste dans « Toutes les demandes ».
+        $demande->update(['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'moyenne' => 9]);
+        $this->assertSame([], $ids('rejetees'));
+        $demande->update(['moyenne' => 12]);
+        $this->assertSame([], $ids('recevables'));
+        $this->assertSame(['student'], $ids('toutes'));
+
+        // Une demande validée par un agent garde sa place dans la décision de la commission.
+        $demande->update(['etat_dossier' => 'eligible']);
+        $this->assertSame(1, $this->page('liste', ['etat' => 'toutes'])['props']['stats']['validees']);
+
+        // PV rattaché : le classement automatique reprend.
+        $demande->update(['etat_dossier' => 'soumis']);
+        $this->rattacherPv();
+        $this->assertSame(['student'], $ids('recevables'));
     }
 
     public function test_liste_provisoire_limitee_aux_places_fois_la_liste_elargie(): void
@@ -1134,7 +1160,9 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         // Publication : le téléchargement apparaît, le bouton « Publier » disparaît. Aucun message n'est envoyé.
         \Illuminate\Support\Facades\Mail::fake();
         $this->post($publier)->assertRedirect(route('admin.hebergement.campagnes_admission.admission', ['etat' => 'definitives']))->assertSessionHasNoErrors()
-            ->assertSessionHas('success', fn ($message) => str_contains($message, '2 étudiants passent dans « Admis à loger »'));
+            ->assertSessionHas('success', fn ($message) => str_contains($message, '2 étudiants passent dans « Admis à loger »') && str_contains($message, 'Les résultats sont visibles'));
+        // Les résultats de la campagne deviennent visibles sur la page publique, sans passer par le menu « Résultats d'admission ».
+        $this->assertSame(['campaign'], DB::table('resultats_visibilite')->pluck('campagne_id')->all());
         \Illuminate\Support\Facades\Mail::assertNothingSent();
         $this->assertSame(0, DB::table('admission_result_deliveries')->count());
         // Les demandes validées passent dans « Admis à loger » et restent dans la liste définitive, avec leurs rangs.
@@ -1232,15 +1260,18 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame(0, DB::table('publication_liste_definitive')->count());
         $this->assertNull(DB::table('campagne')->value('terminee_at'));
 
-        // Avec un motif : la campagne est terminée (clôture à la veille, statut inchangé), puis les listes sont publiées.
+        // Avec un motif : la campagne est close à l'instant (clôture le jour même, statut inchangé), puis les listes sont publiées.
         $this->post($publier, ['motif_terminaison' => 'Places attribuées, commission tenue.'])->assertRedirect()->assertSessionHasNoErrors()
-            ->assertSessionHas('success', fn ($message) => str_starts_with($message, 'Campagne terminée (clôture au '.today()->subDay()->format('d/m/Y').').'));
+            ->assertSessionHas('success', fn ($message) => str_starts_with($message, 'Campagne terminée le '.today()->format('d/m/Y').' à '));
         $campagne = DB::table('campagne')->first();
-        $this->assertSame([today()->subDay()->toDateString(), 'Places attribuées, commission tenue.', 'limite', 'active'],
+        $this->assertSame([today()->toDateString(), 'Places attribuées, commission tenue.', 'limite', 'active'],
             [\Carbon\Carbon::parse($campagne->periode_fin)->toDateString(), $campagne->motif_terminaison, $campagne->terminee_par, $campagne->statut]);
         $this->assertNotNull($campagne->terminee_at);
         $this->assertSame(1, DB::table('publication_liste_definitive')->count());
         $this->assertNull($liste('definitives')['classement']['publication']['cloture']);
+        // Close dès la terminaison, bien que la clôture enregistrée soit aujourd'hui : plus aucune demande acceptée.
+        $this->assertTrue(\App\Models\Campagne::first()->clotureDepassee());
+        $this->assertFalse(\App\Models\Campagne::admissionsOuvertes()->exists());
     }
 
     public function test_mise_en_attente_par_la_commission(): void

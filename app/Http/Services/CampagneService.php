@@ -195,7 +195,7 @@ class CampagneService
         if ($campagne->estSuspendue()) {
             throw ValidationException::withMessages(['campagne' => 'Cette campagne est déjà suspendue.']);
         }
-        if ($campagne->periode_fin !== null && $campagne->periode_fin->lt(today())) {
+        if ($campagne->periode_fin !== null && $campagne->clotureDepassee()) {
             throw ValidationException::withMessages(['campagne' => 'Cette campagne est terminée : elle ne peut pas être suspendue.']);
         }
 
@@ -218,8 +218,9 @@ class CampagneService
 
     /**
      * Termine une campagne avant sa date de clôture (publication des listes définitives) : motif obligatoire ; la
-     * clôture est ramenée à la veille, les demandes ne sont plus acceptées. Le statut enregistré ne change pas (comme
-     * à la fin normale d'une campagne) : l'entrée en résidence des admis reste rattachée à la campagne.
+     * clôture est ramenée au jour même et la campagne est close dès cet instant (`terminee_at`) : plus aucune demande
+     * n'est acceptée. Le statut enregistré ne change pas (comme à la fin normale d'une campagne) : l'entrée en
+     * résidence des admis reste rattachée à la campagne.
      */
     public function terminerCampagne(Campagne $campagne, string $motif, ?string $auteur = null): Campagne
     {
@@ -229,13 +230,12 @@ class CampagneService
         if (!\Illuminate\Support\Facades\Schema::hasColumn('campagne', 'motif_terminaison')) {
             throw ValidationException::withMessages(['motif_terminaison' => 'La terminaison d’une campagne n’est pas encore disponible : la base de données doit être mise à jour.']);
         }
-        $veille = today()->subDay();
-        if ($campagne->periode_debut !== null && $veille->lt($campagne->periode_debut)) {
-            throw ValidationException::withMessages(['motif_terminaison' => 'La campagne a ouvert le '.$campagne->periode_debut->format('d/m/Y').' : elle ne peut être terminée qu’à partir du lendemain de son ouverture.']);
+        if ($campagne->periode_debut !== null && today()->lt($campagne->periode_debut)) {
+            throw ValidationException::withMessages(['motif_terminaison' => 'La campagne ouvre le '.$campagne->periode_debut->format('d/m/Y').' : elle ne peut pas être terminée avant son ouverture.']);
         }
 
         $campagne->update([
-            'periode_fin' => $veille->toDateString(),
+            'periode_fin' => today()->toDateString(),
             'terminee_at' => now(),
             'motif_terminaison' => trim($motif),
             'terminee_par' => $auteur,

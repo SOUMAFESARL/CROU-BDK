@@ -26,7 +26,7 @@ const TOUS = 'tous';
 
 const COLONNES_IMPORT: ColonneImport[] = [
     { nom: 'nom', requise: true, aide: 'Nom de la filière (ex. Mathématiques-Informatique).' },
-    { nom: 'departement', aide: 'Nom ou abréviation d’un département déjà enregistré.' },
+    { nom: 'departement', aide: 'Nom ou abréviation du département, créé s’il n’existe pas. « Nom (SIGLE) » renseigne aussi son abréviation.' },
     { nom: 'description', aide: 'Description libre.' },
 ];
 

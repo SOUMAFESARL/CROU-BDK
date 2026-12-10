@@ -79,9 +79,9 @@ trait ImportReferentiel
     }
 
     /** Retour sur la liste : succès simple, ou rapport des lignes refusées affiché dans une fenêtre. */
-    private function retourImport(int $crees, int $misAJour, int $inchangees, array $refusees): RedirectResponse
+    private function retourImport(int $crees, int $misAJour, int $inchangees, array $refusees, string $complement = ''): RedirectResponse
     {
-        $message = $crees.' ligne(s) ajoutée(s), '.$misAJour.' mise(s) à jour, '.$inchangees.' déjà à jour.';
+        $message = trim($crees.' ligne(s) ajoutée(s), '.$misAJour.' mise(s) à jour, '.$inchangees.' déjà à jour. '.$complement);
         if (! $refusees) {
             return back()->with('success', 'Import terminé : '.$message);
         }

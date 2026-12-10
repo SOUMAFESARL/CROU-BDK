@@ -189,7 +189,12 @@ class Campagne extends Model
         return $query
             ->where('statut', 'active')
             ->whereDate('periode_debut', '<=', today())
-            ->whereDate('periode_fin', '>=', today());
+            ->whereDate('periode_fin', '>=', today())
+            // Terminée le jour de sa clôture (publication des listes définitives) : fermée depuis `terminee_at`.
+            ->when(
+                \Illuminate\Support\Facades\Schema::hasColumn('campagne', 'terminee_at'),
+                fn ($q) => $q->where(fn ($q) => $q->whereNull('terminee_at')->orWhereRaw('DATE(terminee_at) <> DATE(periode_fin)')),
+            );
     }
 
     /**
@@ -214,12 +219,24 @@ class Campagne extends Model
     }
 
     /**
-     * Date de clôture dépassée (le jour de clôture compte encore dans la campagne). Sans date de clôture, rien
-     * n'est attendu. Condition de la publication des listes définitives.
+     * Date de clôture dépassée (le jour de clôture compte encore dans la campagne, sauf campagne terminée ce jour-là :
+     * elle est close depuis l'heure de sa terminaison). Sans date de clôture, rien n'est attendu. Condition de la
+     * publication des listes définitives.
      */
     public function clotureDepassee(): bool
     {
-        return $this->periode_fin === null || today()->gt($this->periode_fin);
+        return $this->periode_fin === null || today()->gt($this->periode_fin) || $this->fermeeParTerminaison();
+    }
+
+    /**
+     * Campagne terminée avant la fin de son dernier jour (publication des listes définitives) : la clôture enregistrée
+     * est le jour de la terminaison et plus aucune demande n'est acceptée depuis `terminee_at`. Une clôture modifiée
+     * depuis (autre date) l'emporte.
+     */
+    public function fermeeParTerminaison(): bool
+    {
+        return $this->terminee_at !== null && $this->periode_fin !== null
+            && $this->terminee_at->isSameDay($this->periode_fin) && now()->gte($this->terminee_at);
     }
 
     /** Validation automatique différée : la date fixée par l'admin n'est pas encore atteinte. */
@@ -372,6 +389,10 @@ class Campagne extends Model
     {
         if (empty($this->periode_debut) || empty($this->periode_fin)) {
             return 'brouillon';
+        }
+
+        if ($this->fermeeParTerminaison()) {
+            return 'terminer';
         }
 
         $aujourdhui = Carbon::now();

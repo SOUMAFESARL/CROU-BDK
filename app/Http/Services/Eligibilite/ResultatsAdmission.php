@@ -248,6 +248,25 @@ class ResultatsAdmission
             ? DB::table(self::TABLE_VISIBILITE)->pluck('campagne_id')->map(fn ($id) => (string) $id)->all() : [];
     }
 
+    /**
+     * Rend visibles sur la page publique les résultats de la campagne (publication des listes définitives), sans toucher
+     * aux autres campagnes cochées.
+     *
+     * @return bool faux : la visibilité n'est pas encore disponible (base de données à mettre à jour)
+     */
+    public function rendreVisible(string $campagneId, ?string $auteur): bool
+    {
+        if (! Schema::hasTable(self::TABLE_VISIBILITE)) {
+            return false;
+        }
+        DB::table(self::TABLE_VISIBILITE)->upsert(
+            [['campagne_id' => $campagneId, 'modifie_par' => $auteur, 'created_at' => now(), 'updated_at' => now()]],
+            ['campagne_id'], ['modifie_par', 'updated_at'],
+        );
+
+        return true;
+    }
+
     /** @param  list<string>  $campagnes  campagnes visibles, à la place des précédentes ; aucune : page masquée */
     public function definirCampagnesVisibles(array $campagnes, ?string $auteur): void
     {
