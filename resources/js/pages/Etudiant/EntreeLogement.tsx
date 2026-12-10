@@ -75,7 +75,7 @@ export default function EntreeLogement({ prochainRendezVous, rendezVous, contrat
                 <StatCard label="Notifications" value={pagination.total} tone="blue" className="col-span-2 lg:col-span-1" />
             </div>
 
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+            <div className="flex w-full flex-col gap-5">
                 <Panneau id="rendez-vous" surtitre="Accueil" titre="Mon rendez-vous d’entrée">
                     {prochainRendezVous ? (
                         <div className="rounded-brand border border-secondary/40 bg-soft p-4">

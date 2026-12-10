@@ -52,10 +52,15 @@ type StatCardProps = {
     compact?: boolean;
     /** Carte cliquable (ouvre le détail de l’indicateur) : rendue comme un bouton. */
     onClick?: () => void;
+    /**
+     * Carte servant de filtre (le tableau affiche les données de l’indicateur) : état sélectionné.
+     * Sans valeur, la carte cliquable ouvre une fenêtre de détail.
+     */
+    selected?: boolean;
 };
 
 /** Carte KPI compacte et teintée, utilisée en tête des pages d’administration. */
-export function StatCard({ label, value, tone, extra, highlight = false, children, className, compact = false, onClick }: StatCardProps) {
+export function StatCard({ label, value, tone, extra, highlight = false, children, className, compact = false, onClick, selected }: StatCardProps) {
     const colors = KPI_TONES[tone];
     const classes = cn('flex items-center rounded-md border p-3.5', colors.card, className);
 
@@ -85,15 +90,18 @@ export function StatCard({ label, value, tone, extra, highlight = false, childre
     );
 
     if (onClick) {
+        const filtre = selected !== undefined;
+
         return (
             <button
                 type="button"
                 onClick={onClick}
-                aria-haspopup="dialog"
-                title={`Voir le détail : ${label}`}
+                {...(filtre ? { 'aria-pressed': selected } : { 'aria-haspopup': 'dialog' as const })}
+                title={filtre ? `Afficher : ${label}` : `Voir le détail : ${label}`}
                 className={cn(
                     classes,
-                    'group w-full cursor-pointer text-left transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
+                    'group w-full cursor-pointer text-left transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
+                    selected && 'shadow-md ring-2 ring-current/40',
                 )}
             >
                 {contenu}

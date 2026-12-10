@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { ArrowLeftRight, ArrowRight, ChartColumn, Download, Eye, History, PenLine, Plus, Search, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Download, Eye, FileSpreadsheet, PenLine, Plus, Printer, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -7,68 +7,61 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { DetailsDialog, libelleMotif, NouvelleDialog, TraiterDialog, TYPES, type ChambreLibre, type ReaffectationLigne, type Resident } from '@/components/reaffectations/shared';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard } from '@/components/ui/stat-card';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
-type Onglet = '' | 'a_traiter' | 'attente_accord' | 'executees' | 'closes';
+type Onglet = '' | 'a_traiter' | 'acceptees' | 'refusees';
 type Filtres = { onglet: Onglet; type: string; motif: string; cite: string; annee: number | null; q: string };
-
-type Bilan = {
-    annee: number;
-    total: number;
-    types: Record<'reaffectation' | 'permutation', number>;
-    motifs: Record<string, number>;
-    cites: { id: string; cite: string; total: number; motifs: Record<string, number> }[];
-};
 
 type Props = {
     reaffectations: Paginated<ReaffectationLigne>;
     compteurs: Record<Onglet, number>;
     filters: Filtres;
-    bilan: Bilan;
-    annees: number[];
-    cites: { id: string; nom: string }[];
     types: Record<string, string>;
     motifs: Record<string, string>;
     chambres: ChambreLibre[];
     residents: Resident[];
-    urls: { index: string; store: string | null; export: string | null };
+    urls: { index: string; store: string | null; export: { csv: string; pdf: string } | null };
 };
 
 const TOUS = 'tous';
 
-const ONGLETS: { cle: Onglet; label: string }[] = [
-    { cle: '', label: 'Toutes' },
-    { cle: 'a_traiter', label: 'À traiter' },
-    { cle: 'attente_accord', label: 'Accord attendu' },
-    { cle: 'executees', label: 'Exécutées' },
-    { cle: 'closes', label: 'Rejetées ou annulées' },
+/** Indicateurs du haut de page : chacun filtre le tableau sur ses demandes. */
+const INDICATEURS: { cle: Onglet; label: string; tone: 'blue' | 'amber' | 'green' | 'red' }[] = [
+    { cle: '', label: 'Toutes les demandes', tone: 'blue' },
+    { cle: 'a_traiter', label: 'À traiter', tone: 'amber' },
+    { cle: 'acceptees', label: 'Demandes acceptées', tone: 'green' },
+    { cle: 'refusees', label: 'Demandes refusées', tone: 'red' },
 ];
 
-/** Réaffectations dans une nouvelle chambre et permutations : demandes à traiter, décisions du service, historique et bilan annuel. */
-export default function ReaffectationsIndex({ reaffectations, compteurs, filters, bilan, annees, cites, motifs, chambres, residents, urls }: Props) {
-    const [vue, setVue] = useState<'historique' | 'bilan'>(() =>
-        typeof window !== 'undefined' && new URL(window.location.href).searchParams.get('vue') === 'bilan' ? 'bilan' : 'historique',
-    );
+/** Réaffectations dans une nouvelle chambre et permutations : demandes à traiter, décisions du service et historique. */
+export default function ReaffectationsIndex({ reaffectations, compteurs, filters, motifs, chambres, residents, urls }: Props) {
     const [aTraiter, setATraiter] = useState<ReaffectationLigne | null>(null);
     const [details, setDetails] = useState<ReaffectationLigne | null>(null);
     const [nouvelle, setNouvelle] = useState(false);
     const [recherche, setRecherche] = useState(filters.q);
     const premierRendu = useRef(true);
+    // Rechargement du tableau en cours (indicateur, recherche, type) : le tableau s'estompe le temps de la réponse.
+    const [chargement, setChargement] = useState(false);
 
     const filtrer = (valeurs: Partial<Filtres>) => {
-        const suivants = { ...filters, q: recherche.trim(), ...valeurs, vue: vue === 'bilan' ? 'bilan' : '' };
-        router.get(urls.index, Object.fromEntries(Object.entries(suivants).filter(([, valeur]) => valeur)), { preserveState: true, preserveScroll: true, replace: true });
+        const suivants = { ...filters, q: recherche.trim(), ...valeurs, motif: '', cite: '', annee: null };
+        router.get(urls.index, Object.fromEntries(Object.entries(suivants).filter(([, valeur]) => valeur)), {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            onStart: () => setChargement(true),
+            onFinish: () => setChargement(false),
+        });
     };
-    const filtreActif = Boolean(filters.type || filters.motif || filters.cite || filters.annee || filters.q);
+    const filtreActif = Boolean(filters.type || filters.q);
 
     // Recherche lancée 350 ms après la dernière frappe.
     useEffect(() => {
@@ -80,14 +73,6 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
         const minuteur = window.setTimeout(() => filtrer({}), 350);
         return () => window.clearTimeout(minuteur);
     }, [recherche]);
-
-    const changerVue = (valeur: string) => {
-        setVue(valeur as 'historique' | 'bilan');
-        const url = new URL(window.location.href);
-        if (valeur === 'bilan') url.searchParams.set('vue', 'bilan');
-        else url.searchParams.delete('vue');
-        window.history.replaceState(window.history.state, '', url);
-    };
 
     const colonnes: DataTableColumn<ReaffectationLigne>[] = [
         {
@@ -176,115 +161,99 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
         <AdminLayout title="Réaffectations et permutations">
             <PageHeader
                 title="Réaffectations et permutations"
-                description="Changements de chambre pour raison de santé ou conflit entre colocataires : demandes des étudiants, décisions du service et bilan annuel."
-                actions={
-                    <>
-                        {urls.export && (
-                            <a href={urls.export} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
-                                <Download {...ICON} aria-hidden /> Exporter (CSV)
-                            </a>
-                        )}
-                        {urls.store && (
-                            <Button size="sm" className="h-10 px-4" onClick={() => setNouvelle(true)}>
-                                <Plus {...ICON} aria-hidden /> Nouvelle réaffectation
-                            </Button>
-                        )}
-                    </>
+                separator
+                // Sur la ligne du titre, séparateur conservé sous l'en-tête.
+                aside={
+                    urls.store && (
+                        <Button size="sm" className="h-10 px-4" onClick={() => setNouvelle(true)}>
+                            <Plus {...ICON} aria-hidden /> Nouvelle réaffectation
+                        </Button>
+                    )
                 }
             />
 
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="À traiter" value={nombre(compteurs.a_traiter)} tone="amber" highlight={compteurs.a_traiter > 0} extra={compteurs.a_traiter > 0 ? 'Décision attendue' : undefined} />
-                <StatCard label="Accord de l’autre étudiant attendu" value={nombre(compteurs.attente_accord)} tone="blue" />
-                <StatCard label={`Exécutées en ${bilan.annee}`} value={nombre(bilan.total)} tone="green" />
-                <StatCard label={`Permutations en ${bilan.annee}`} value={nombre(bilan.types.permutation)} tone="plum" extra={`${nombre(bilan.types.reaffectation)} réaffectation(s)`} />
+                {INDICATEURS.map(({ cle, label, tone }) => (
+                    <StatCard
+                        key={cle || 'toutes'}
+                        label={label}
+                        value={nombre(compteurs[cle] ?? 0)}
+                        tone={tone}
+                        // Clic sur un indicateur : le tableau n'affiche plus que ses demandes.
+                        selected={filters.onglet === cle}
+                        onClick={() => filtrer({ onglet: cle })}
+                        highlight={cle === 'a_traiter' && compteurs.a_traiter > 0}
+                        extra={cle === 'a_traiter' && compteurs.a_traiter > 0 ? 'Décision attendue' : undefined}
+                    />
+                ))}
             </div>
 
-            <Tabs value={vue} onValueChange={changerVue} className="mb-4">
-                <TabsList aria-label="Vues">
-                    <TabsTrigger value="historique">
-                        <History {...ICON} aria-hidden /> Historique
-                    </TabsTrigger>
-                    <TabsTrigger value="bilan">
-                        <ChartColumn {...ICON} aria-hidden /> Bilan par motif et par cité
-                    </TabsTrigger>
-                </TabsList>
-            </Tabs>
-
-            {vue === 'historique' ? (
-                <>
-                    <Tabs value={filters.onglet || TOUS} onValueChange={(valeur) => filtrer({ onglet: valeur === TOUS ? '' : (valeur as Onglet) })} className="mb-4">
-                        <TabsList aria-label="Demandes par statut">
-                            {ONGLETS.map((onglet) => (
-                                <TabsTrigger key={onglet.cle || TOUS} value={onglet.cle || TOUS} className="focus-visible:ring-0">
-                                    {onglet.label}
-                                    <span className="rounded-sm bg-surface px-1.5 text-xs text-muted tabular-nums">{nombre(compteurs[onglet.cle] ?? 0)}</span>
-                                </TabsTrigger>
-                            ))}
-                        </TabsList>
-                    </Tabs>
-
-                    <div className="rounded-brand border bg-white">
-                        <DataTable
-                            columns={colonnes}
-                            data={reaffectations}
-                            rowKey={(r) => r.id}
-                            toolbar={
-                                <>
-                                    <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                                        <Input
-                                            type="search"
-                                            aria-label="Rechercher"
-                                            placeholder="Nom, matricule ou n° de demande"
-                                            icon={<Search />}
-                                            value={recherche}
-                                            onChange={(event) => setRecherche(event.target.value)}
-                                            className="h-10"
-                                        />
-                                        <Filtre libelle="Tous les types" aria="Filtrer par type" valeur={filters.type} options={TYPES} onChange={(type) => filtrer({ type })} />
-                                        <Filtre libelle="Tous les motifs" aria="Filtrer par motif" valeur={filters.motif} options={motifs} onChange={(motif) => filtrer({ motif })} />
-                                        <Filtre
-                                            libelle="Toutes les cités"
-                                            aria="Filtrer par cité de départ"
-                                            valeur={filters.cite}
-                                            options={Object.fromEntries(cites.map((c) => [c.id, c.nom]))}
-                                            onChange={(cite) => filtrer({ cite })}
-                                        />
-                                        <Filtre
-                                            libelle="Toutes les années"
-                                            aria="Filtrer par année de la demande"
-                                            valeur={filters.annee ? String(filters.annee) : ''}
-                                            options={Object.fromEntries(annees.map((a) => [String(a), String(a)]))}
-                                            onChange={(annee) => filtrer({ annee: annee ? Number(annee) : null })}
-                                        />
-                                    </div>
-                                    {filtreActif && (
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-10"
-                                            onClick={() => {
-                                                setRecherche('');
-                                                filtrer({ type: '', motif: '', cite: '', annee: null, q: '' });
-                                            }}
-                                        >
-                                            <X className="size-4" aria-hidden /> Réinitialiser
+            <div
+                aria-busy={chargement}
+                className={cn('lignes-en-fondu rounded-brand border bg-white [&_table]:transition-opacity [&_table]:duration-200', chargement && '[&_table]:opacity-50')}
+            >
+                <DataTable
+                    columns={colonnes}
+                    data={reaffectations}
+                    rowKey={(r) => r.id}
+                    toolbar={
+                        <>
+                            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_14rem] lg:max-w-2xl">
+                                <Input
+                                    type="search"
+                                    aria-label="Rechercher"
+                                    placeholder="Nom, matricule ou n° de demande"
+                                    icon={<Search />}
+                                    value={recherche}
+                                    onChange={(event) => setRecherche(event.target.value)}
+                                    className="h-10"
+                                />
+                                <Filtre libelle="Tous les types" aria="Filtrer par type" valeur={filters.type} options={TYPES} onChange={(type) => filtrer({ type })} />
+                            </div>
+                            {filtreActif && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-10"
+                                    onClick={() => {
+                                        setRecherche('');
+                                        filtrer({ type: '', q: '' });
+                                    }}
+                                >
+                                    <X className="size-4" aria-hidden /> Réinitialiser
+                                </Button>
+                            )}
+                            {urls.export && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button variant="outline" size="sm" className="h-10 px-4 sm:ml-auto">
+                                            <Download {...ICON} aria-hidden /> Exporter
                                         </Button>
-                                    )}
-                                </>
-                            }
-                            emptyMessage={
-                                <span className="flex flex-col items-center gap-2">
-                                    <ArrowLeftRight {...ICON} aria-hidden />
-                                    {filtreActif ? 'Aucune demande ne correspond à ces filtres.' : 'Aucune réaffectation ni permutation pour ce statut.'}
-                                </span>
-                            }
-                        />
-                    </div>
-                </>
-            ) : (
-                <BilanAnnuel bilan={bilan} annees={annees} motifs={motifs} onAnnee={(annee) => filtrer({ annee })} />
-            )}
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" className="w-52">
+                                        <DropdownMenuItem asChild className="cursor-pointer">
+                                            <a href={urls.export.csv} download>
+                                                <FileSpreadsheet aria-hidden /> Exporter (CSV)
+                                            </a>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem asChild className="cursor-pointer">
+                                            <a href={urls.export.pdf} target="_blank" rel="noopener">
+                                                <Printer aria-hidden /> Imprimer / PDF
+                                            </a>
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
+                        </>
+                    }
+                    emptyMessage={
+                        <span className="flex flex-col items-center gap-2">
+                            <ArrowLeftRight {...ICON} aria-hidden />
+                            {filtreActif || filters.onglet ? 'Aucune demande ne correspond à ces critères.' : 'Aucune réaffectation ni permutation enregistrée.'}
+                        </span>
+                    }
+                />
+            </div>
 
             <TraiterDialog ligne={aTraiter} chambres={chambres} motifs={motifs} onClose={() => setATraiter(null)} />
             <DetailsDialog ligne={details} motifs={motifs} onClose={() => setDetails(null)} />
@@ -308,92 +277,5 @@ function Filtre({ libelle, aria, valeur, options, onChange }: { libelle: string;
                 ))}
             </SelectContent>
         </Select>
-    );
-}
-
-/** Réaffectations exécutées pendant l'année : nombre par motif et par cité de départ (bilan annuel du S/DAL). */
-function BilanAnnuel({ bilan, annees, motifs, onAnnee }: { bilan: Bilan; annees: number[]; motifs: Record<string, string>; onAnnee: (annee: number) => void }) {
-    const codes = Object.keys(motifs);
-
-    return (
-        <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-                <div className="w-48">
-                    <label htmlFor="bilan-annee" className="mb-1.5 block text-sm font-medium text-gray-800">
-                        Année d’exécution
-                    </label>
-                    <Select value={String(bilan.annee)} onValueChange={(valeur) => onAnnee(Number(valeur))}>
-                        <SelectTrigger id="bilan-annee" className="h-10">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {annees.map((annee) => (
-                                <SelectItem key={annee} value={String(annee)}>
-                                    {annee}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Total exécuté" value={nombre(bilan.total)} tone="green" />
-                {codes.map((code, index) => (
-                    <StatCard key={code} label={motifs[code]} value={nombre(bilan.motifs[code] ?? 0)} tone={(['amber', 'blue', 'plum'] as const)[index % 3]} />
-                ))}
-            </div>
-
-            <div className="overflow-x-auto rounded-brand border bg-white">
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>Cité de départ</TableHead>
-                            {codes.map((code) => (
-                                <TableHead key={code} className="text-right">
-                                    {motifs[code]}
-                                </TableHead>
-                            ))}
-                            <TableHead className="text-right">Total</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {bilan.cites.length === 0 ? (
-                            <TableRow>
-                                <TableCell colSpan={codes.length + 2} className="py-8 text-center text-sm text-muted">
-                                    Aucune réaffectation ni permutation exécutée en {bilan.annee}.
-                                </TableCell>
-                            </TableRow>
-                        ) : (
-                            <>
-                                {bilan.cites.map((ligne) => (
-                                    <TableRow key={ligne.id || 'sans-cite'}>
-                                        <TableCell className="font-medium text-gray-900">{ligne.cite}</TableCell>
-                                        {codes.map((code) => (
-                                            <TableCell key={code} className="text-right tabular-nums">
-                                                {nombre(ligne.motifs[code] ?? 0)}
-                                            </TableCell>
-                                        ))}
-                                        <TableCell className="text-right font-medium tabular-nums">{nombre(ligne.total)}</TableCell>
-                                    </TableRow>
-                                ))}
-                                <TableRow className="bg-surface">
-                                    <TableCell className="font-medium text-gray-900">Total</TableCell>
-                                    {codes.map((code) => (
-                                        <TableCell key={code} className="text-right font-medium tabular-nums">
-                                            {nombre(bilan.motifs[code] ?? 0)}
-                                        </TableCell>
-                                    ))}
-                                    <TableCell className="text-right font-medium tabular-nums">{nombre(bilan.total)}</TableCell>
-                                </TableRow>
-                            </>
-                        )}
-                    </TableBody>
-                </Table>
-            </div>
-            <p className="text-xs text-muted">
-                Une permutation compte pour une opération, rattachée à la cité du demandeur. Réaffectations : {nombre(bilan.types.reaffectation)} · permutations : {nombre(bilan.types.permutation)}.
-            </p>
-        </div>
     );
 }

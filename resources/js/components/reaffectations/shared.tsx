@@ -304,7 +304,7 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
                         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                             <Info libelle="Chambre actuelle" valeur={ligne?.chambre_origine} />
                             {ligne?.prise_en_charge && <Info libelle="Prise en charge souhaitée" valeur={ligne.prise_en_charge} />}
-                            {permutation && <Info libelle={`Chambre de ${ligne?.tiers?.nom ?? 'l’autre résident'} (accord donné)`} valeur={ligne?.chambre_tiers} />}
+                            {permutation && <Info libelle={`Chambre de ${ligne?.tiers?.nom ?? 'l’autre résident'}`} valeur={ligne?.chambre_tiers} />}
                         </dl>
                         <fieldset>
                             <legend className="mb-2 text-sm font-medium text-gray-800">

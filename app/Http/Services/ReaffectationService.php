@@ -31,8 +31,8 @@ class ReaffectationService
     // -------------------------------------------------------------------------
 
     /**
-     * Demande déposée par un résident. Une permutation attend ensuite l'accord du second étudiant,
-     * retrouvé par son matricule ; une réaffectation part directement au service.
+     * Demande déposée par un résident. Elle part directement au service Accueil et Logements ;
+     * pour une permutation, le second étudiant est retrouvé par son matricule (aucun accord préalable n'est demandé).
      *
      * @param  array{type: string, motif: string, details: string, matricule_tiers?: ?string}  $donnees
      */
@@ -73,33 +73,11 @@ class ReaffectationService
                 'details' => trim((string) $donnees['details']),
                 'prise_en_charge' => $donnees['prise_en_charge'] ?? 'immediate',
                 'date_souhaitee' => ($donnees['prise_en_charge'] ?? null) === 'date' ? ($donnees['date_souhaitee'] ?? null) : null,
-                'statut' => $tiers ? Reaffectation::ATTENTE_ACCORD : Reaffectation::EN_ATTENTE,
+                'statut' => Reaffectation::EN_ATTENTE,
                 ...$this->origine($assignation),
                 ...($tiers ? $this->tiers($tiers, $assignationTiers) : []),
             ]);
             $this->etape($reaffectation, 'depot', $tiers ? 'Demande de permutation déposée' : 'Demande de réaffectation déposée', 'etudiant', $etudiant);
-
-            return $reaffectation;
-        });
-    }
-
-    /** Réponse du second étudiant à une demande de permutation. */
-    public function repondre(Reaffectation $reaffectation, Etudiant $tiers, bool $accepte, ?string $commentaire = null): Reaffectation
-    {
-        return DB::transaction(function () use ($reaffectation, $tiers, $accepte, $commentaire) {
-            $reaffectation = Reaffectation::whereKey($reaffectation->getKey())->lockForUpdate()->firstOrFail();
-            if ($reaffectation->etudiant_tiers_id !== $tiers->getKey()) {
-                abort(404);
-            }
-            if ($reaffectation->statut !== Reaffectation::ATTENTE_ACCORD) {
-                throw ValidationException::withMessages(['decision' => 'Cette demande de permutation n’attend plus votre réponse.']);
-            }
-            $reaffectation->update([
-                'statut' => $accepte ? Reaffectation::EN_ATTENTE : Reaffectation::REFUS_TIERS,
-                'reponse_tiers_at' => now(),
-            ]);
-            $this->etape($reaffectation, $reaffectation->statut, $accepte ? 'Permutation acceptée par l’autre étudiant' : 'Permutation refusée par l’autre étudiant',
-                'tiers', $tiers, $commentaire);
 
             return $reaffectation;
         });
@@ -138,9 +116,7 @@ class ReaffectationService
         return DB::transaction(function () use ($reaffectation, $donnees, $admin) {
             $reaffectation = Reaffectation::whereKey($reaffectation->getKey())->lockForUpdate()->firstOrFail();
             if ($reaffectation->statut !== Reaffectation::EN_ATTENTE) {
-                throw ValidationException::withMessages(['decision' => $reaffectation->statut === Reaffectation::ATTENTE_ACCORD
-                    ? 'L’autre étudiant n’a pas encore accepté la permutation.'
-                    : 'Cette demande est déjà traitée.']);
+                throw ValidationException::withMessages(['decision' => 'Cette demande est déjà traitée.']);
             }
             $commentaire = filled($donnees['commentaire'] ?? null) ? trim((string) $donnees['commentaire']) : null;
 
@@ -381,7 +357,6 @@ class ReaffectationService
                 Reaffectation::VALIDEE => 'success',
                 Reaffectation::REJETEE, Reaffectation::REFUS_TIERS => 'danger',
                 Reaffectation::ANNULEE => 'neutral',
-                Reaffectation::ATTENTE_ACCORD => 'info',
                 default => 'warning',
             },
         ];

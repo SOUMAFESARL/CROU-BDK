@@ -38,7 +38,7 @@ export default function ApprobationContrat({ contrat, consentement, liens }: App
                 <p className="mt-1 text-sm text-muted">Lisez votre contrat de logement, puis confirmez votre approbation pour obtenir votre rendez-vous d’entrée.</p>
             </header>
 
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+            <div className="flex w-full flex-col gap-5">
                 {!contrat ? (
                     <Panneau surtitre="Logement" titre="Mon contrat de logement">
                         <Notice icone={Info}>

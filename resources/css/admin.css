@@ -85,6 +85,48 @@ body {
     }
 }
 
+/* Tableaux rechargés sur place (indicateurs, filtres) : les nouvelles lignes apparaissent en fondu. */
+@keyframes ligne-en-fondu {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.lignes-en-fondu tbody tr {
+    animation: ligne-en-fondu 0.3s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lignes-en-fondu tbody tr {
+        animation: none;
+    }
+}
+
+/* Espace étudiant : le contenu apparaît en fondu à chaque changement de page (navigation Inertia). */
+@keyframes etudiant-page-enter {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.etudiant-page-enter {
+    animation: etudiant-page-enter 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .etudiant-page-enter {
+        animation: none;
+    }
+}
+
 /* Barre latérale (composant Sidebar de shadcn) aux couleurs de la charte */
 :root {
     --sidebar: #ffffff;

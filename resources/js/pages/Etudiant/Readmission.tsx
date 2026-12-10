@@ -44,7 +44,7 @@ export default function Readmission(props: ReadmissionProps) {
                 <p className="mt-1 text-sm text-muted">Votre compte et vos documents sont conservés. Votre demande sera examinée selon les règles de la campagne.</p>
             </header>
 
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+            <div className="flex w-full flex-col gap-5">
                 {campagnes.length ? (
                     <Formulaire {...props} />
                 ) : (

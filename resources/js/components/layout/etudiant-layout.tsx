@@ -1,4 +1,4 @@
-import { Head, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import { toast } from 'sonner';
@@ -56,11 +56,11 @@ export function EtudiantLayout({ title, children }: EtudiantLayoutProps) {
                                     {groupe.items.map((item) => (
                                         <SidebarMenuItem key={item.href}>
                                             <SidebarMenuButton asChild isActive={item.active} tooltip={item.label} className={BUTTON_CLASS}>
-                                                {/* Le tableau de bord et les autres pages non migrées sont en Blade : lien classique. */}
-                                                <a href={item.href} aria-current={item.active ? 'page' : undefined}>
+                                                {/* Toutes les entrées du menu sont des pages Inertia : navigation sans rechargement complet. */}
+                                                <Link href={item.href} aria-current={item.active ? 'page' : undefined}>
                                                     <MenuIcon name={item.icon} />
                                                     <span>{item.label}</span>
-                                                </a>
+                                                </Link>
                                             </SidebarMenuButton>
                                         </SidebarMenuItem>
                                     ))}
@@ -82,9 +82,9 @@ export function EtudiantLayout({ title, children }: EtudiantLayoutProps) {
                             {accueil && (
                                 <>
                                     <li>
-                                        <a href={accueil.href} className="hover:text-primary">
+                                        <Link href={accueil.href} className="transition-colors hover:text-primary">
                                             Accueil
-                                        </a>
+                                        </Link>
                                     </li>
                                     <li aria-hidden className="flex items-center text-gray-400">
                                         <ChevronRight size={14} strokeWidth={1.25} />
@@ -102,7 +102,7 @@ export function EtudiantLayout({ title, children }: EtudiantLayoutProps) {
                         <UserMenu />
                     </div>
                 </header>
-                <main className="espace-etudiant flex-1 p-4 md:p-6">{children}</main>
+                <main className="espace-etudiant etudiant-page-enter flex-1 p-4 md:p-6">{children}</main>
             </SidebarInset>
         </SidebarProvider>
     );

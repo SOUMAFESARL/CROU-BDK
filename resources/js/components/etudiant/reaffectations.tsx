@@ -1,7 +1,5 @@
-import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeftRight, Check, Eye, Inbox, Loader2, Plus, X, XCircle } from 'lucide-react';
+import { ArrowLeftRight, Eye, Inbox, Loader2, Plus, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { DemandeReaffectation, type FormulaireReaffectation } from '@/components/etudiant/demande-reaffectation';
 import { Vide } from '@/components/etudiant/panneau';
@@ -9,12 +7,9 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Field } from '@/components/ui/field';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Textarea } from '@/components/ui/textarea';
 import { envoyer } from '@/lib/inertia-form';
 import { cn } from '@/lib/utils';
-import { reponsePermutationSchema, type ReponsePermutation } from '@/schemas/reaffectation';
 
 type Ton = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 
@@ -42,14 +37,12 @@ export type Reaffectation = {
     commentaireDecision: string | null;
     executeeLe: string | null;
     etapes: { id: number; libelle: string; date: string | null; auteur: string; commentaire: string | null }[];
-    urls: { annuler: string | null; repondre: string | null };
+    urls: { annuler: string | null };
 };
 
 export type ReaffectationProps = {
     /** Historique de toutes les demandes (en attente comprises), la plus récente d'abord. */
     demandes: Reaffectation[];
-    /** Demandes de permutation reçues, en attente de la réponse de l'étudiant connecté. */
-    recues: Reaffectation[];
     /** Formulaire de nouvelle demande (null si aucune demande n'est possible). */
     formulaire: FormulaireReaffectation | null;
     /** Raison pour laquelle aucune demande ne peut être déposée. */
@@ -58,48 +51,13 @@ export type ReaffectationProps = {
 
 /** Onglet « Réaffectation / permutation » : historique des demandes avec leur statut, formulaire en fenêtre modale. */
 export function ReaffectationsEtudiant({ reaffectation }: { reaffectation: ReaffectationProps }) {
-    const { demandes, recues, formulaire, blocage } = reaffectation;
-    const [reponse, setReponse] = useState<{ demande: Reaffectation; accepte: boolean } | null>(null);
+    const { demandes, formulaire, blocage } = reaffectation;
     const [aAnnuler, setAAnnuler] = useState<Reaffectation | null>(null);
     const [nouvelle, setNouvelle] = useState(false);
     const [suivi, setSuivi] = useState<Reaffectation | null>(null);
 
     return (
         <div className="flex flex-col gap-4">
-            {recues.map((demande) => (
-                <div key={demande.id} className="rounded-brand border border-accent/50 bg-accent/10 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                            <p className="text-xs text-muted">Demande de permutation reçue · {demande.numero}</p>
-                            <p className="text-base font-medium text-gray-900">
-                                {demande.autreEtudiant?.nom ?? 'Un étudiant'}
-                                {demande.autreEtudiant?.matricule && <span className="text-sm font-normal text-muted"> · {demande.autreEtudiant.matricule}</span>}
-                            </p>
-                        </div>
-                        <Badge variant="warning">Réponse attendue</Badge>
-                    </div>
-                    <p className="mt-2 text-sm text-gray-900">Cet étudiant souhaite échanger sa chambre avec la vôtre. Le service Accueil et Logements décidera ensuite.</p>
-                    <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-                        <Info libelle="Votre chambre" valeur={demande.chambreActuelle} />
-                        <Info libelle="Chambre proposée en échange" valeur={demande.chambreProposee} />
-                        <Info libelle="Motif" valeur={demande.motif} />
-                        <Info libelle="Prise en charge souhaitée" valeur={demande.priseEnCharge} />
-                    </dl>
-                    {demande.urls.repondre && (
-                        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                            <Button onClick={() => setReponse({ demande, accepte: true })} className="font-medium">
-                                <Check {...ICON} />
-                                Accepter la permutation
-                            </Button>
-                            <Button variant="outline" onClick={() => setReponse({ demande, accepte: false })} className="font-medium text-red-700 hover:bg-red-50">
-                                <X {...ICON} />
-                                Refuser
-                            </Button>
-                        </div>
-                    )}
-                </div>
-            ))}
-
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                     <h3 className="text-sm font-medium text-gray-900">Historique de mes demandes</h3>
@@ -170,7 +128,6 @@ export function ReaffectationsEtudiant({ reaffectation }: { reaffectation: Reaff
                 </Dialog>
             )}
             <SuiviDialog demande={suivi} fermer={() => setSuivi(null)} />
-            <ReponseDialog reponse={reponse} fermer={() => setReponse(null)} />
             <AnnulationDialog demande={aAnnuler} fermer={() => setAAnnuler(null)} />
         </div>
     );
@@ -254,57 +211,6 @@ function SuiviDialog({ demande, fermer }: { demande: Reaffectation | null; ferme
                         Fermer
                     </Button>
                 </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    );
-}
-
-function ReponseDialog({ reponse, fermer }: { reponse: { demande: Reaffectation; accepte: boolean } | null; fermer: () => void }) {
-    const {
-        register,
-        handleSubmit,
-        reset,
-        setError,
-        formState: { errors, isSubmitting },
-    } = useForm<ReponsePermutation>({ resolver: zodResolver(reponsePermutationSchema), defaultValues: { commentaire: '' } });
-    const accepte = reponse?.accepte ?? true;
-
-    const valider = handleSubmit(async ({ commentaire }) => {
-        if (!reponse?.demande.urls.repondre) return;
-        const ok = await envoyer<ReponsePermutation>(reponse.demande.urls.repondre, { decision: accepte ? 'accepter' : 'refuser', commentaire }, { setError, champs: ['commentaire'] });
-        if (ok) {
-            reset();
-            fermer();
-        }
-    });
-
-    return (
-        <Dialog open={!!reponse} onOpenChange={(ouvert) => !ouvert && !isSubmitting && fermer()}>
-            <DialogContent className="max-w-lg">
-                <form onSubmit={valider} noValidate className="flex min-h-0 flex-col">
-                    <DialogHeader>
-                        <DialogTitle>{accepte ? 'Accepter la permutation' : 'Refuser la permutation'}</DialogTitle>
-                        <DialogDescription>
-                            {accepte
-                                ? 'La demande sera transmise au service Accueil et Logements. Vous changerez de chambre seulement si elle est validée.'
-                                : 'La demande de permutation sera close. L’étudiant demandeur en sera informé dans son espace.'}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogBody>
-                        <Field id="reponse-commentaire" label="Commentaire" error={errors.commentaire?.message} hint="Facultatif · 1 000 caractères au plus">
-                            <Textarea id="reponse-commentaire" rows={3} maxLength={1000} invalid={!!errors.commentaire} {...register('commentaire')} />
-                        </Field>
-                    </DialogBody>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={fermer} disabled={isSubmitting}>
-                            Retour
-                        </Button>
-                        <Button type="submit" disabled={isSubmitting} className={cn('font-medium', !accepte && 'bg-red-700 hover:bg-red-800')}>
-                            {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : accepte ? <Check {...ICON} /> : <X {...ICON} />}
-                            {accepte ? 'Accepter' : 'Confirmer le refus'}
-                        </Button>
-                    </DialogFooter>
-                </form>
             </DialogContent>
         </Dialog>
     );

@@ -68,7 +68,7 @@ export default function Profil({ onglet, etudiant, conduite, coordonnees, regles
 
     return (
         <EtudiantLayout title="Mon profil">
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+            <div className="flex w-full flex-col gap-5">
                 <header className="flex items-center gap-4 rounded-brand border bg-white p-4 md:p-5">
                     <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-full bg-primary text-lg font-medium text-white">
                         {etudiant.initiales}

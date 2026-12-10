@@ -229,7 +229,7 @@ export function DemandeReaffectation({ formulaire, dansModale = false, onEnvoyee
                                 label="Matricule de l’étudiant avec qui permuter"
                                 required
                                 error={errors.matricule_tiers?.message}
-                                hint="Il doit occuper une chambre du CROU. Il recevra votre demande dans son espace et devra l’accepter."
+                                hint="Il doit occuper une chambre du CROU. Le service Accueil et Logements étudiera directement la permutation."
                             >
                                 <Input id="reaffectation-matricule" maxLength={50} autoComplete="off" placeholder="Ex. : CI0123456789" invalid={!!errors.matricule_tiers} {...register('matricule_tiers')} />
                             </Field>

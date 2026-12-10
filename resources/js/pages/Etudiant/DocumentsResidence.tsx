@@ -37,7 +37,7 @@ export default function DocumentsResidence({ documents }: { documents: DocumentR
                 <p className="mt-1 text-sm text-muted">Règlements et documents officiels validés par l’administration.</p>
             </header>
 
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+            <div className="flex w-full flex-col gap-5">
                 <Panneau surtitre="Résidence" titre="Documents publiés" badge={documents.length}>
                     {documents.length > 3 && (
                         <div className="mb-3">

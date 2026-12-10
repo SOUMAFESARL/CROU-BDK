@@ -8,30 +8,30 @@ use App\Http\Services\LitService;
 use App\Http\Services\ReaffectationService;
 use App\Models\AssignationChambre;
 use App\Models\Chambre;
-use App\Models\Cite;
 use App\Models\Reaffectation;
 use App\Services\AdminAccess;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Page « Réaffectations » de la gestion hébergement (docs/reaffectations.md) : demandes des étudiants à traiter,
- * réaffectations et permutations décidées par le service, historique et bilan par motif et par cité.
+ * réaffectations et permutations décidées par le service et historique (export CSV ou PDF).
  */
 class ReaffectationController extends Controller
 {
     private const ROUTE = 'admin.hebergement.reaffectations.';
 
-    /** Onglets de la liste : statuts regroupés. */
+    /** Statuts regroupés (indicateurs de la page et filtre `onglet`). */
     private const ONGLETS = [
         'a_traiter' => [Reaffectation::EN_ATTENTE],
-        'attente_accord' => [Reaffectation::ATTENTE_ACCORD],
-        'executees' => [Reaffectation::VALIDEE],
-        'closes' => [Reaffectation::REJETEE, Reaffectation::REFUS_TIERS, Reaffectation::ANNULEE],
+        'acceptees' => [Reaffectation::VALIDEE],
+        'refusees' => [Reaffectation::REJETEE, Reaffectation::REFUS_TIERS],
     ];
 
     public function __construct(private ReaffectationService $service, private AdminAccess $access) {}
@@ -45,22 +45,17 @@ class ReaffectationController extends Controller
         $liste = (clone $base)->when($filtres['onglet'] !== '', fn ($q) => $q->whereIn('statut', self::ONGLETS[$filtres['onglet']]))
             ->with(['etudiant.genre', 'tiers', 'etapes', 'chambreOrigine.batiment', 'chambreOrigine.cite', 'chambreTiers.batiment', 'chambreTiers.cite',
                 'chambreDestination.batiment', 'chambreDestination.cite', 'litOrigine', 'litDestination'])
-            ->orderByRaw("case when statut = 'en_attente' then 0 when statut = 'attente_accord' then 1 else 2 end")
+            ->orderByRaw("case when statut = 'en_attente' then 0 else 1 end")
             ->orderByDesc('created_at')
             ->paginate(10)->withQueryString();
         $traiter = $this->access->allows($admin, self::ROUTE.'traiter');
         $creer = $this->access->allows($admin, self::ROUTE.'store');
-        $annee = $filtres['annee'] ?: (int) now()->format('Y');
 
         return Inertia::render('Admin/Hebergement/Reaffectations/Index', [
             'reaffectations' => $liste->through(fn (Reaffectation $r) => $this->presenter($r, $traiter)),
             'compteurs' => ['' => (int) $compteurs->sum()] + collect(self::ONGLETS)
                 ->map(fn ($statuts) => (int) collect($statuts)->sum(fn ($statut) => $compteurs[$statut] ?? 0))->all(),
             'filters' => $filtres,
-            'bilan' => $this->service->bilan($annee),
-            'annees' => $this->service->annees(),
-            'cites' => Cite::query()->orderBy('name')->get(['id_cite', 'name'])
-                ->map(fn (Cite $cite) => ['id' => (string) $cite->getKey(), 'nom' => $cite->name])->values()->all(),
             'types' => Reaffectation::TYPES,
             'motifs' => Reaffectation::MOTIFS,
             // Données des fenêtres « Traiter » et « Nouvelle réaffectation » (pré-contrôle à l'écran ; le serveur revérifie tout).
@@ -69,7 +64,11 @@ class ReaffectationController extends Controller
             'urls' => [
                 'index' => route(self::ROUTE.'index'),
                 'store' => $creer ? route(self::ROUTE.'store') : null,
-                'export' => $this->access->allows($admin, self::ROUTE.'export') ? route(self::ROUTE.'export', $request->query()) : null,
+                // Exports de l'historique avec les filtres en cours : CSV (tableur) ou PDF (impression).
+                'export' => $this->access->allows($admin, self::ROUTE.'export') ? [
+                    'csv' => route(self::ROUTE.'export', $request->query()),
+                    'pdf' => route(self::ROUTE.'export', ['format' => 'pdf'] + $request->query()),
+                ] : null,
             ],
         ]);
     }
@@ -126,14 +125,18 @@ class ReaffectationController extends Controller
         return back()->with('success', Reaffectation::TYPES[$reaffectation->type]." {$reaffectation->numero} exécutée.");
     }
 
-    /** Historique filtré (mêmes filtres que la liste), au format CSV pour le bilan annuel. */
-    public function export(Request $request): StreamedResponse
+    /** Historique filtré (mêmes filtres que la liste) : CSV par défaut, PDF imprimable avec `?format=pdf`. */
+    public function export(Request $request): StreamedResponse|Response
     {
         $filtres = $this->filtres($request);
         $lignes = $this->requete($filtres)
             ->when($filtres['onglet'] !== '', fn ($q) => $q->whereIn('statut', self::ONGLETS[$filtres['onglet']]))
             ->with(['etudiant', 'tiers', 'chambreOrigine.cite', 'chambreDestination.cite', 'citeOrigine'])
             ->orderByDesc('created_at')->get();
+
+        if ($request->query('format') === 'pdf') {
+            return $this->exportPdf($lignes, $filtres);
+        }
 
         return response()->streamDownload(function () use ($lignes) {
             $flux = fopen('php://output', 'w');
@@ -153,6 +156,45 @@ class ReaffectationController extends Controller
             }
             fclose($flux);
         }, 'reaffectations-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Liste imprimable (s'ouvre dans le navigateur : impression ou enregistrement en PDF).
+     *
+     * @param  \Illuminate\Support\Collection<int, Reaffectation>  $reaffectations
+     */
+    private function exportPdf($reaffectations, array $filtres): Response
+    {
+        $entetes = ['N°', 'Demande', 'Date', 'Type', 'Motif', 'Statut', 'Étudiant', 'Matricule', 'Départ', 'Arrivée ou second étudiant', 'Exécution'];
+        $lignes = $reaffectations->values()->map(fn (Reaffectation $r, int $index) => [
+            $index + 1,
+            $r->numero,
+            $r->created_at?->format('d/m/Y'),
+            Reaffectation::TYPES[$r->type] ?? $r->type,
+            ReaffectationService::libelleMotif($r),
+            Reaffectation::STATUTS[$r->statut] ?? $r->statut,
+            $r->etudiant?->name,
+            $r->etudiant?->matricule,
+            trim(($r->chambreOrigine?->numero_chambre ?? '').' · '.($r->citeOrigine?->name ?? $r->chambreOrigine?->cite?->name ?? ''), ' ·'),
+            $r->tiers
+                ? trim($r->tiers->name.' ('.$r->tiers->matricule.')')
+                : trim(($r->chambreDestination?->numero_chambre ?? '').' · '.($r->chambreDestination?->cite?->name ?? ''), ' ·'),
+            $r->execute_at?->format('d/m/Y'),
+        ])->all();
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Réaffectations et permutations',
+            'precisions' => implode(' · ', array_filter([
+                ['a_traiter' => 'À traiter', 'acceptees' => 'Demandes acceptées', 'refusees' => 'Demandes refusées'][$filtres['onglet']] ?? null,
+                $filtres['type'] !== '' ? Reaffectation::TYPES[$filtres['type']] : null,
+                $filtres['q'] !== '' ? 'Recherche « '.$filtres['q'].' »' : null,
+            ])),
+            'entetes' => $entetes,
+            'lignes' => $lignes,
+            'resume' => 'demande(s)',
+            'vide' => 'Aucune réaffectation ni permutation pour ces critères.',
+            'pied' => 'Historique des réaffectations et permutations enregistrées par le service de l’hébergement.',
+        ])->setPaper('a4', 'landscape')->stream('reaffectations-'.now()->format('Y-m-d').'.pdf');
     }
 
     /** @return array{onglet: string, type: string, motif: string, cite: string, annee: int|null, q: string} */

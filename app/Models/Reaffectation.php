@@ -35,21 +35,18 @@ class Reaffectation extends Model
         'autre' => 'Autre motif',
     ];
 
-    /** Permutation demandée par un étudiant : le second étudiant doit d'abord donner son accord. */
-    public const ATTENTE_ACCORD = 'attente_accord';
-
     public const EN_ATTENTE = 'en_attente';
 
     public const VALIDEE = 'validee';
 
     public const REJETEE = 'rejetee';
 
+    /** Ancien circuit (accord du second étudiant, supprimé) : conservé pour l'historique. */
     public const REFUS_TIERS = 'refus_tiers';
 
     public const ANNULEE = 'annulee';
 
     public const STATUTS = [
-        self::ATTENTE_ACCORD => 'Accord de l’autre étudiant attendu',
         self::EN_ATTENTE => 'En attente de traitement',
         self::VALIDEE => 'Exécutée',
         self::REJETEE => 'Rejetée',
@@ -58,7 +55,7 @@ class Reaffectation extends Model
     ];
 
     /** Demandes encore ouvertes : bloquent une nouvelle demande des étudiants concernés. */
-    public const OUVERTS = [self::ATTENTE_ACCORD, self::EN_ATTENTE];
+    public const OUVERTS = [self::EN_ATTENTE];
 
     protected $table = 'reaffectations';
 

@@ -6,12 +6,11 @@ import {
     ExternalLink,
     FilePenLine,
     FileText,
-    Info,
     Paperclip,
     Receipt,
     type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +52,19 @@ const RUBRIQUES = [
     ["decomptes", "Décomptes"],
 ] as const;
 
+type Ancre = (typeof RUBRIQUES)[number][0];
+
+const estAncre = (valeur: string): valeur is Ancre =>
+    RUBRIQUES.some(([ancre]) => ancre === valeur);
+
+/** Défile en douceur jusqu'à la rubrique (sans animation si l'utilisateur a réduit les animations). */
+function defilerVers(ancre: Ancre) {
+    const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document
+        .getElementById(ancre)
+        ?.scrollIntoView({ behavior: reduit ? "auto" : "smooth", block: "start" });
+}
+
 const STATUT_BADGE: Record<
     string,
     "success" | "warning" | "danger" | "neutral"
@@ -74,6 +86,52 @@ export default function MesDocuments({
         (item) => item.statut === "en_verification",
     ).length;
 
+    // Rubrique visible (pastille active) et rubrique tout juste atteinte (mise en avant passagère).
+    const [active, setActive] = useState<Ancre>(RUBRIQUES[0][0]);
+    const [cible, setCible] = useState<Ancre | null>(null);
+
+    // Arrivée sur /etudiant/mes-documents#contrat : la page est rendue après le chargement,
+    // le navigateur n'a donc pas pu défiler ; on le fait une fois le rendu terminé.
+    useEffect(() => {
+        const ancre = decodeURIComponent(window.location.hash.slice(1));
+        if (!estAncre(ancre)) return;
+        setActive(ancre);
+        setCible(ancre);
+        const frame = requestAnimationFrame(() => defilerVers(ancre));
+        return () => cancelAnimationFrame(frame);
+    }, []);
+
+    useEffect(() => {
+        if (!cible) return;
+        const minuteur = window.setTimeout(() => setCible(null), 1600);
+        return () => window.clearTimeout(minuteur);
+    }, [cible]);
+
+    // Suit la rubrique lue pendant le défilement.
+    useEffect(() => {
+        const observateur = new IntersectionObserver(
+            (entrees) => {
+                const visible = entrees.find((entree) => entree.isIntersecting);
+                if (visible && estAncre(visible.target.id)) setActive(visible.target.id);
+            },
+            { rootMargin: "-30% 0px -65% 0px" },
+        );
+        RUBRIQUES.forEach(([ancre]) => {
+            const section = document.getElementById(ancre);
+            if (section) observateur.observe(section);
+        });
+        return () => observateur.disconnect();
+    }, []);
+
+    const allerA = (ancre: Ancre) => (event: MouseEvent<HTMLAnchorElement>) => {
+        event.preventDefault();
+        // L'URL garde l'ancre (lien partageable) sans nouvelle entrée d'historique.
+        window.history.replaceState(window.history.state, "", `#${ancre}`);
+        setActive(ancre);
+        setCible(ancre);
+        defilerVers(ancre);
+    };
+
     return (
         <EtudiantLayout title="Mes documents">
             <header className="mb-5">
@@ -89,7 +147,8 @@ export default function MesDocuments({
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <a
                     href="#contrat"
-                    className="rounded-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                    onClick={allerA("contrat")}
+                    className="rounded-md transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
                 >
                     <StatCard
                         label="Contrat"
@@ -99,7 +158,8 @@ export default function MesDocuments({
                 </a>
                 <a
                     href="#etats-des-lieux"
-                    className="rounded-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                    onClick={allerA("etats-des-lieux")}
+                    className="rounded-md transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
                 >
                     <StatCard
                         label="États des lieux"
@@ -109,13 +169,15 @@ export default function MesDocuments({
                 </a>
                 <a
                     href="#recus"
-                    className="rounded-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                    onClick={allerA("recus")}
+                    className="rounded-md transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
                 >
                     <StatCard label="Reçus" value={recus.length} tone="amber" />
                 </a>
                 <a
                     href="#justificatifs"
-                    className="rounded-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                    onClick={allerA("justificatifs")}
+                    className="rounded-md transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
                 >
                     <StatCard
                         label="Justificatifs"
@@ -131,18 +193,25 @@ export default function MesDocuments({
                 </a>
             </div>
 
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-                {/* Accès rapide aux rubriques : barre défilante, collée sous la barre du haut sur mobile. */}
+            <div className="flex w-full flex-col gap-5">
+                {/* Accès rapide aux rubriques : barre défilante, toujours collée sous la barre du haut. */}
                 <nav
                     aria-label="Rubriques"
-                    className="sticky top-16 z-[5] -mx-4 overflow-x-auto bg-surface px-4 py-2 md:static md:mx-0 md:px-0"
+                    className="sticky top-16 z-[5] -mx-4 overflow-x-auto bg-surface px-4 py-2 md:-mx-6 md:px-6"
                 >
                     <ul className="flex gap-2">
                         {RUBRIQUES.map(([ancre, libelle]) => (
                             <li key={ancre}>
                                 <a
                                     href={`#${ancre}`}
-                                    className="inline-flex h-9 items-center rounded-full border bg-white px-3.5 text-sm whitespace-nowrap text-muted hover:border-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                                    onClick={allerA(ancre)}
+                                    aria-current={active === ancre ? "location" : undefined}
+                                    className={cn(
+                                        "inline-flex h-9 items-center rounded-full border px-3.5 text-sm whitespace-nowrap transition-colors duration-200 hover:border-secondary hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none",
+                                        active === ancre
+                                            ? "border-secondary bg-soft text-primary"
+                                            : "bg-white text-muted",
+                                    )}
                                 >
                                     {libelle}
                                 </a>
@@ -153,6 +222,7 @@ export default function MesDocuments({
 
                 <Section
                     id="contrat"
+                    enAvant={cible === "contrat"}
                     surtitre="Logement"
                     titre="Contrat de logement"
                 >
@@ -182,6 +252,7 @@ export default function MesDocuments({
 
                 <Section
                     id="etats-des-lieux"
+                    enAvant={cible === "etats-des-lieux"}
                     surtitre="Entrée et sortie"
                     titre="États des lieux"
                     total={etatsDesLieux.length}
@@ -209,6 +280,7 @@ export default function MesDocuments({
 
                 <Section
                     id="recus"
+                    enAvant={cible === "recus"}
                     surtitre="Paiements"
                     titre="Reçus de paiement et de restitution"
                     total={recus.length}
@@ -241,6 +313,7 @@ export default function MesDocuments({
 
                 <Section
                     id="justificatifs"
+                    enAvant={cible === "justificatifs"}
                     surtitre="Dossier"
                     titre="Pièces justificatives et documents déposés"
                     total={justificatifs.length}
@@ -275,6 +348,7 @@ export default function MesDocuments({
 
                 <Section
                     id="decomptes"
+                    enAvant={cible === "decomptes"}
                     surtitre="Départ"
                     titre="Décomptes de sortie"
                     total={decomptes.length}
@@ -295,14 +369,6 @@ export default function MesDocuments({
                     ) : (
                         <Vide icone={Calculator}>Aucun décompte établi.</Vide>
                     )}
-                    <div className="mt-4 flex items-start gap-2.5 rounded-brand bg-soft p-3 text-sm text-primary [&_svg]:mt-0.5 [&_svg]:shrink-0">
-                        <Info {...ICON} />
-                        <span>
-                            Le décompte présente les retenues et la restitution
-                            de caution. Il ne remplace pas un quitus de sortie
-                            délivré par l’administration.
-                        </span>
-                    </div>
                 </Section>
             </div>
         </EtudiantLayout>
@@ -314,20 +380,25 @@ function Section({
     surtitre,
     titre,
     total,
+    enAvant,
     children,
 }: {
     id: string;
+    enAvant?: boolean;
     surtitre: string;
     titre: string;
     total?: number;
     children: ReactNode;
 }) {
     return (
-        // scroll-mt : l'ancre ne passe pas sous la barre du haut et la barre des rubriques.
+        // scroll-mt : la rubrique ne passe pas sous la barre du haut ni sous la barre des rubriques (collée).
         <section
             id={id}
             aria-labelledby={`${id}-titre`}
-            className="scroll-mt-32 rounded-brand border bg-white p-4 md:scroll-mt-20 md:p-5"
+            className={cn(
+                "scroll-mt-32 rounded-brand border bg-white p-4 transition-[border-color,box-shadow] duration-500 md:p-5",
+                enAvant && "border-secondary shadow-[0_0_0_3px_#EBF8DE]",
+            )}
         >
             <div className="mb-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -382,7 +453,7 @@ function Ligne({
                 {...(nouvelOnglet
                     ? { target: "_blank", rel: "noopener noreferrer" }
                     : {})}
-                className="group flex min-h-14 items-center gap-3 rounded-brand px-2 py-2.5 hover:bg-surface focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                className="group flex min-h-14 items-center gap-3 rounded-brand px-2 py-2.5 transition-colors duration-200 hover:bg-surface focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
             >
                 <span
                     className={cn(
@@ -395,7 +466,7 @@ function Ligne({
                     <Icone {...ICON} />
                 </span>
                 <span className="min-w-0 flex-1">
-                    <strong className="block truncate text-sm font-medium text-gray-900 group-hover:text-primary">
+                    <strong className="block truncate text-sm font-medium text-gray-900 transition-colors duration-200 group-hover:text-primary">
                         {titre}
                     </strong>
                     <small className="block truncate text-xs text-muted">
@@ -406,7 +477,7 @@ function Ligne({
                 {Fin && (
                     <Fin
                         {...ICON}
-                        className="shrink-0 text-muted group-hover:text-primary"
+                        className="shrink-0 text-muted transition-colors duration-200 group-hover:text-primary"
                     />
                 )}
             </a>

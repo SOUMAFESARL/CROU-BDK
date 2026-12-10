@@ -134,7 +134,7 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, urls }
                             </TabsTrigger>
                         </TabsList>
 
-                        <TabsContent value="entree" className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+                        <TabsContent value="entree" className="flex w-full flex-col gap-4">
                             {!entree || (edition && modifiable) ? (
                                 <FormulaireEntreeEdl
                                     key={entree?.id ?? "nouveau"}
@@ -178,7 +178,7 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, urls }
                             )}
                         </TabsContent>
 
-                        <TabsContent value="sortie" className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+                        <TabsContent value="sortie" className="flex w-full flex-col gap-4">
                             {!sortie ? (
                                 <Panneau surtitre="Départ du logement" titre="État des lieux de sortie">
                                     <Vide icone={LogOut}>

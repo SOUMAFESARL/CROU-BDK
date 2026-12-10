@@ -39,13 +39,16 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
     const filtre = FILTRES.find((item) => item.filtre === etat) ?? FILTRES[0];
     const [recherche, setRecherche] = useState(filters.q);
     const premierRendu = useRef(true);
+    // Rechargement de la liste en cours (indicateur, recherche, année, statut) : le tableau s'estompe le temps de la réponse.
+    const [chargement, setChargement] = useState(false);
+    const suiviChargement = { onStart: () => setChargement(true), onFinish: () => setChargement(false) };
 
     // Recherche et année universitaire côté serveur (retour en page 1, statut conservé par le segment de l'URL).
     const appliquer = (valeurs: { q: string; annee: string }, chemin = window.location.pathname) => {
         const parametres: Record<string, string> = {};
         if (valeurs.q.trim() !== '') parametres.q = valeurs.q.trim();
         if (valeurs.annee !== '') parametres.annee = valeurs.annee;
-        router.get(chemin, parametres, { preserveState: true, preserveScroll: true, replace: true });
+        router.get(chemin, parametres, { preserveState: true, preserveScroll: true, replace: true, ...suiviChargement });
     };
     // Les URL des statuts portent déjà la recherche et l'année : on ne garde que leur chemin.
     const cheminStatut = (statut: FiltreCampagne) => urls.filtres[statut].split('?')[0];
@@ -165,28 +168,24 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
 
             <OngletsCampagnesAdmissions actif="campagnes" urls={{ campagnes: urls.filtres.tous, admissions: urls.admissions, validees: urls.validees, definitives: urls.definitives }} />
 
-            {/* Indicateurs par statut, qui servent aussi de filtres. */}
-            <nav aria-label="Filtrer les campagnes par statut" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {FILTRES.map((item) => {
-                    const actif = item.filtre === filtre.filtre;
-                    return (
-                        <Link
-                            key={item.filtre}
-                            href={urls.filtres[item.filtre]}
-                            preserveScroll
-                            aria-current={actif ? 'page' : undefined}
-                            className={cn(
-                                'rounded-md transition-shadow focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
-                                actif ? 'ring-2 ring-primary ring-offset-2' : 'hover:shadow-sm',
-                            )}
-                        >
-                            <StatCard tone={item.tone} label={item.label} value={stats[item.stat] ?? 0} />
-                        </Link>
-                    );
-                })}
+            {/* Indicateurs par statut, qui servent aussi de filtres : le tableau n'affiche plus que leurs campagnes. */}
+            <nav aria-label="Filtrer les campagnes par statut" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {FILTRES.map((item) => (
+                    <StatCard
+                        key={item.filtre}
+                        tone={item.tone}
+                        label={item.label}
+                        value={stats[item.stat] ?? 0}
+                        selected={item.filtre === filtre.filtre}
+                        onClick={() => router.visit(urls.filtres[item.filtre], { preserveState: true, preserveScroll: true, ...suiviChargement })}
+                    />
+                ))}
             </nav>
 
-            <section className="mt-6">
+            <section
+                aria-busy={chargement}
+                className={cn('lignes-en-fondu mt-6 [&_table]:transition-opacity [&_table]:duration-200', chargement && '[&_table]:opacity-50')}
+            >
                 <div className="mb-3 flex items-baseline justify-between gap-3">
                     <h2 className="text-base font-medium text-gray-900">{filtre.titre}</h2>
                     <span className="text-sm text-muted">{campagnes.total} campagne(s)</span>

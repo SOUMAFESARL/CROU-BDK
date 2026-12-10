@@ -9,9 +9,9 @@ import { fcfa } from '@/components/paiements/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { StatCard } from '@/components/ui/stat-card';
 import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
@@ -77,12 +77,21 @@ const TITRES: Record<Filtre, string> = {
 export default function ResidentsIndex({ residents, stats, etat, filters, colonnes, campagnes, campagneActive, urls }: Props) {
     const [recherche, setRecherche] = useState(filters.q);
     const premierRendu = useRef(true);
+    // Rechargement de la liste en cours (indicateur, recherche, campagne) : le tableau s'estompe le temps de la réponse.
+    const [chargement, setChargement] = useState(false);
+    const suiviChargement = { onStart: () => setChargement(true), onFinish: () => setChargement(false) };
 
     // Rechargement de la liste (retour en page 1, filtre conservé) avec la recherche et la campagne choisie.
     const appliquer = (valeurs: { q: string; campagne: string }) => {
         const parametres = Object.fromEntries(Object.entries({ q: valeurs.q.trim(), campagne: valeurs.campagne }).filter(([, valeur]) => valeur !== ''));
-        router.get(window.location.pathname, parametres, { preserveState: true, preserveScroll: true, replace: true });
+        router.get(window.location.pathname, parametres, { preserveState: true, preserveScroll: true, replace: true, ...suiviChargement });
     };
+
+    // Clic sur un indicateur : la liste n'affiche plus que ses étudiants.
+    const indicateurs: { key: Filtre; label: string; value: number; tone: 'green' | 'blue'; extra: string }[] = [
+        { key: 'residents', label: 'Résidents', value: stats.residents, tone: 'green', extra: 'Déjà logés' },
+        { key: 'admis_a_loger', label: 'Admis à loger', value: stats.admis_a_loger, tone: 'blue', extra: campagneActive ? `Campagne ${campagneActive.annee}` : 'Toutes campagnes' },
+    ];
 
     // Recherche côté serveur, 350 ms après la dernière frappe.
     useEffect(() => {
@@ -204,25 +213,26 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
                 }
             />
 
-            <KpiFilters
-                label="Filtrer les étudiants"
-                active={etat}
-                ringActive={!vueResidents}
-                className="xl:grid-cols-2"
-                items={[
-                    { key: 'residents', label: 'Résidents', value: nombre(stats.residents), tone: 'green', href: urls.filtres?.residents, extra: 'Déjà logés' },
-                    {
-                        key: 'admis_a_loger',
-                        label: 'Admis à loger',
-                        value: nombre(stats.admis_a_loger),
-                        tone: 'blue',
-                        href: urls.filtres?.admis_a_loger,
-                        extra: campagneActive ? `Campagne ${campagneActive.annee}` : 'Toutes campagnes',
-                    },
-                ]}
-            />
+            <nav aria-label="Filtrer les étudiants" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {indicateurs.map((indicateur) => {
+                    const href = urls.filtres?.[indicateur.key];
+                    return (
+                        <StatCard
+                            key={indicateur.key}
+                            label={indicateur.label}
+                            value={nombre(indicateur.value)}
+                            tone={indicateur.tone}
+                            extra={indicateur.extra}
+                            {...(href ? { selected: etat === indicateur.key, onClick: () => router.visit(href, { preserveScroll: true, ...suiviChargement }) } : {})}
+                        />
+                    );
+                })}
+            </nav>
 
-            <section className="mt-6">
+            <section
+                aria-busy={chargement}
+                className={cn('lignes-en-fondu mt-6 [&_table]:transition-opacity [&_table]:duration-200', chargement && '[&_table]:opacity-50')}
+            >
                 <div className="mb-3 flex items-baseline justify-between gap-3">
                     <h2 className="text-base font-medium text-gray-900">{TITRES[etat]}</h2>
                     <span className="text-sm text-muted">{nombre(residents.total)} étudiant(s)</span>
