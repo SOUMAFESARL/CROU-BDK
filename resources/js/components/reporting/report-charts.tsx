@@ -6,7 +6,7 @@ import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartToo
 import { cn } from '@/lib/utils';
 
 export type ReportTable = {
-    kind?: 'distribution' | 'monthly' | 'comparison';
+    kind?: 'distribution' | 'monthly' | 'comparison' | 'detail';
     title: string;
     headers: string[];
     rows: (string | number)[][];
@@ -55,7 +55,7 @@ export function ReportChartCard({ table, className }: { table: ReportTable; clas
         <section className={cn('flex min-w-0 flex-col rounded-md border bg-white p-4', className)}>
             <header className="mb-3 flex items-center justify-between gap-3">
                 <h4 className="text-sm font-semibold text-gray-900">{table.title}</h4>
-                {!vide && (
+                {!vide && table.kind !== 'detail' && (
                     <div className="flex shrink-0 rounded-brand border bg-surface p-0.5 print:hidden" role="group" aria-label={`Affichage : ${table.title}`}>
                         <ToggleButton active={vue === 'graphique'} onClick={() => setVue('graphique')} label="Graphique">
                             <BarChart3 {...ICON} className="size-4" />
@@ -71,7 +71,7 @@ export function ReportChartCard({ table, className }: { table: ReportTable; clas
                     <BarChart3 {...ICON} />
                     Aucune donnée pour cette sélection.
                 </div>
-            ) : vue === 'tableau' ? (
+            ) : vue === 'tableau' || table.kind === 'detail' ? (
                 <DataTable table={table} />
             ) : (
                 <>
