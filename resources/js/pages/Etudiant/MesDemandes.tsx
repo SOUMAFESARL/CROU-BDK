@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeftRight, BedDouble, Check, ChevronRight, CircleDot, DoorOpen, Download, FilePen, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send, XCircle } from 'lucide-react';
+import { ArrowLeftRight, BedDouble, ChevronRight, DoorOpen, Download, FilePen, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { DemandeSortie, type FormulaireSortie } from '@/components/etudiant/demande-sortie';
@@ -12,7 +12,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
-import { Progress } from '@/components/ui/progress';
 import { StatCard } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
@@ -23,19 +22,11 @@ import { MAX_MOTIF_TRANSITION, transitionSchema, type Transition } from '@/schem
 type Onglet = 'dossier' | 'sortie' | 'reaffectation';
 type Ton = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 type Etat = { code: string; libelle: string; ton: Ton };
-type Action = { etat: 'soumis' | 'annule'; libelle: string; motifObligatoire: boolean };
+type Action = { etat: 'soumis'; libelle: string };
 
 type Dossier = {
     id: string;
-    reference: string;
-    annee: string | null;
-    soumiseLe: string | null;
-    echeance: string | null;
-    miseAJour: string | null;
-    moyenne: string | number | null;
-    credits: string | number | null;
     etat: Etat;
-    etapes: { code: string; libelle: string; date: string | null; statut: 'fait' | 'en_cours' | 'a_venir' }[];
     message: string | null;
     documents: { total: number; valides: number };
     proposition: { chambre: string; limite: string | null } | null;
@@ -147,7 +138,7 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
                     </TabsList>
 
                     <TabsContent value="dossier" className="flex flex-col gap-5">
-                        <Panneau surtitre="Hébergement" titre="Mon dossier" badge={dossier?.miseAJour ? `Mis à jour ${dossier.miseAJour}` : undefined}>
+                        <section aria-label="Mon dossier" className="rounded-brand border bg-white p-4 md:p-5">
                             {dossier ? <SuiviDossier dossier={dossier} /> : (
                                 <>
                                     <Vide icone={Inbox}>Vous n’avez pas de demande d’hébergement.</Vide>
@@ -175,7 +166,7 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
                                     />
                                 </Liste>
                             )}
-                        </Panneau>
+                        </section>
 
                         {autres.length > 0 && (
                             <Panneau surtitre="Historique" titre="Demandes précédentes" badge={autres.length}>
@@ -229,40 +220,10 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
 function SuiviDossier({ dossier }: { dossier: Dossier }) {
     const [action, setAction] = useState<Action | null>(null);
     const [toutHistorique, setToutHistorique] = useState(false);
-    const { total, valides } = dossier.documents;
     const historique = toutHistorique ? dossier.historique : dossier.historique.slice(0, 3);
 
     return (
         <div className="flex flex-col gap-4">
-            <div className="rounded-brand border p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                        <p className="text-xs text-muted">Année académique</p>
-                        <p className="text-base font-medium text-gray-900">{dossier.annee ?? 'Non renseignée'}</p>
-                    </div>
-                    <Badge variant={dossier.etat.ton}>{dossier.etat.libelle}</Badge>
-                </div>
-                <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-                    <Info libelle="Référence" valeur={dossier.reference} />
-                    <Info libelle="Soumise le" valeur={dossier.soumiseLe} />
-                    <Info libelle="Date limite de dépôt" valeur={dossier.echeance} />
-                    <Info libelle="Moyenne" valeur={dossier.moyenne != null ? `${dossier.moyenne}/20` : null} />
-                </dl>
-                {total > 0 && (
-                    <div className="mt-4">
-                        <div className="mb-1.5 flex justify-between text-xs text-muted">
-                            <span>Documents validés</span>
-                            <span className="font-medium text-gray-900 tabular-nums">
-                                {valides}/{total}
-                            </span>
-                        </div>
-                        <Progress value={(valides / total) * 100} tone={valides === total ? 'primary' : 'accent'} label="Documents validés" />
-                    </div>
-                )}
-            </div>
-
-            <Frise etapes={dossier.etapes} />
-
             {dossier.message && <Notice icone={InfoIcone}>{dossier.message}</Notice>}
 
             {dossier.proposition && (
@@ -294,13 +255,8 @@ function SuiviDossier({ dossier }: { dossier: Dossier }) {
                         </a>
                     )}
                     {dossier.actions.map((item) => (
-                        <Button
-                            key={item.etat}
-                            variant={item.etat === 'soumis' ? 'primary' : 'outline'}
-                            onClick={() => setAction(item)}
-                            className={cn('font-medium', item.etat === 'annule' && 'text-red-700 hover:bg-red-50')}
-                        >
-                            {item.etat === 'soumis' ? <Send {...ICON} /> : <XCircle {...ICON} />}
+                        <Button key={item.etat} onClick={() => setAction(item)} className="font-medium">
+                            <Send {...ICON} />
                             {item.libelle}
                         </Button>
                     ))}
@@ -343,42 +299,12 @@ function SuiviDossier({ dossier }: { dossier: Dossier }) {
     );
 }
 
-/** Frise du parcours : verticale sur mobile, horizontale sur écran large. */
-function Frise({ etapes }: { etapes: Dossier['etapes'] }) {
-    return (
-        <ol aria-label="Étapes du dossier" className="grid gap-2 sm:grid-cols-6 sm:gap-1">
-            {etapes.map((etape) => (
-                <li key={etape.code} className="flex items-center gap-2.5 sm:flex-col sm:items-start sm:gap-1.5">
-                    <span
-                        className={cn(
-                            'grid size-6 shrink-0 place-items-center rounded-full border text-xs sm:h-1.5 sm:w-full sm:rounded-sm sm:border-0',
-                            etape.statut === 'fait' && 'border-secondary bg-soft text-primary sm:bg-secondary',
-                            etape.statut === 'en_cours' && 'border-accent bg-accent/15 text-amber-800 sm:bg-accent',
-                            etape.statut === 'a_venir' && 'border-gray-300 bg-white text-gray-400 sm:bg-gray-200',
-                        )}
-                    >
-                        <span className="sm:hidden">{etape.statut === 'fait' ? <Check className="size-3.5" aria-hidden /> : etape.statut === 'en_cours' ? <CircleDot className="size-3.5" aria-hidden /> : null}</span>
-                    </span>
-                    <span className="min-w-0">
-                        <span className={cn('block text-sm sm:text-xs', etape.statut === 'a_venir' ? 'text-muted' : 'font-medium text-gray-900')}>
-                            {etape.libelle}
-                            <span className="sr-only">{etape.statut === 'fait' ? ' (franchie)' : etape.statut === 'en_cours' ? ' (en cours)' : ' (à venir)'}</span>
-                        </span>
-                        {etape.date && <span className="block text-xs text-muted tabular-nums">{etape.date}</span>}
-                    </span>
-                </li>
-            ))}
-        </ol>
-    );
-}
-
 function TransitionDialog({ dossier, action, fermer }: { dossier: Dossier; action: Action | null; fermer: () => void }) {
     const [envoi, setEnvoi] = useState(false);
 
     return (
         <Dialog open={!!action} onOpenChange={(valeur) => !valeur && !envoi && fermer()}>
             <DialogContent className="max-w-lg">
-                {/* Un formulaire par action : le schéma (motif obligatoire ou non) suit l'action choisie. */}
                 {action && <FormulaireTransition key={action.etat} url={dossier.transitionUrl} action={action} fermer={fermer} onEnvoi={setEnvoi} />}
             </DialogContent>
         </Dialog>
@@ -386,14 +312,13 @@ function TransitionDialog({ dossier, action, fermer }: { dossier: Dossier; actio
 }
 
 function FormulaireTransition({ url, action, fermer, onEnvoi }: { url: string; action: Action; fermer: () => void; onEnvoi: (envoi: boolean) => void }) {
-    const annulation = action.etat === 'annule';
     const {
         register,
         handleSubmit,
         setError,
         watch,
         formState: { errors, isSubmitting },
-    } = useForm<Transition>({ resolver: zodResolver(transitionSchema(action.motifObligatoire)), defaultValues: { motif: '' } });
+    } = useForm<Transition>({ resolver: zodResolver(transitionSchema), defaultValues: { motif: '' } });
     const longueur = watch('motif').length;
 
     useEffect(() => onEnvoi(isSubmitting), [isSubmitting, onEnvoi]);
@@ -406,26 +331,21 @@ function FormulaireTransition({ url, action, fermer, onEnvoi }: { url: string; a
     return (
         <form onSubmit={valider} noValidate className="flex min-h-0 flex-col">
             <DialogHeader>
-                <DialogTitle>{annulation ? 'Annuler mon dossier' : 'Soumettre mon dossier'}</DialogTitle>
-                <DialogDescription>
-                    {annulation
-                        ? 'Votre dossier ne sera plus étudié pour cette campagne. Cette action est définitive.'
-                        : 'Votre dossier sera transmis au service Logement pour étude.'}
-                </DialogDescription>
+                <DialogTitle>Soumettre mon dossier</DialogTitle>
+                <DialogDescription>Votre dossier sera transmis au service Logement pour étude.</DialogDescription>
             </DialogHeader>
             <DialogBody>
                 <Field
                     id="transition-motif"
-                    label={annulation ? 'Motif de l’annulation' : 'Message au service Logement'}
-                    required={action.motifObligatoire}
+                    label="Message au service Logement"
                     error={errors.motif?.message}
-                    hint={`${action.motifObligatoire ? '' : 'Facultatif · '}${longueur} / ${MAX_MOTIF_TRANSITION}`}
+                    hint={`Facultatif · ${longueur} / ${MAX_MOTIF_TRANSITION}`}
                 >
                     <Textarea
                         id="transition-motif"
                         rows={4}
                         maxLength={MAX_MOTIF_TRANSITION}
-                        placeholder={annulation ? 'Expliquez pourquoi vous annulez votre dossier…' : 'Ex. : pièces complétées comme demandé.'}
+                        placeholder="Ex. : pièces complétées comme demandé."
                         invalid={!!errors.motif}
                         {...register('motif')}
                     />
@@ -435,9 +355,9 @@ function FormulaireTransition({ url, action, fermer, onEnvoi }: { url: string; a
                 <Button variant="outline" onClick={fermer} disabled={isSubmitting}>
                     Retour
                 </Button>
-                <Button type="submit" disabled={isSubmitting} className={cn('font-medium', annulation && 'bg-red-700 hover:bg-red-800')}>
-                    {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : annulation ? <XCircle {...ICON} /> : <Send {...ICON} />}
-                    {annulation ? 'Confirmer l’annulation' : 'Soumettre'}
+                <Button type="submit" disabled={isSubmitting} className="font-medium">
+                    {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <Send {...ICON} />}
+                    Soumettre
                 </Button>
             </DialogFooter>
         </form>

@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * Concordance d'une demande avec le procès-verbal de délibération (docs/proces-verbaux.md) : les valeurs saisies par
+ * Concordance d'une demande avec le procès-verbal de délibération (docs/notes/proces-verbaux.md) : les valeurs saisies par
  * l'étudiant sont comparées à sa ligne du PV, retrouvée par le **matricule** parmi les listes rattachées à la campagne
  * de la demande.
  *

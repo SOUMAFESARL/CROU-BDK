@@ -22,7 +22,7 @@ use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
- * Paramétrage des sanctions (docs/parametrage-sanctions.md) : page et droits, note de conduite initiale,
+ * Paramétrage des sanctions (docs/notes/parametrage-sanctions.md) : page et droits, note de conduite initiale,
  * types de sanction, note de conduite d'un étudiant et usage des types dans les décisions disciplinaires.
  */
 class ParametrageSanctionsTest extends TestCase

@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Page « Réaffectations » de la gestion hébergement (docs/reaffectations.md) : demandes des étudiants à traiter,
+ * Page « Réaffectations » de la gestion hébergement (docs/notes/reaffectations.md) : demandes des étudiants à traiter,
  * réaffectations et permutations décidées par le service et historique (export CSV ou PDF).
  */
 class ReaffectationController extends Controller

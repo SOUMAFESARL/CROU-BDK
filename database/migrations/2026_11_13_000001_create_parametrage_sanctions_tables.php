@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * Paramétrage des sanctions (docs/parametrage-sanctions.md) :
+ * Paramétrage des sanctions (docs/notes/parametrage-sanctions.md) :
  * - `types_sanction` : sanctions utilisées dans tout le système (décisions d'incidents, sanctions directes),
  *   avec le nombre de points retirés à la note de conduite et leur effet (aucun, suspension, expulsion) ;
  * - `parametres_conduite` : note de conduite initiale de chaque étudiant (ligne unique) ;

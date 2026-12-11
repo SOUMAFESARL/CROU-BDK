@@ -391,12 +391,15 @@ class DepartEtatDesLieuxController extends Controller
             $edl = $this->etatDesLieux->create($this->buildData($validated, $request));
             $damageTotal = collect($damageRetentions)->sum('amount');
             $totalRetention = $noticePenalty + $damageTotal;
-            $caution = Caution::where('resident_id',$validated['id_etudiant'])->where('chambre_id',$validated['id_chambre'])->lockForUpdate()->latest('date_encaissement')->first();
-            $availableDeposit = $caution ? max(0,(float)$caution->montant_initial-(float)$caution->montant_retenu-(float)$caution->montant_restitue) : 0;
-            $fromDeposit = min($totalRetention,$availableDeposit); $debitBalance=max(0,$totalRetention-$fromDeposit);
-            $refundableDeposit = max(0, $availableDeposit - $fromDeposit);
-            if($caution){$details=$caution->details_retenues??[];if($totalRetention>0)$details[]=['date'=>now()->toDateString(),'type'=>'cloture_sejour','penalite_preavis'=>$noticePenalty,'degradations'=>$damageRetentions,'total'=>$totalRetention];$caution->update(['montant_retenu'=>(float)$caution->montant_retenu+$fromDeposit,'solde'=>$refundableDeposit,'details_retenues'=>$details,'statut'=>$debitBalance>0?'solde_debiteur':'retenue_partielle']);}
-            $settlement = DepartureSettlement::create(['demande_sortie_id'=>$departureRequest->id_demande_sortie,'etat_des_lieux_id'=>$edl->etat_des_lieux_id,'etudiant_id'=>$validated['id_etudiant'],'chambre_id'=>$validated['id_chambre'],'preavis_requis_jours'=>$settings->notice_days,'preavis_effectif_jours'=>max(0,$noticeDays),'penalite_preavis'=>$noticePenalty,'retenues_degradations'=>$damageRetentions,'total_degradations'=>$damageTotal,'total_retenues'=>$totalRetention,'impute_caution'=>$fromDeposit,'caution_disponible'=>$availableDeposit,'caution_a_restituer'=>$refundableDeposit,'solde_debiteur'=>$debitBalance,'created_by'=>getInfoAdmin()->users->id_user??null]);
+            // Caution réellement versée (paiements validés), quel que soit l'écran où elle a été encaissée.
+            $cautions = app(\App\Http\Services\CautionResident::class);
+            $deposit = $cautions->repartir($totalRetention, $cautions->disponible($validated['id_etudiant']));
+            $fromDeposit = $deposit['impute_caution']; $debitBalance = $deposit['solde_debiteur'];
+            $refundableDeposit = $deposit['caution_a_restituer'];
+            // Suivi de la caution d'une admission directe (une réaffectation peut avoir changé la chambre) ; `solde` est calculé par MySQL.
+            $caution = Caution::where('resident_id',$validated['id_etudiant'])->lockForUpdate()->latest('date_encaissement')->first();
+            if($caution){$details=$caution->details_retenues??[];if($totalRetention>0)$details[]=['date'=>now()->toDateString(),'type'=>'cloture_sejour','penalite_preavis'=>$noticePenalty,'degradations'=>$damageRetentions,'total'=>$totalRetention];$caution->update(['montant_retenu'=>(float)$caution->montant_retenu+$fromDeposit,'details_retenues'=>$details,'statut'=>$debitBalance>0?'solde_debiteur':($fromDeposit>0?'retenue_partielle':$caution->statut)]);}
+            $settlement = DepartureSettlement::create(['demande_sortie_id'=>$departureRequest->id_demande_sortie,'etat_des_lieux_id'=>$edl->etat_des_lieux_id,'etudiant_id'=>$validated['id_etudiant'],'chambre_id'=>$validated['id_chambre'],'preavis_requis_jours'=>$settings->notice_days,'preavis_effectif_jours'=>max(0,$noticeDays),'penalite_preavis'=>$noticePenalty,'retenues_degradations'=>$damageRetentions,'total_degradations'=>$damageTotal,'total_retenues'=>$totalRetention,...$deposit,'created_by'=>getInfoAdmin()->users->id_user??null]);
             $departureRequest->update(['statut'=>'cloturee']);
             $assignment->update(['statut'=>$departureRequest->sanction_id ? 'expulsion' : 'annulee', 'date_fin'=>$validated['date_etat'] ?? now()]);
             $dossier = \App\Models\DemandeEtudiant::where('assignation_id',$assignment->getKey())->first();
@@ -436,8 +439,9 @@ class DepartEtatDesLieuxController extends Controller
                 'type_paiement'=>'caution','montant'=>$amount,'montant_du'=>$amount,'devise'=>'XOF','methode_paiement'=>$data['methode_paiement'],
                 'statut_paiement'=>'rembourse','date_paiement'=>now(),'notes'=>'Restitution de caution après clôture du séjour',
             ]);
-            Caution::where('resident_id',$settlement->etudiant_id)->where('chambre_id',$settlement->chambre_id)->latest('date_encaissement')->first()?->update([
-                'montant_restitue'=>DB::raw('montant_restitue + '.$amount),'solde'=>0,'statut'=>'restitue','date_restitution'=>today(),'paiement_restitution_id'=>$payment->id_paiement,
+            $caution = Caution::where('resident_id',$settlement->etudiant_id)->lockForUpdate()->latest('date_encaissement')->first();
+            $caution?->update([
+                'montant_restitue'=>(float)$caution->montant_restitue+$amount,'statut'=>'restitue','date_restitution'=>today(),'paiement_restitution_id'=>$payment->id_paiement,
             ]);
             $settlement->update(['caution_restituee'=>$amount,'mode_restitution'=>$data['methode_paiement'],'paiement_restitution_id'=>$payment->id_paiement,'date_restitution'=>now()]);
         });

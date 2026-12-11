@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Procès-verbaux : nombre de crédits validés sur l'année (sur 60). Nullable : les listes importées avant cette colonne
- * n'ont pas l'information (docs/proces-verbaux.md).
+ * n'ont pas l'information (docs/notes/proces-verbaux.md).
  */
 return new class extends Migration
 {

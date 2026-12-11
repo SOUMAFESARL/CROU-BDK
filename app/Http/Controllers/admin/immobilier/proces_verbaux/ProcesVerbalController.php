@@ -23,7 +23,7 @@ use Inertia\Response;
 /**
  * Page « Procès-verbaux » de la gestion hébergement : listes de délibération importées depuis Excel pour une ou
  * plusieurs campagnes, sous un titre. Vue « Étudiants » : toutes les lignes ; vue « Listes importées » : les listes importées, chacune
- * pouvant être retirée avec ses lignes. Voir docs/proces-verbaux.md.
+ * pouvant être retirée avec ses lignes. Voir docs/notes/proces-verbaux.md.
  */
 class ProcesVerbalController extends Controller
 {

@@ -12,7 +12,7 @@ Route::middleware(['etudiants'])->group(function () {
     Route::post('/readmission', [\App\Http\Controllers\etudiant\ReadmissionPageController::class,'store'])
         ->middleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('readmission.store');
 
-    Route::post('/dossiers/{demande}/transition', [\App\Http\Controllers\DossierWorkflowController::class,'student'])
+    Route::post('/dossiers/{demande}/transition', [\App\Http\Controllers\etudiant\DossierController::class,'student'])
         ->middleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('dossiers.transition');
     Route::get('/demandes/{demande}/fiche', [\App\Http\Controllers\FicheDemandeController::class, 'etudiant'])->name('demandes.fiche');
 

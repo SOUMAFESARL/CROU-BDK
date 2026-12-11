@@ -295,7 +295,7 @@ Route::middleware(['admin'])->group(function () {
 
 
 
-    // Procès-verbaux de délibération importés depuis Excel (docs/proces-verbaux.md).
+    // Procès-verbaux de délibération importés depuis Excel (docs/notes/proces-verbaux.md).
     Route::prefix('gestion-hebergement/proces-verbaux')
         ->name('hebergement.proces_verbaux.')
         ->controller(ProcesVerbalController::class)
@@ -309,7 +309,7 @@ Route::middleware(['admin'])->group(function () {
             Route::delete('/{procesVerbal}', 'destroy')->name('destroy');
         });
 
-    // Résultats d'admission publiés, par statut, et visibilité de la page publique (docs/resultats-admission.md).
+    // Résultats d'admission publiés, par statut, et visibilité de la page publique (docs/notes/resultats-admission.md).
     Route::prefix('gestion-hebergement/resultats')
         ->name('hebergement.resultats.')
         ->controller(ResultatController::class)
@@ -365,7 +365,7 @@ Route::middleware(['admin'])->group(function () {
 
         });
 
-    // Réaffectations dans une nouvelle chambre et permutations entre résidents (docs/reaffectations.md).
+    // Réaffectations dans une nouvelle chambre et permutations entre résidents (docs/notes/reaffectations.md).
     Route::prefix('gestion-hebergement/reaffectations')
         ->name('hebergement.reaffectations.')
         ->controller(\App\Http\Controllers\admin\immobilier\reaffectations\ReaffectationController::class)

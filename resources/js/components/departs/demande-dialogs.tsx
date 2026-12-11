@@ -173,18 +173,15 @@ export function NouvelleDemandeDialog({ open, onClose, url, residents, motifs }:
                         )}
 
                         {etape === 2 && (
-                            <>
-                                <Lignes
-                                    lignes={[
-                                        ['Résident', resident ? `${resident.name}${resident.matricule ? ` (${resident.matricule})` : ''}` : '—'],
-                                        ['Chambre', resident?.chambre ?? '—'],
-                                        ['Sortie prévue', dateFr(v.date_sortie_prevue)],
-                                        ['Motif', motifs.find((m) => m.value === v.motif)?.label ?? '—'],
-                                        ['Observations', v.observations.trim() || '—'],
-                                    ]}
-                                />
-                                <Encadre icone={<Info {...ICON} />}>Le préavis est compté à partir d’aujourd’hui ; une pénalité s’applique s’il est inférieur au délai paramétré.</Encadre>
-                            </>
+                            <Lignes
+                                lignes={[
+                                    ['Résident', resident ? `${resident.name}${resident.matricule ? ` (${resident.matricule})` : ''}` : '—'],
+                                    ['Chambre', resident?.chambre ?? '—'],
+                                    ['Sortie prévue', dateFr(v.date_sortie_prevue)],
+                                    ['Motif', motifs.find((m) => m.value === v.motif)?.label ?? '—'],
+                                    ['Observations', v.observations.trim() || '—'],
+                                ]}
+                            />
                         )}
                     </DialogBody>
                     <DialogFooter className="sm:justify-between">

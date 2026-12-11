@@ -6,7 +6,7 @@ use App\Models\Sanction;
 use Illuminate\Support\Collection;
 
 /**
- * Note de conduite d'un étudiant (docs/parametrage-sanctions.md) :
+ * Note de conduite d'un étudiant (docs/notes/parametrage-sanctions.md) :
  * note initiale du paramétrage − points retirés par ses sanctions individuelles, sans descendre sous 0.
  *
  * - les points retirés sont ceux du barème au moment de la sanction (`sanctions.points_retires`), sinon ceux du type ;

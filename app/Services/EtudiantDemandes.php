@@ -17,7 +17,7 @@ use Carbon\Carbon;
  * Props de la page React « Mes demandes » de l'espace étudiant (Etudiant/MesDemandes) :
  * suivi du dossier d'hébergement en cours, demandes précédentes, demande de sortie de chambre et
  * réaffectation / permutation de chambre (EtudiantReaffectations).
- * Les actions restent celles des contrôleurs existants (DossierWorkflowController::student,
+ * Les actions restent celles des contrôleurs existants (DossierController::student,
  * dashboardController::AcceptOrRefuseDemande et storeDepartureRequest), qui revérifient tout.
  */
 class EtudiantDemandes
@@ -204,17 +204,11 @@ class EtudiantDemandes
     /** Transitions ouvertes à l'étudiant hors proposition (mêmes règles que DossierWorkflow pour l'acteur `etudiant`). */
     private function actions(string $etat): array
     {
-        $possibles = match ($etat) {
-            'brouillon', 'incomplet' => ['soumis', 'annule'],
-            'soumis' => ['annule'],
-            default => [],
-        };
+        if (! in_array($etat, ['brouillon', 'incomplet'], true)) {
+            return [];
+        }
 
-        return array_values(array_map(fn ($cible) => [
-            'etat' => $cible,
-            'libelle' => $cible === 'soumis' ? 'Soumettre mon dossier' : 'Annuler mon dossier',
-            'motifObligatoire' => $cible === 'annule',
-        ], array_intersect($possibles, DossierWorkflow::NEXT[$etat] ?? [])));
+        return [['etat' => 'soumis', 'libelle' => 'Soumettre mon dossier']];
     }
 
     private function sortie(Etudiant $etudiant): array

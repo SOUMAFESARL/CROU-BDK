@@ -345,7 +345,8 @@ class CampagnesAdmissionController extends Controller
             // Rejets de la demande courante (passages en « Refusé » : agent, commission ou barème), du plus récent au plus ancien.
             'rejets' => $derniere && $vues->allows($admin, 'admissions.eligibility') ? $this->rejets($derniere) : [],
             'bareme' => $vues->allows($admin, 'admissions.eligibility') ? $this->scoreBareme($derniere, $etudiant) : null,
-            'documents' => $documents ? collect($etudiant->documents)->map(fn ($document) => [
+            // Documents fournis pour la campagne de la demande affichée.
+            'documents' => $documents ? collect($derniere?->documents)->map(fn ($document) => [
                 'id' => (string) $document['id_document'],
                 'type' => $document['type_document'],
                 'url' => $document['chemin_fichier'],
@@ -918,7 +919,7 @@ class CampagnesAdmissionController extends Controller
     }
 
     /**
-     * État des pièces du dossier de chaque étudiant pour la campagne : dernière version déposée de chaque pièce (hors
+     * État des pièces fournies par chaque étudiant pour la campagne de sa demande : dernière version déposée de chaque pièce (hors
      * versions obsolètes), comparée aux pièces obligatoires de la campagne (`champs_requis`).
      * `statut` : `valide` (toutes les pièces déposées sont validées), `incomplet` (au moins une pièce rejetée ou une pièce
      * obligatoire absente), `en_verification` (pièces en attente de vérification, aucune rejetée ni absente) ;
@@ -942,16 +943,18 @@ class CampagnesAdmissionController extends Controller
         $deposes = \Illuminate\Support\Facades\DB::table('document_etudiant')
             ->whereIn('etudiant_id', $etudiants->map(fn (Etudiant $etudiant) => (string) $etudiant->getKey())->all())
             ->when(in_array('statut', $colonnes, true), fn ($requete) => $requete->where(fn ($q) => $q->whereNull('statut')->orWhere('statut', '!=', 'obsolete')))
-            // Pièces de la campagne (les anciennes pièces sans campagne restent prises en compte).
-            ->when($campagne && in_array('id_campagne', $colonnes, true), fn ($requete) => $requete->where(fn ($q) => $q->whereNull('id_campagne')->orWhere('id_campagne', $campagne->getKey())))
             ->orderByDesc('created_at')
             ->get()
             ->groupBy('etudiant_id');
+        $parCampagne = in_array('id_campagne', $colonnes, true);
 
         $etats = [];
         foreach ($etudiants as $etudiant) {
             // Dernière version de chaque pièce.
-            $pieces = collect($deposes->get((string) $etudiant->getKey(), []))->unique(fn ($piece) => $piece->type_document ?? $piece->id_document);
+            $pieces = collect($deposes->get((string) $etudiant->getKey(), []))
+                // Pièces fournies pour la campagne de la demande, pas celles d'une autre campagne.
+                ->filter(fn ($piece) => ! $parCampagne || (string) $piece->id_campagne === (string) ($etudiant->derniereDemande?->campagne_id ?? $campagne?->getKey()))
+                ->unique(fn ($piece) => $piece->type_document ?? $piece->id_document);
             $statuts = $pieces->map(fn ($piece) => $piece->statut ?? 'en_verification');
             $absents = $requises->diff($pieces->pluck('type_document')->filter())->count();
             if ($pieces->isEmpty() && $absents === 0) {

@@ -15,7 +15,7 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
     {
         parent::setUp();
         Schema::create('document_etudiant', function (Blueprint $t) {
-            $t->string('id_document')->primary(); $t->string('etudiant_id'); $t->string('statut')->nullable(); $t->softDeletes(); $t->timestamps();
+            $t->string('id_document')->primary(); $t->string('etudiant_id'); $t->string('id_campagne')->nullable(); $t->string('statut')->nullable(); $t->softDeletes(); $t->timestamps();
         });
         Schema::create('departure_requests', function (Blueprint $t) {
             $t->string('id_demande_sortie')->primary(); $t->string('etudiant_id'); $t->string('assignation_id')->nullable();
@@ -55,14 +55,25 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
         $this->assertNull($props['liens']['readmission']);
     }
 
-    public function test_submitted_dossier_can_only_be_cancelled_with_a_reason(): void
+    public function test_dossier_ne_compte_que_les_documents_de_sa_campagne(): void
+    {
+        $this->dossier();
+        DB::table('document_etudiant')->insert([
+            ['id_document' => 'p1', 'etudiant_id' => 'student', 'id_campagne' => 'ancienne', 'statut' => 'valide'],
+            ['id_document' => 'p2', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'statut' => 'en_verification'],
+        ]);
+
+        $this->assertSame(['total' => 1, 'valides' => 0], $this->props()['dossier']['documents']);
+    }
+
+    public function test_submitted_dossier_cannot_be_cancelled_by_the_student(): void
     {
         $this->dossier();
 
         $dossier = $this->props()['dossier'];
 
         $this->assertSame('soumis', $dossier['etat']['code']);
-        $this->assertSame([['etat' => 'annule', 'libelle' => 'Annuler mon dossier', 'motifObligatoire' => true]], $dossier['actions']);
+        $this->assertSame([], $dossier['actions']);
         $this->assertSame('en_cours', $dossier['etapes'][0]['statut']);
         $this->assertNull($dossier['decision']);
     }

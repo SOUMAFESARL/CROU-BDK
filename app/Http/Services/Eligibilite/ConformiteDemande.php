@@ -4,13 +4,17 @@ namespace App\Http\Services\Eligibilite;
 
 use App\Http\Services\CatalogueSanctions;
 use App\Http\Services\NoteConduite;
+use App\Http\Services\PaiementService;
 use App\Http\Services\ProcesVerbaux\ConcordanceProcesVerbal;
+use App\Models\AssignationChambre;
 use App\Models\Campagne;
 use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
 use App\Models\Filiere;
 use App\Models\Loyer;
 use App\Models\NiveauEtude;
+use App\Models\Paiement;
+use App\Services\CalendrierLoyer;
 use App\Support\TypeBac;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -228,24 +232,67 @@ class ConformiteDemande
         return $this->regle($label, $regle, $statut === CatalogueSanctions::AUCUNE ? 'Aucune sanction' : $this->sanctions->libelle($statut), $bloquant ? 'nok' : 'ok');
     }
 
-    /** Mois de loyer payés (soldés) sur l'année universitaire précédant celle de la campagne. */
+    /**
+     * Mois de loyer payés pendant le séjour précédent : celui de la dernière campagne où l'étudiant a été logé, avant
+     * celle de la demande (deux campagnes peuvent porter sur la même année universitaire) ; à défaut d'attribution
+     * connue, l'année universitaire précédant celle de la campagne.
+     */
     private function loyers(int $exiges, Etudiant $etudiant, DemandeEtudiant $demande, ?Campagne $campagne): array
     {
-        $annee = $this->anneePrecedente($campagne?->annee_campagne ?? $demande->annee_academique_actuel) ?? $demande->annee_academique_precedent;
+        $sejour = AssignationChambre::query()->where('etudiant_id', $etudiant->getKey())
+            ->whereNotNull('campagne_id')
+            ->when($campagne, fn ($q) => $q->where('campagne_id', '!=', $campagne->getKey()))
+            ->orderByDesc('date_assignation')->orderByDesc('created_at')->first();
+        $annee = $sejour?->campagne?->annee_campagne
+            ?? $this->anneePrecedente($campagne?->annee_campagne ?? $demande->annee_academique_actuel)
+            ?? $demande->annee_academique_precedent;
         $regle = '≥ '.$exiges.' mois payés'.($annee ? ' ('.$annee.')' : '');
         if (! $annee || ! Schema::hasTable('loyers')) {
             return $this->regle('Loyers à jour', $regle, 'Année universitaire précédente inconnue', 'nd');
         }
-        $payes = Loyer::query()
-            ->where('etudiant_id', $etudiant->getKey())
-            ->where('annee_universitaire', $annee)
-            ->where('statut', '!=', 'annule')
-            ->where('solde_restant', '<=', 0)
-            ->get(['mois_facturation', 'annee_facturation'])
-            ->unique(fn ($loyer) => $loyer->annee_facturation.'-'.$loyer->mois_facturation)
-            ->count();
+        $payes = count($this->moisLoyerPayes($etudiant, $demande, $campagne, $sejour?->campagne_id, $annee));
 
         return $this->regle('Loyers à jour', $regle, $payes.' mois payé'.($payes > 1 ? 's' : ''), $payes >= $exiges ? 'ok' : 'nok');
+    }
+
+    /**
+     * Mois (`aaaa-mm`) payés, comme dans « Mes loyers » (`EtudiantPaiements::releve`) : loyer facturé soldé, mois couvert
+     * par une avance validée (l'avance versée avant l'attribution est un loyer, même sans loyer facturé) ou, sans loyer
+     * facturé, par un paiement de loyer validé.
+     *
+     * @return list<string>
+     */
+    private function moisLoyerPayes(Etudiant $etudiant, DemandeEtudiant $demande, ?Campagne $campagne, ?string $campagneSejour, string $annee): array
+    {
+        $assignations = fn (string $id) => AssignationChambre::query()->select('id_assignation')
+            ->where('etudiant_id', $etudiant->getKey())->where('campagne_id', $id);
+        $loyers = Loyer::query()
+            ->where('etudiant_id', $etudiant->getKey())
+            ->where(fn ($q) => $q->where('annee_universitaire', $annee)
+                ->when($campagneSejour, fn ($q) => $q->orWhereIn('assignation_id', $assignations($campagneSejour))))
+            // Les loyers de la campagne de la demande ne sont pas ceux du séjour précédent.
+            ->when($campagne, fn ($q) => $q->where(fn ($q) => $q->whereNull('assignation_id')
+                ->orWhereNotIn('assignation_id', $assignations((string) $campagne->getKey()))))
+            ->where('statut', '!=', 'annule')
+            ->get(['mois_facturation', 'annee_facturation', 'solde_restant'])
+            ->groupBy(fn (Loyer $loyer) => sprintf('%04d-%02d', $loyer->annee_facturation, $loyer->mois_facturation));
+        $payes = $loyers->filter(fn ($mois) => $mois->contains(fn (Loyer $loyer) => (float) $loyer->solde_restant <= 0))->keys();
+
+        if ($campagneSejour && Schema::hasTable('paiements')) {
+            $couverts = Paiement::query()->deCampagne($campagneSejour)
+                ->where('resident_id', $etudiant->getKey())
+                ->where('statut_paiement', 'valide')
+                ->where(fn ($q) => $q->whereIn('type_paiement', PaiementService::TYPES_LOYER)->orWhereNull('type_paiement'))
+                // Versé sans chambre après le dépôt de cette demande : avance de la campagne demandée, pas du séjour précédent.
+                ->when($demande->created_at, fn ($q, $depot) => $q->where(fn ($q) => $q->whereNotNull('contrat_id')
+                    ->orWhereNotNull('loyer_id')->orWhere('created_at', '<', $depot)))
+                ->get(['type_paiement', 'mois'])
+                ->flatMap(fn (Paiement $paiement) => collect(CalendrierLoyer::clesMois($paiement->mois))
+                    ->filter(fn (string $cle) => $paiement->type_paiement === PaiementService::TYPE_AVANCE || ! $loyers->has($cle)));
+            $payes = $payes->merge($couverts);
+        }
+
+        return $payes->unique()->values()->all();
     }
 
     /** Pourcentage des crédits de l'année exigé : seuil de la filière de l'étudiant s'il en a un, sinon seuil commun. */

@@ -783,7 +783,6 @@ function Ligne({ terme, children }: { terme: string; children: ReactNode }) {
 
 /** Toutes les demandes de l'étudiant, toutes campagnes confondues. */
 function Historique({ demandes }: { demandes: NonNullable<Props['historique']> }) {
-    const campagnes = new Set(demandes.map((item) => item.campagne_id).filter(Boolean)).size;
     return (
         <section className="overflow-hidden rounded-brand border bg-white">
             <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
@@ -793,9 +792,6 @@ function Historique({ demandes }: { demandes: NonNullable<Props['historique']> }
                     </span>
                     Historique des demandes
                 </h2>
-                <span className="text-sm text-muted">
-                    {demandes.length} demande{demandes.length > 1 ? 's' : ''} · {campagnes} campagne{campagnes > 1 ? 's' : ''}
-                </span>
             </div>
             {demandes.length === 0 ? (
                 <p className="flex flex-col items-center gap-2 py-8 text-sm text-muted">

@@ -1,13 +1,17 @@
+import { Link } from '@inertiajs/react';
 import {
     BedDouble,
     Building2,
     ChartColumn,
     ChevronRight,
     CircleCheck,
+    ClipboardCheck,
     Clock,
+    Coins,
     CreditCard,
     DoorOpen,
     FilePenLine,
+    FilePlus,
     FileText,
     GraduationCap,
     Info,
@@ -24,6 +28,7 @@ import { ReponseProposition, type Proposition } from '@/components/etudiant/repo
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
 import { Badge } from '@/components/ui/badge';
+import { buttonVariants } from '@/components/ui/button';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { cn } from '@/lib/utils';
 
@@ -50,6 +55,25 @@ type Resident = {
     urls: { paiements: string; maintenance: string; contrat: string; profil: string };
 };
 
+/** Séjour clôturé, sans nouvelle demande en cours (EtudiantDashboard::ancienResident). */
+type AncienResident = {
+    chambre: string | null;
+    batiment: string | null;
+    residence: string | null;
+    sortieLe: string | null;
+    motif: string | null;
+    resteAPayer: string;
+    nbImpayes: number;
+    caution: string | null;
+    cautionRestitueeLe: string | null;
+    cautionARestituer: boolean;
+    soldeDebiteur: string | null;
+    edlASigner: boolean;
+    readmission: { campagnes: { libelle: string; dateLimite: string | null }[]; message: string | null };
+    activites: Activite[];
+    urls: { readmission: string; etatDesLieux: string | null; decompte: string | null; paiements: string };
+};
+
 type Demande = {
     existe: boolean;
     numero: string | null;
@@ -70,9 +94,9 @@ type Demande = {
 
 type TableauDeBordProps = {
     anneeAcademique: string;
-    aujourdHui: string;
     statut: { code: string | null; libelle: string; ton: KpiTone };
     resident: Resident | null;
+    ancienResident: AncienResident | null;
     demande: Demande | null;
 };
 
@@ -83,18 +107,24 @@ const ICONES_ACTIVITE: Record<Activite['icone'], LucideIcon> = {
     'bed-double': BedDouble,
 };
 
-/** Tableau de bord de l'espace étudiant : vue résident (chambre confirmée) ou suivi de la demande d'hébergement. */
+/** Tableau de bord de l'espace étudiant : vue résident (chambre confirmée), ancien résident (séjour clôturé) ou suivi de la demande d'hébergement. */
 export default function TableauDeBord(props: TableauDeBordProps) {
     return (
         <EtudiantLayout title="Tableau de bord">
             <div className="flex flex-col gap-5">
-                {props.resident ? <VueResident {...props} resident={props.resident} /> : props.demande && <VueDemande {...props} demande={props.demande} />}
+                {props.resident ? (
+                    <VueResident {...props} resident={props.resident} />
+                ) : props.ancienResident ? (
+                    <VueAncienResident {...props} ancien={props.ancienResident} />
+                ) : (
+                    props.demande && <VueDemande {...props} demande={props.demande} />
+                )}
             </div>
         </EtudiantLayout>
     );
 }
 
-function EnTete({ titre, sousTitre, pastille, annee, date }: { titre: string; sousTitre?: string; pastille: { libelle: string; icone: LucideIcon; ton: 'vert' | 'orange' }; annee: string; date: string }) {
+function EnTete({ titre, sousTitre, pastille }: { titre: string; sousTitre?: string; pastille: { libelle: string; icone: LucideIcon; ton: 'vert' | 'orange' | 'neutre' } }) {
     const Icone = pastille.icone;
 
     return (
@@ -107,24 +137,128 @@ function EnTete({ titre, sousTitre, pastille, annee, date }: { titre: string; so
                 <span
                     className={cn(
                         'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium',
-                        pastille.ton === 'vert' ? 'bg-soft text-primary' : 'bg-accent/15 text-amber-800',
+                        pastille.ton === 'vert' ? 'bg-soft text-primary' : pastille.ton === 'orange' ? 'bg-accent/15 text-amber-800' : 'border bg-white text-muted',
                     )}
                 >
                     <Icone {...ICON} size={16} />
                     {pastille.libelle}
                 </span>
             </div>
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-                <span aria-hidden className="size-2 rounded-full bg-secondary" />
-                Année académique {annee}
-                <span aria-hidden className="text-gray-300">|</span>
-                {date}
-            </p>
         </header>
     );
 }
 
-function VueResident({ resident, statut, anneeAcademique, aujourdHui }: TableauDeBordProps & { resident: Resident }) {
+function ActiviteRecente({ activites }: { activites: Activite[] }) {
+    return (
+        <Panneau surtitre="Activité" titre="Activité récente" badge={`${activites.length} ${activites.length > 1 ? 'événements' : 'événement'}`}>
+            {activites.length === 0 ? (
+                <Vide icone={Clock}>Aucune activité récente.</Vide>
+            ) : (
+                <Liste>
+                    {activites.map((activite, index) => (
+                        <Ligne
+                            key={`${activite.texte}-${index}`}
+                            icone={ICONES_ACTIVITE[activite.icone]}
+                            ton={activite.fait ? 'vert' : undefined}
+                            titre={activite.texte}
+                            detail={activite.date}
+                            complement={<Badge variant={activite.fait ? 'success' : 'warning'}>{activite.statut}</Badge>}
+                        />
+                    ))}
+                </Liste>
+            )}
+        </Panneau>
+    );
+}
+
+/** Séjour clôturé : la réadmission d'abord, puis le rappel du dernier séjour (décompte, état des lieux, caution). */
+function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResident }) {
+    const { readmission, urls } = ancien;
+
+    return (
+        <>
+            <EnTete
+                titre="Mon tableau de bord"
+                sousTitre="Votre séjour en résidence est terminé. Votre compte et vos documents restent accessibles."
+                pastille={{ libelle: 'Ancien résident', icone: DoorOpen, ton: 'neutre' }}
+            />
+
+            {readmission.campagnes.length ? (
+                <section className="rounded-brand border bg-white p-4 md:p-5">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="flex flex-col gap-1 text-sm text-muted">
+                            <p>La réadmission est ouverte : déposez votre demande avec votre compte actuel.</p>
+                            <ul className="flex flex-col gap-0.5">
+                                {readmission.campagnes.map((campagne) => (
+                                    <li key={campagne.libelle}>
+                                        <span className="text-gray-900">{campagne.libelle}</span>
+                                        {campagne.dateLimite && `, jusqu’au ${campagne.dateLimite}`}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                        <Link href={urls.readmission} className={cn(buttonVariants(), 'w-full shrink-0 font-medium sm:w-auto')}>
+                            <FilePlus {...ICON} aria-hidden />
+                            Faire une demande de réadmission
+                        </Link>
+                    </div>
+                </section>
+            ) : (
+                <Panneau surtitre="Réadmission" titre="Réadmission indisponible">
+                    <Notice icone={Info}>{readmission.message}</Notice>
+                </Panneau>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatCard compact label="Dernière chambre" value={ancien.chambre ?? '—'} tone="blue" extra={ancien.batiment ?? undefined} />
+                <StatCard compact label="Date de sortie" value={ancien.sortieLe ?? '—'} tone="green" />
+                <StatCard compact
+                    label="Loyers restant dus"
+                    value={ancien.resteAPayer}
+                    tone="amber"
+                    extra={ancien.nbImpayes > 0 ? `${ancien.nbImpayes} ${ancien.nbImpayes > 1 ? 'impayés' : 'impayé'}` : 'À jour'}
+                    highlight={ancien.nbImpayes > 0}
+                />
+                <StatCard compact
+                    label="Caution à restituer"
+                    value={ancien.caution ?? '—'}
+                    tone="plum"
+                    extra={ancien.cautionRestitueeLe ? `Restituée le ${ancien.cautionRestitueeLe}` : ancien.cautionARestituer ? 'En attente' : undefined}
+                />
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                <ActiviteRecente activites={ancien.activites} />
+
+                <Panneau surtitre="Résidence" titre="Mon dernier séjour">
+                    <Liste>
+                        <Ligne icone={Building2} libelle="Résidence" titre={ancien.residence ?? 'Non renseignée'} />
+                        {ancien.motif && <Ligne icone={DoorOpen} libelle="Motif de la sortie" titre={ancien.motif} />}
+                        {ancien.soldeDebiteur && <Ligne icone={Coins} ton="orange" libelle="Somme due au titre de la sortie" titre={ancien.soldeDebiteur} />}
+                        {ancien.nbImpayes > 0 && (
+                            <Ligne icone={CreditCard} ton="orange" titre="Régler mes loyers" detail={`Reste dû : ${ancien.resteAPayer}`} href={urls.paiements} fin={ChevronRight} />
+                        )}
+                        {urls.etatDesLieux && (
+                            <Ligne
+                                icone={ClipboardCheck}
+                                ton={ancien.edlASigner ? 'orange' : 'vert'}
+                                titre="État des lieux de sortie"
+                                detail={ancien.edlASigner ? 'Votre signature est attendue' : 'Signé'}
+                                href={urls.etatDesLieux}
+                                fin={ChevronRight}
+                            />
+                        )}
+                        {urls.decompte && (
+                            <Ligne icone={FileText} titre="Décompte de sortie" detail="Télécharger le PDF" href={urls.decompte} nouvelOnglet fin={ChevronRight} />
+                        )}
+                    </Liste>
+                </Panneau>
+            </div>
+        </>
+    );
+}
+
+function VueResident({ resident, statut }: TableauDeBordProps & { resident: Resident }) {
     const actions: { href: string; icone: LucideIcon; titre: string; detail: string; urgent?: boolean; nouvelOnglet?: boolean }[] = [
         {
             href: resident.urls.paiements,
@@ -137,12 +271,11 @@ function VueResident({ resident, statut, anneeAcademique, aujourdHui }: TableauD
         { href: resident.urls.contrat, icone: FileText, titre: 'Mon contrat', detail: 'Consulter et télécharger', nouvelOnglet: true },
         { href: resident.urls.profil, icone: UserRound, titre: 'Mon profil', detail: 'Coordonnées et mot de passe' },
     ];
-    const nbActivites = resident.activites.length;
     const infos = resident.infos;
 
     return (
         <>
-            <EnTete titre="Mon tableau de bord" pastille={{ libelle: 'Résident actif', icone: CircleCheck, ton: 'vert' }} annee={anneeAcademique} date={aujourdHui} />
+            <EnTete titre="Mon tableau de bord" pastille={{ libelle: 'Résident actif', icone: CircleCheck, ton: 'vert' }} />
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard compact label="Chambre attribuée" value={resident.chambre ?? '—'} tone="blue" extra={resident.batiment ?? undefined} />
@@ -157,25 +290,9 @@ function VueResident({ resident, statut, anneeAcademique, aujourdHui }: TableauD
                 <StatCard compact label="État de la demande" value={statut.libelle} tone={statut.ton} />
             </div>
 
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                <Panneau surtitre="Activité" titre="Activité récente" badge={`${nbActivites} ${nbActivites > 1 ? 'événements' : 'événement'}`}>
-                    {nbActivites === 0 ? (
-                        <Vide icone={Clock}>Aucune activité récente.</Vide>
-                    ) : (
-                        <Liste>
-                            {resident.activites.map((activite, index) => (
-                                <Ligne
-                                    key={`${activite.texte}-${index}`}
-                                    icone={ICONES_ACTIVITE[activite.icone]}
-                                    ton={activite.fait ? 'vert' : undefined}
-                                    titre={activite.texte}
-                                    detail={activite.date}
-                                    complement={<Badge variant={activite.fait ? 'success' : 'warning'}>{activite.statut}</Badge>}
-                                />
-                            ))}
-                        </Liste>
-                    )}
-                </Panneau>
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                <ActiviteRecente activites={resident.activites} />
+
 
                 <Panneau surtitre="Résidence" titre="Informations pratiques">
                     <Liste>
@@ -262,7 +379,7 @@ function useJoursRestants(echeanceIso: string | null): number | null {
     return reste <= 0 ? 0 : Math.ceil(reste / 86_400_000);
 }
 
-function VueDemande({ demande, statut, anneeAcademique, aujourdHui }: TableauDeBordProps & { demande: Demande }) {
+function VueDemande({ demande, statut, anneeAcademique }: TableauDeBordProps & { demande: Demande }) {
     const jours = useJoursRestants(demande.echeanceIso);
     const nbDocuments = demande.documents.length;
     const enAttente = statut.code === 'En_attente';
@@ -278,8 +395,6 @@ function VueDemande({ demande, statut, anneeAcademique, aujourdHui }: TableauDeB
                 titre="Ma demande d’hébergement"
                 sousTitre={sousTitre}
                 pastille={{ libelle: statut.libelle, icone: enAttente ? Clock : Info, ton: enAttente ? 'orange' : 'vert' }}
-                annee={anneeAcademique}
-                date={aujourdHui}
             />
 
             <div className={cn('grid grid-cols-2 gap-3', demande.decision ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>
@@ -312,7 +427,7 @@ function VueDemande({ demande, statut, anneeAcademique, aujourdHui }: TableauDeB
                 </section>
             )}
 
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <Panneau surtitre="Admission" titre="Détail de la demande">
                     <Liste>
                         <Ligne icone={GraduationCap} libelle="Année académique" titre={anneeAcademique || 'Non renseignée'} />

@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Procès-verbaux : une liste importée peut concerner plusieurs campagnes (docs/proces-verbaux.md).
+ * Procès-verbaux : une liste importée peut concerner plusieurs campagnes (docs/notes/proces-verbaux.md).
  * - `proces_verbaux_import_campagnes` relie une liste à ses campagnes (reprise de `proces_verbaux_imports.campagne_id`) ;
  * - `campagne_id` est retiré des listes et des lignes : la campagne d'une ligne est celle(s) de sa liste. L'unicité
  *   « un étudiant une fois par campagne et par année » est contrôlée à l'import (ImportProcesVerbaux).

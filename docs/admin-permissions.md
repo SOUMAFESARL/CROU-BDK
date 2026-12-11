@@ -24,7 +24,7 @@ Les critères d’une campagne se définissent en une fois, sur la page « Crit�
 | `admin.hebergement.eligibilite.criteres.update`, `.abandonner` (paramètre `{volet}` : `general`, `admission` ou `readmission`) | `regles.configure` ou `quotas.configure` ; à l’enregistrement, chaque bloc envoyé exige son propre droit (403 sinon) |
 | `admin.hebergement.eligibilite.criteres.appliquer` | `hebergement.eligibilite.regles.configure` |
 
-La migration `2026_11_13_000002_add_discipline_configure_permission.php` ajoute au module « Discipline » le droit **`hebergement.discipline.configure`** (« Paramétrer les sanctions et la note de conduite »), accordé au seul rôle 1. La page « Paramétrage des sanctions » (paramétrage hébergement, voir `docs/parametrage-sanctions.md`) se consulte avec le droit de consulter la discipline ou le paramétrage ; sans `configure`, elle s’affiche en lecture seule (aucune action envoyée au navigateur).
+La migration `2026_11_13_000002_add_discipline_configure_permission.php` ajoute au module « Discipline » le droit **`hebergement.discipline.configure`** (« Paramétrer les sanctions et la note de conduite »), accordé au seul rôle 1. La page « Paramétrage des sanctions » (paramétrage hébergement, voir `docs/notes/parametrage-sanctions.md`) se consulte avec le droit de consulter la discipline ou le paramétrage ; sans `configure`, elle s’affiche en lecture seule (aucune action envoyée au navigateur).
 
 | Route | Permission(s) |
 | --- | --- |
@@ -33,9 +33,9 @@ La migration `2026_11_13_000002_add_discipline_configure_permission.php` ajoute 
 
 Les décisions disciplinaires (rapports d’incident, sanctions directes) gardent leurs droits (`hebergement.discipline.create`, `.update`) : elles proposent les types actifs du paramétrage.
 
-La migration `2026_11_23_000003_add_types_paiement_permissions.php` ajoute le module **« Types de paiement »** (`hebergement.types-paiement`) et ses droits `.view`, `.create`, `.update`, `.delete` pour la page du même nom (paramétrage hébergement, rubrique « Parc immobilier », voir `docs/types-paiement.md`). Ils sont accordés au rôle 1, et repris des droits `hebergement.parametrage.view` (→ `view`) et `.configure` (→ `create`, `update`, `delete`) pour les rôles qui les avaient.
+La migration `2026_11_23_000003_add_types_paiement_permissions.php` ajoute le module **« Types de paiement »** (`hebergement.types-paiement`) et ses droits `.view`, `.create`, `.update`, `.delete` pour la page du même nom (paramétrage hébergement, rubrique « Parc immobilier », voir `docs/notes/types-paiement.md`). Ils sont accordés au rôle 1, et repris des droits `hebergement.parametrage.view` (→ `view`) et `.configure` (→ `create`, `update`, `delete`) pour les rôles qui les avaient.
 
-La migration `2026_11_24_000006_add_reclamations_permissions.php` ajoute le module **« Réclamations »** (`hebergement.reclamations`) et ses droits `.view`, `.traiter` (nommé `.update` avant la migration `2026_11_24_000009`) et `.configure` (périodes), accordés au seul rôle 1 (voir `docs/reclamations.md`). `.view` ouvre aussi la fiche de la demande des étudiants qui ont déposé une réclamation ; ses blocs personnels, documents et historique gardent leurs droits.
+La migration `2026_11_24_000006_add_reclamations_permissions.php` ajoute le module **« Réclamations »** (`hebergement.reclamations`) et ses droits `.view`, `.traiter` (nommé `.update` avant la migration `2026_11_24_000009`) et `.configure` (périodes), accordés au seul rôle 1 (voir `docs/notes/reclamations.md`). `.view` ouvre aussi la fiche de la demande des étudiants qui ont déposé une réclamation ; ses blocs personnels, documents et historique gardent leurs droits.
 
 | Route | Permission(s) |
 | --- | --- |
@@ -44,7 +44,7 @@ La migration `2026_11_24_000006_add_reclamations_permissions.php` ajoute le modu
 | `admin.hebergement.reclamations.configuration`, `.periodes.store`, `.periodes.update`, `.periodes.destroy` | `hebergement.reclamations.configure` |
 | `admin.hebergement.reclamations.traiter` | `hebergement.reclamations.traiter` (« Favorable » : et `hebergement.resultats.admettre`) |
 
-La migration `2026_12_10_000002_add_reaffectations_permissions.php` ajoute le module **« Réaffectations et permutations »** (`hebergement.reaffectations`) et ses droits `.view`, `.create`, `.traiter` et `.export`, accordés au seul rôle 1 (voir `docs/reaffectations.md`).
+La migration `2026_12_10_000002_add_reaffectations_permissions.php` ajoute le module **« Réaffectations et permutations »** (`hebergement.reaffectations`) et ses droits `.view`, `.create`, `.traiter` et `.export`, accordés au seul rôle 1 (voir `docs/notes/reaffectations.md`).
 
 | Route | Permission(s) |
 | --- | --- |
@@ -53,7 +53,7 @@ La migration `2026_12_10_000002_add_reaffectations_permissions.php` ajoute le mo
 | `admin.hebergement.reaffectations.store` | `hebergement.reaffectations.create` |
 | `admin.hebergement.reaffectations.export` | `hebergement.reaffectations.export` |
 
-La migration `2026_11_25_000004_add_resultats_permissions.php` ajoute le module **« Résultats d'admission »** (`hebergement.resultats`) et ses droits `.view`, `.publier` et `.export`, accordés au seul rôle 1 (libellé du module : `2026_11_25_000005` ; droit `.admettre` : `2026_11_25_000007` ; voir `docs/resultats-admission.md`). Publier, admettre et exporter exigent aussi `.view`.
+La migration `2026_11_25_000004_add_resultats_permissions.php` ajoute le module **« Résultats d'admission »** (`hebergement.resultats`) et ses droits `.view`, `.publier` et `.export`, accordés au seul rôle 1 (libellé du module : `2026_11_25_000005` ; droit `.admettre` : `2026_11_25_000007` ; voir `docs/notes/resultats-admission.md`). Publier, admettre et exporter exigent aussi `.view`.
 
 | Route | Permission(s) |
 | --- | --- |
@@ -62,7 +62,7 @@ La migration `2026_11_25_000004_add_resultats_permissions.php` ajoute le module 
 | `admin.hebergement.resultats.admettre` (file d'attente → « Admis à loger ») | `hebergement.resultats.admettre` |
 | `admin.hebergement.resultats.export` (Excel, PDF) | `hebergement.resultats.export` |
 
-La migration `2026_11_30_000003_add_proces_verbaux_permissions.php` ajoute le module **« Procès-verbaux »** (`hebergement.proces_verbaux`) et ses droits `.view`, `.import` et `.delete`, accordés au seul rôle 1 (voir `docs/proces-verbaux.md`). Importer et supprimer exigent aussi `.view` (la page).
+La migration `2026_11_30_000003_add_proces_verbaux_permissions.php` ajoute le module **« Procès-verbaux »** (`hebergement.proces_verbaux`) et ses droits `.view`, `.import` et `.delete`, accordés au seul rôle 1 (voir `docs/notes/proces-verbaux.md`). Importer et supprimer exigent aussi `.view` (la page).
 
 | Route | Permission(s) |
 | --- | --- |

@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Paramétrage des sanctions (docs/parametrage-sanctions.md) : types de sanction utilisés dans tout le système
+ * Paramétrage des sanctions (docs/notes/parametrage-sanctions.md) : types de sanction utilisés dans tout le système
  * (décision d'un incident disciplinaire, sanction directe) et note de conduite initiale des étudiants.
  *
  * Chaque type retire un nombre de points à la note de conduite et a un **effet** :

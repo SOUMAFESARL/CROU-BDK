@@ -78,7 +78,7 @@ const TOUTES = 'toutes';
 const decimal = (valeur: number | null) => (valeur === null ? '—' : nombre(valeur, 2));
 
 /**
- * Procès-verbaux de délibération (docs/proces-verbaux.md) : chaque import est une liste (titre, campagne) ; toutes les
+ * Procès-verbaux de délibération (docs/notes/proces-verbaux.md) : chaque import est une liste (titre, campagne) ; toutes les
  * listes forment la liste globale ; l'historique permet de retirer une liste importée avec ses lignes.
  */
 export default function ProcesVerbauxIndex({ lignes, historique, exports, compteurs, filters, options, import: rapport, urls }: Props) {

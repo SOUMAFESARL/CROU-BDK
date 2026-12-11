@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\AssignationChambre;
+use App\Http\Services\NouvelleDemandeService;
 use App\Models\Etudiant;
 use Illuminate\Http\Request;
 
@@ -25,8 +25,8 @@ class EtudiantMenu
      */
     public function groupes(Request $request): array
     {
-        // Aucune chambre affectée : seul le tableau de bord est proposé.
-        if (self::sansChambre($request->user('etudiant'))) {
+        // Nouvelle admission qui n'a pas encore intégré de chambre : seul le tableau de bord est proposé.
+        if (self::jamaisLoge($request->user('etudiant'))) {
             return [['label' => 'Principal', 'items' => [[
                 'label' => 'Tableau de bord', 'icon' => 'layout-dashboard', 'href' => route('etudiants.dashboard'),
                 'page' => 'dashboard', 'react' => true, 'active' => $request->routeIs('etudiants.dashboard'),
@@ -44,10 +44,8 @@ class EtudiantMenu
             ],
             'Gestion' => [
                 ['label' => 'Mon entrée et notifications', 'icon' => 'calendar-check', 'href' => route('etudiants.housing-entry'), 'routes' => ['etudiants.housing-entry']],
-                // Réservée aux étudiants déjà logés ; les autres redéposent par le formulaire public d'une campagne ouverte.
-                ...(! $request->user('etudiant') || app(\App\Http\Services\NouvelleDemandeService::class)->estDejaResident($request->user('etudiant'))
-                    ? [['label' => 'Réadmission', 'icon' => 'file-plus', 'href' => route('etudiants.readmission'), 'routes' => ['etudiants.readmission*']]]
-                    : []),
+                // Les étudiants jamais logés (menu réduit ci-dessus) redéposent par le formulaire public d'une campagne ouverte.
+                ['label' => 'Réadmission', 'icon' => 'file-plus', 'href' => route('etudiants.readmission'), 'routes' => ['etudiants.readmission*']],
                 ['label' => 'Demandes', 'icon' => 'file-pen-line', 'page' => 'demandes', 'href' => $sectionUrl('demandes')],
                 ['label' => 'État des lieux', 'icon' => 'clipboard-check', 'page' => 'etat-lieux', 'href' => $sectionUrl('etat-lieux')],
                 ['label' => 'Mes loyers', 'icon' => 'credit-card', 'page' => 'paiements', 'href' => $sectionUrl('paiements')],
@@ -81,11 +79,13 @@ class EtudiantMenu
         return $resultat;
     }
 
-    /** L'étudiant n'a aucune chambre affectée (assignation confirmée, comme Etudiant::chambreActuelle). */
-    public static function sansChambre(?Etudiant $etudiant): bool
+    /**
+     * L'étudiant n'a jamais intégré de chambre. Après un état des lieux de sortie, il est un ancien résident :
+     * il garde le menu complet, notamment pour déposer une demande de réadmission.
+     */
+    public static function jamaisLoge(?Etudiant $etudiant): bool
     {
-        return $etudiant?->exists === true
-            && ! AssignationChambre::where('etudiant_id', $etudiant->getKey())->where('statut', 'confirmee')->exists();
+        return $etudiant?->exists === true && ! app(NouvelleDemandeService::class)->estDejaResident($etudiant);
     }
 
     /** Initiales affichées dans l'avatar (deux premiers mots, accents compris). */

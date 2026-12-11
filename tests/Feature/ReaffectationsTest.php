@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Tests\Support\DossierTestCase;
 
-/** Réaffectations et permutations de chambre (docs/reaffectations.md). */
+/** Réaffectations et permutations de chambre (docs/notes/reaffectations.md). */
 class ReaffectationsTest extends DossierTestCase
 {
     private ReaffectationService $reaffectations;

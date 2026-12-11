@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Réaffectations et permutations de chambre (docs/reaffectations.md) :
+ * Réaffectations et permutations de chambre (docs/notes/reaffectations.md) :
  * - `reaffectations` : une demande (initiée par l'étudiant ou par le service Accueil et Logements),
  *   avec la chambre de départ, la chambre d'arrivée et la décision ;
  * - `reaffectation_etapes` : trace de chaque étape (dépôt, accord du second étudiant, décision, exécution).

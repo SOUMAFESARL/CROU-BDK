@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Le circuit des permutations ne demande plus l'accord du second étudiant (docs/reaffectations.md) :
+ * Le circuit des permutations ne demande plus l'accord du second étudiant (docs/notes/reaffectations.md) :
  * les demandes encore « en attente d'accord » sont transmises au service Accueil et Logements.
  */
 return new class extends Migration

@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Précisions d'une demande de réaffectation ou de permutation (docs/reaffectations.md) :
+ * Précisions d'une demande de réaffectation ou de permutation (docs/notes/reaffectations.md) :
  * - `motif_precision` : obligatoire quand le motif est « Autre motif » ;
  * - `prise_en_charge` (`immediate` ou `date`) et `date_souhaitee` : quand l'étudiant souhaite changer de chambre.
  */

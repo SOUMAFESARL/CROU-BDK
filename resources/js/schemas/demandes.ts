@@ -24,15 +24,9 @@ export type Sortie = z.infer<ReturnType<typeof sortieSchema>>;
 /** Champs validés à chaque étape de l'assistant de sortie. */
 export const CHAMPS_ETAPE_SORTIE: (keyof Sortie)[][] = [['date_sortie_prevue', 'motif'], ['observations'], ['conditions_acceptees']];
 
-/** Soumission ou annulation du dossier (`DossierWorkflowController::student`) : motif obligatoire pour annuler. */
-export function transitionSchema(motifObligatoire: boolean) {
-    return z.object({
-        motif: z
-            .string()
-            .trim()
-            .max(MAX_MOTIF_TRANSITION, `Le motif ne doit pas dépasser ${MAX_MOTIF_TRANSITION} caractères.`)
-            .refine((valeur) => !motifObligatoire || valeur.length > 0, 'Indiquez le motif de l’annulation.'),
-    });
-}
+/** Soumission du dossier (`DossierController::student`), avec un message facultatif. */
+export const transitionSchema = z.object({
+    motif: z.string().trim().max(MAX_MOTIF_TRANSITION, `Le message ne doit pas dépasser ${MAX_MOTIF_TRANSITION} caractères.`),
+});
 
-export type Transition = z.infer<ReturnType<typeof transitionSchema>>;
+export type Transition = z.infer<typeof transitionSchema>;

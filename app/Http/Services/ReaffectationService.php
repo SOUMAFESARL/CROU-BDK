@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Réaffectation d'un résident dans une nouvelle chambre et permutation de chambre entre deux résidents
- * (docs/reaffectations.md).
+ * (docs/notes/reaffectations.md).
  *
  * L'assignation du résident est conservée (contrat, loyers, caution et rendez-vous d'entrée y restent rattachés) :
  * seuls sa chambre et son lit changent, et son type devient « reaffectation ». La chambre de départ, la chambre

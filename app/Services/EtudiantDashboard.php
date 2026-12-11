@@ -2,17 +2,22 @@
 
 namespace App\Services;
 
+use App\Http\Services\ReadmissionService;
 use App\Models\AssignationChambre;
 use App\Models\Campagne;
 use App\Models\Chambre;
-use App\Support\Telephone;
+use App\Models\DepartureRequest;
+use App\Models\EtatDesLieux;
 use App\Models\Etudiant;
+use App\Support\Telephone;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Props de la page React « Tableau de bord » de l'espace étudiant (Etudiant/TableauDeBord).
- * Deux vues : résident (chambre confirmée) ou suivi de la demande d'hébergement.
+ * Trois vues : résident (chambre confirmée), ancien résident (séjour clôturé, sans nouvelle demande en cours)
+ * ou suivi de la demande d'hébergement.
  * Seules les valeurs affichées sont envoyées au navigateur, déjà formatées.
  */
 class EtudiantDashboard
@@ -42,17 +47,102 @@ class EtudiantDashboard
         $demandes = collect($etudiant->demandes ?? []);
         $assignations = collect($etudiant->assignationsChambre ?? []);
         $aAccepte = $statut === 'Acceptée' || $demandes->count() > 1;
-        $assignation = $demande ? $assignations->firstWhere('campagne_id', $demande->campagne_id) : null;
+        // Une affectation terminée (sortie, expulsion, réaffectation) ne fait plus de l'étudiant un résident.
+        $confirmees = $assignations->where('statut', 'confirmee');
+        $assignation = $demande ? $confirmees->firstWhere('campagne_id', $demande->campagne_id) : null;
+        $ancien = $confirmees->isEmpty() ? $this->ancienResident($etudiant, $demande, $paiementData, $ordres, $demandes, $assignations) : null;
         [$libelle, $ton] = self::STATUTS[$statut] ?? [$statut ? ucfirst(str_replace('_', ' ', $statut)) : 'Aucune demande', 'neutral'];
 
         return [
             'anneeAcademique' => $campagne?->annee_campagne ?? getAnneeUniversitaire(date('Y-m-d')),
-            'aujourdHui' => formatDateFr(date('Y-m-d'), true),
             'statut' => ['code' => $statut, 'libelle' => $libelle, 'ton' => $ton],
             'resident' => $aAccepte && $assignation
                 ? $this->resident($etudiant, $assignation, $paiementData, $ordres, $demandes, $assignations)
                 : null,
-            'demande' => $aAccepte && $assignation ? null : $this->demande($demande, $campagne, $statut),
+            'ancienResident' => $ancien,
+            'demande' => $ancien || ($aAccepte && $assignation) ? null : $this->demande($demande, $campagne, $statut),
+        ];
+    }
+
+    /**
+     * Étudiant dont le séjour est clôturé et qui n'a pas déposé de nouvelle demande : rappel du dernier séjour et accès
+     * à la réadmission. Null sinon (jamais logé, ou demande de réadmission déjà déposée : vue « demande »).
+     */
+    private function ancienResident(Etudiant $etudiant, $demande, array $paiementData, iterable $ordres, Collection $demandes, Collection $assignations): ?array
+    {
+        if ($demande && ! in_array($demande->etat_dossier, ['cloture', 'attribue_definitif'], true)) {
+            return null;
+        }
+        $depart = DepartureRequest::with(['chambre.batiment', 'chambre.cite', 'settlement'])
+            ->where('etudiant_id', $etudiant->getKey())->where('statut', 'cloturee')
+            ->latest('updated_at')->first();
+        if (! $depart && $demande?->etat_dossier !== 'cloture') {
+            return null;
+        }
+
+        $assignation = ($depart ? $assignations->firstWhere('id_assignation', $depart->assignation_id) : null)
+            ?? $assignations->sortByDesc('date_fin')->first();
+        $chambre = $depart?->chambre ?? $assignation?->chambre;
+        $sortie = $assignation?->date_fin ?? $depart?->date_sortie_prevue;
+        $decompte = $depart?->settlement;
+        $edl = $decompte?->etat_des_lieux_id ? EtatDesLieux::find($decompte->etat_des_lieux_id, ['etat_des_lieux_id', 'signature_etudiant']) : null;
+        $stats = $paiementData['stats'] ?? [];
+        $debit = (float) ($decompte?->solde_debiteur ?? 0);
+
+        return [
+            'chambre' => $chambre?->numero_chambre,
+            'batiment' => $chambre?->batiment?->name,
+            'residence' => $chambre?->cite?->name ?? $chambre?->batiment?->cite?->name,
+            'sortieLe' => $sortie ? formatDateFr(Carbon::parse($sortie)->format('Y-m-d')) : null,
+            'motif' => $depart ? ($depart->motif === 'expulsion' ? 'Expulsion' : (EtudiantDemandes::MOTIFS_SORTIE[$depart->motif] ?? null)) : null,
+            'resteAPayer' => formatSystemAmount((float) ($stats['total_impayes'] ?? 0)),
+            'nbImpayes' => (int) ($stats['nb_impayes'] ?? 0),
+            'caution' => $decompte ? formatSystemAmount((float) $decompte->caution_a_restituer) : null,
+            'cautionRestitueeLe' => $decompte?->date_restitution ? $decompte->date_restitution->format('d/m/Y') : null,
+            'cautionARestituer' => $decompte !== null && (float) $decompte->caution_a_restituer > 0 && ! $decompte->date_restitution,
+            // Retenues supérieures à la caution : somme encore due par l'étudiant.
+            'soldeDebiteur' => $debit > 0 ? formatSystemAmount($debit) : null,
+            'edlASigner' => $edl !== null && blank($edl->signature_etudiant),
+            'readmission' => $this->readmission($etudiant),
+            'activites' => $this->activites($paiementData['paiements'] ?? [], $ordres, $demandes, $assignations),
+            'urls' => [
+                'readmission' => route('etudiants.readmission'),
+                'etatDesLieux' => $edl ? route('etudiants.dashboard', ['section' => 'etat-lieux']) : null,
+                'decompte' => $decompte ? route('etudiants.documents.settlement', $depart->getKey()) : null,
+                'paiements' => route('etudiants.dashboard', ['section' => 'paiements']),
+            ],
+        ];
+    }
+
+    /**
+     * Campagnes où l'étudiant peut déposer une réadmission (règles de ReadmissionService, revérifiées à l'envoi) ;
+     * à défaut, `message` explique pourquoi il ne le peut pas.
+     *
+     * @return array{campagnes: list<array{libelle: string, dateLimite: ?string}>, message: ?string}
+     */
+    private function readmission(Etudiant $etudiant): array
+    {
+        $ouvertes = [];
+        $message = null;
+        foreach (Campagne::where('statut', 'active')->get() as $campagne) {
+            // Campagne réservée aux nouvelles admissions : elle ne concerne pas l'ancien résident.
+            if ($campagne->readmission !== null && ! $campagne->readmission) {
+                continue;
+            }
+            try {
+                app(ReadmissionService::class)->ensureCanApply($etudiant, $campagne);
+                $ouvertes[] = [
+                    'libelle' => collect([$campagne->libelle, $campagne->annee_campagne])->filter()->unique()->implode(' – ') ?: 'Campagne en cours',
+                    'dateLimite' => $campagne->date_echeance_demande ? formatDateFr($campagne->date_echeance_demande->format('Y-m-d')) : null,
+                ];
+            } catch (ValidationException $e) {
+                $message ??= collect($e->errors())->flatten()->first();
+            }
+        }
+
+        return [
+            'campagnes' => $ouvertes,
+            'message' => $ouvertes ? null : ($message ?? 'Aucune campagne de réadmission n’est ouverte pour le moment. Vous pourrez déposer votre demande ici dès son ouverture.'),
         ];
     }
 

@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Procès-verbaux : civilité de l'étudiant (« Homme » ou « Femme », libellés de la table `genre`). Nullable : les listes
- * importées avant cette colonne n'ont pas l'information (docs/proces-verbaux.md).
+ * importées avant cette colonne n'ont pas l'information (docs/notes/proces-verbaux.md).
  */
 return new class extends Migration
 {

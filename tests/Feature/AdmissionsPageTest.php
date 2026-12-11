@@ -805,6 +805,9 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         Schema::create('document_etudiant', function (Blueprint $t) {
             $t->string('id_document')->primary();
             $t->string('etudiant_id');
+            foreach (['id_campagne', 'type_document', 'chemin_fichier', 'statut'] as $colonne) {
+                $t->string($colonne)->nullable();
+            }
             $t->timestamps();
         });
         Schema::table('niveau_etude', fn (Blueprint $t) => $t->string('abreviation')->nullable());
@@ -820,6 +823,19 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
     private function eligibilite(): array
     {
         return $this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['eligibilite'];
+    }
+
+    public function test_fiche_n_affiche_que_les_documents_de_la_campagne_de_la_demande(): void
+    {
+        $this->agentEligibilite();
+        DB::table('document_etudiant')->insert([
+            ['id_document' => 'p1', 'etudiant_id' => 'student', 'id_campagne' => 'ancienne', 'type_document' => 'CNI', 'statut' => 'valide'],
+            ['id_document' => 'p2', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'type_document' => 'CNI', 'statut' => 'en_verification'],
+            ['id_document' => 'p3', 'etudiant_id' => 'other', 'id_campagne' => 'campaign', 'type_document' => 'CNI', 'statut' => 'en_verification'],
+        ]);
+
+        $documents = $this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['documents'];
+        $this->assertSame(['p2'], array_column($documents, 'id'));
     }
 
     public function test_criteres_d_admission_compares_aux_valeurs_saisies(): void
@@ -975,11 +991,6 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
 
         // État des pièces de chaque ligne : aucune pièce demandée ni déposée → pas d'état.
         $this->assertNull($admission[0]['documents']);
-        Schema::table('document_etudiant', function (Blueprint $t) {
-            $t->string('type_document')->nullable();
-            $t->string('statut')->nullable();
-            $t->string('id_campagne')->nullable();
-        });
         Schema::create('document', function (Blueprint $t) {
             $t->string('id_document')->primary();
             $t->string('name');
@@ -1004,6 +1015,9 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $pieces = collect($recevables(['liste' => 'admission'])['classement']['lignes']['data'])->pluck('documents', 'id');
         $this->assertSame(['statut' => 'valide', 'valides' => 2, 'rejetes' => 0, 'en_verification' => 0, 'absents' => 0], $pieces['student']);
         $this->assertSame(['incomplet', 1], [$pieces['other']['statut'], $pieces['other']['absents']]);
+        // Pièce fournie pour une autre campagne : elle ne compte pas dans la demande.
+        DB::table('document_etudiant')->insert(['id_document' => 'p0', 'etudiant_id' => 'other', 'type_document' => 'CNI', 'statut' => 'valide', 'id_campagne' => 'ancienne', 'created_at' => '2026-01-01']);
+        $this->assertSame(1, collect($recevables(['liste' => 'admission'])['classement']['lignes']['data'])->firstWhere('id', 'other')['documents']['absents']);
         $piece('p5', 'other', 'CNI', 'en_verification', '2026-01-03');
         $this->assertSame('en_verification', collect($recevables(['liste' => 'admission'])['classement']['lignes']['data'])->firstWhere('id', 'other')['documents']['statut']);
         $piece('p6', 'student', 'Photo', 'rejete', '2026-01-03');

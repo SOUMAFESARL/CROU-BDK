@@ -98,9 +98,11 @@ class DossierWorkflowTest extends \Tests\Support\DossierTestCase
         $this->assertFalse($service->validerDemandeEtudiant('student',['action'=>'accepter'],$dossier->getKey())['success']);
         $this->assertSame('eligible',$dossier->fresh()->etat_dossier);
     }
-    public function test_student_menu_is_limited_to_the_dashboard_until_a_room_is_assigned(): void
+    public function test_student_menu_is_limited_to_the_dashboard_only_until_the_first_room(): void
     {
-        $this->eligibleRequest();$this->confirm();
+        // Lue par NouvelleDemandeService::estDejaResident.
+        Schema::create('departure_requests',function(Blueprint $t){$t->id();$t->string('etudiant_id');$t->string('statut');});
+        $dossier=$this->eligibleRequest();$this->confirm();
         $this->actingAs(Etudiant::findOrFail('student'),'etudiant');
         $libelles=function(){
             $requete=\Illuminate\Http\Request::create('/etudiant/dashboard');
@@ -108,8 +110,18 @@ class DossierWorkflowTest extends \Tests\Support\DossierTestCase
             return collect(app(\App\Services\EtudiantMenu::class)->groupes($requete))->flatMap(fn($groupe)=>array_column($groupe['items'],'label'))->all();
         };
         $this->assertSame(['Tableau de bord'],$libelles());
-        $this->allocate();
+        $assignment=$this->allocate();
         $this->assertContains('Ma chambre',$libelles());
+
+        // État des lieux de sortie : l'ancien résident garde le menu complet pour demander sa réadmission…
+        DB::table('assignation_chambres')->where('id_assignation',$assignment->getKey())->update(['statut'=>'annulee','date_fin'=>now()]);
+        DB::table('demande')->where('id_demande',$dossier->getKey())->update(['etat_dossier'=>'cloture']);
+        DB::table('departure_requests')->insert(['etudiant_id'=>'student','statut'=>'cloturee']);
+        DB::table('etudiants')->where('id_etudiant','student')->update(['statut_inscription'=>'archivee']);
+        foreach(['Ma chambre','Réadmission','Demandes'] as $entree) $this->assertContains($entree,$libelles());
+        // … et le conserve une fois la demande de réadmission déposée.
+        DB::table('etudiants')->where('id_etudiant','student')->update(['statut_inscription'=>'demande']);
+        $this->assertContains('Réadmission',$libelles());
     }
     public function test_allocation_rechecks_eligibility_atomically(): void
     {
@@ -243,7 +255,14 @@ class DossierWorkflowTest extends \Tests\Support\DossierTestCase
         $dossier=$this->dossier();
         $this->postJson(route('admin.dossiers.transition',$dossier),['etat'=>'incomplet','motif'=>'Pièce manquante.'])->assertOk()->assertJsonPath('data.etat_dossier','incomplet');
         $student=Etudiant::findOrFail('other');$this->actingAs($student,'etudiant');
-        $this->postJson(route('etudiants.dossiers.transition',$dossier),['etat'=>'annule','motif'=>'Test'])->assertForbidden();
+        $this->postJson(route('etudiants.dossiers.transition',$dossier),['etat'=>'soumis'])->assertForbidden();
+    }
+    public function test_student_cannot_cancel_their_own_dossier_from_the_web(): void
+    {
+        $dossier=$this->dossier();
+        $this->actingAs(Etudiant::findOrFail('student'),'etudiant')
+            ->postJson(route('etudiants.dossiers.transition',$dossier),['etat'=>'annule','motif'=>'Test'])->assertForbidden();
+        $this->assertSame('soumis',$dossier->fresh()->etat_dossier);
     }
     public function test_replaying_a_transition_does_not_duplicate_the_audit(): void
     {

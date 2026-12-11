@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 
 /**
  * Réaffectation d'un résident dans une nouvelle chambre, ou permutation de chambre entre deux résidents
- * (docs/reaffectations.md). Toute modification passe par App\Http\Services\ReaffectationService.
+ * (docs/notes/reaffectations.md). Toute modification passe par App\Http\Services\ReaffectationService.
  */
 class Reaffectation extends Model
 {

@@ -14,7 +14,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Paramétrage des sanctions (paramétrage hébergement, docs/parametrage-sanctions.md) : note de conduite initiale
+ * Paramétrage des sanctions (paramétrage hébergement, docs/notes/parametrage-sanctions.md) : note de conduite initiale
  * et types de sanction (points retirés, effet) utilisés par les décisions disciplinaires de tout le système.
  * Consultation : `hebergement.discipline.view` ; modifications : `hebergement.discipline.configure`.
  */

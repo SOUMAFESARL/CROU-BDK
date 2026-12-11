@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Réclamations sur les demandes d'hébergement (docs/reclamations.md) : dépôt public pendant une période ouverte,
+ * Réclamations sur les demandes d'hébergement (docs/notes/reclamations.md) : dépôt public pendant une période ouverte,
  * rattachement à la demande de l'étudiant, traitement par l'administration. Une réclamation favorable fait passer la
  * demande dans « Admis à loger » (`ResultatsAdmission`) ; une réclamation non recevable ne change pas la demande.
  */

@@ -17,9 +17,6 @@ class AdminStudentView
             $columns = ['id_etudiant', 'name', 'matricule', 'statut_inscription'];
             $query->select($columns);
         }
-        if ($access->allows($user, 'admissions.documents')) {
-            $query->with('documents');
-        }
         if ($access->allows($user, 'admissions.history')) {
             $query->with(['demandes.niveauEtudiantActuel', 'demandes.niveauEtudiantPrecedent', 'demandes.campagne']);
         }

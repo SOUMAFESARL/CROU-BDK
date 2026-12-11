@@ -266,11 +266,11 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
 
                             {etape === 1 && (
                                 <>
-                                    <Encadre icone={<Info {...ICON} />}>
-                                        Constatez l’état de chaque élément. L’état relevé à l’entrée est rappelé sous chaque ligne ; une dégradation est signalée en rouge. Un commentaire est
-                                        obligatoire pour un élément en mauvais état.
-                                        {grille.length > 0 && <> Un élément en mauvais état dont le nom correspond à la grille des retenues entraîne une retenue sur la caution.</>}
-                                    </Encadre>
+                                    {grille.length > 0 && (
+                                        <Encadre icone={<Info {...ICON} />}>
+                                            Un élément en mauvais état dont le nom correspond à la grille des retenues entraîne une retenue sur la caution.
+                                        </Encadre>
+                                    )}
                                     {pieces.fields.map((piece, index) => (
                                         <PieceSortie
                                             key={piece.id}
@@ -355,10 +355,6 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                             render={({ field }) => <SignaturePad id="sortie-signature" value={field.value} onChange={field.onChange} invalid={!!errors.signature_crou} />}
                                         />
                                     </Field>
-                                    <Encadre ton="warning" icone={<Lock {...ICON} />}>
-                                        L’enregistrement <strong className="font-medium">clôture le séjour</strong> : la chambre prend le statut choisi, le dossier est clôturé et le décompte
-                                        (préavis, dégradations, caution) est calculé. Cette action est définitive.
-                                    </Encadre>
                                 </>
                             )}
                         </DialogBody>

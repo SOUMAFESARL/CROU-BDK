@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
  * matricule, civilité, nom, prénoms, filière, niveau, rang, moyenne, % d'UE validées, crédits validés (sur 60), année. Les lignes rejoignent la liste globale ;
  * la liste peut être retirée d'un bloc depuis l'historique. Un étudiant ne figure qu'une fois par campagne et par année :
  * une ligne déjà présente (même fichier ou autre liste de l'une des campagnes) est refusée. Les lignes invalides sont signalées
- * sans bloquer les autres (docs/proces-verbaux.md).
+ * sans bloquer les autres (docs/notes/proces-verbaux.md).
  */
 class ImportProcesVerbaux
 {

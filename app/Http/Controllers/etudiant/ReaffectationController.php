@@ -11,7 +11,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * Demandes de réaffectation et de permutation de chambre depuis l'espace étudiant
- * (onglet « Réaffectation / permutation » de « Mes demandes », docs/reaffectations.md).
+ * (onglet « Réaffectation / permutation » de « Mes demandes », docs/notes/reaffectations.md).
  */
 class ReaffectationController extends Controller
 {

@@ -215,11 +215,13 @@ class DemandeEtudiant extends Model
     }
 
     /**
-     * Relation avec les documents de l'étudiant
+     * Documents fournis par l'étudiant pour la campagne de cette demande (pas ceux de ses autres demandes).
+     * À lire sur une demande chargée, pas en eager loading (`with('documents')`) : la campagne n'y est pas connue.
      */
     public function documents()
     {
-        return $this->hasMany(DocumentEtudiant::class, 'etudiant_id', 'etudiant_id');
+        return $this->hasMany(DocumentEtudiant::class, 'etudiant_id', 'etudiant_id')
+            ->where('id_campagne', $this->campagne_id);
     }
 
     /**
