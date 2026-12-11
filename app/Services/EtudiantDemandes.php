@@ -176,7 +176,6 @@ class EtudiantDemandes
             'confirme' => 'Vous êtes admis(e). Effectuez votre paiement à la comptabilité du CROU pour avoir accès à votre chambre.',
             'pre_attribue' => 'Une chambre vous est proposée. Acceptez ou refusez la proposition avant la date limite.',
             'accepte' => 'Vous avez accepté la proposition. La validation définitive reste à effectuer par le service Logement.',
-            'attribue_definitif' => 'Votre attribution est définitive. Approuvez votre contrat pour obtenir votre rendez-vous d’entrée.',
             'refuse' => 'Votre dossier n’a pas été retenu. Le motif figure dans l’historique.',
             'annule' => 'Ce dossier a été annulé.',
             'expire' => 'Le délai de ce dossier est expiré.',

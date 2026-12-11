@@ -46,8 +46,10 @@ type EtudiantTrouve = {
     readmission: boolean;
     /** Mois suivant le dernier mois payé (loyer ou avance), `mm-aaaa` : premier mois du champ « Mois ». */
     prochain_mois: string;
-    /** Mois restants (`mm-aaaa`) du calendrier des loyers de la campagne ; null sans calendrier (mois consécutifs). */
+    /** Mois restants (`mm-aaaa`) du calendrier des loyers de la campagne ; null sans calendrier (aucun mois payable). */
     mois_calendrier?: string[] | null;
+    /** Aucun mois de loyer payé : le premier mois peut être reporté (étudiant arrivé en cité après la rentrée). */
+    depart_modifiable?: boolean;
     /** Étudiant de la liste définitive publiée sans chambre : paiements hors loyer, montant sur le type de chambre choisi. */
     sans_chambre?: boolean;
     /** Année de la campagne de sa demande (étudiant sans chambre). */
@@ -70,16 +72,6 @@ const TYPE_LOYER = 'loyer';
 /** Type « Avance » du paramétrage (code `avance`) : solde les loyers des mois qui suivent ceux du loyer. */
 const TYPE_AVANCE = 'avance';
 const TYPES_MENSUELS = [TYPE_LOYER, TYPE_AVANCE];
-
-/** `n` mois consécutifs (`mm-aaaa`) à partir de `depart` (`mm-aaaa`). */
-const moisSuivants = (depart: string, n: number): string[] => {
-    const [mois, annee] = depart.split('-').map(Number);
-    if (!mois || !annee) return [];
-    return Array.from({ length: Math.max(0, n) }, (_, i) => {
-        const date = new Date(annee, mois - 1 + i, 1);
-        return `${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
-    });
-};
 
 /** « Décembre 2026 » pour `12-2026` ; `court` : « Déc 2026 » (cases du champ « Mois »). */
 const libelleMois = (code: string, court = false) => {
@@ -186,6 +178,9 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
     const [etudiant, setEtudiant] = useState<EtudiantTrouve | null>(null);
     const [erreurServeur, setErreurServeur] = useState<string | null>(null);
     const [erreurMoisConcernes, setErreurMoisConcernes] = useState<string | null>(null);
+    // Premier mois à payer reporté (`mm-aaaa`) pour un étudiant arrivé en cité après la rentrée ; null : premier mois du calendrier.
+    const [depart, setDepart] = useState<string | null>(null);
+    const [choixDepart, setChoixDepart] = useState(false);
     const {
         register,
         control,
@@ -212,11 +207,15 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
             setEtape(0);
             setErreurServeur(null);
             setErreurMoisConcernes(null);
+            setDepart(null);
+            setChoixDepart(false);
         }
     }, [open, reset]);
 
     const choisir = (choix: EtudiantTrouve | null) => {
         setEtudiant(choix);
+        setDepart(null);
+        setChoixDepart(false);
         const options = { shouldValidate: choix !== null };
         setValue('resident_id', choix?.id_etudiant ?? '', options);
         setValue('chambre_id', choix?.chambre_id ?? '', options);
@@ -259,13 +258,13 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
         setErreurMoisConcernes(null);
         return envoyer(
             urlStore,
-            { ...valeurs, mois_concernes: moisConcernes },
+            { ...valeurs, mois_concernes: moisConcernes, ...(depart ? { mois_depart: depart } : {}) },
             {
                 onSuccess: onClose,
                 onError: (erreurs) => {
                     let fautive = -1;
                     Object.entries(erreurs).forEach(([cle, message]) => {
-                        if (cle === 'mois_concernes') {
+                        if (cle === 'mois_concernes' || cle === 'mois_depart') {
                             setErreurMoisConcernes(message);
                             fautive = fautive < 0 ? 1 : Math.min(fautive, 1);
                             return;
@@ -294,16 +293,21 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
     // Avant l'attribution de la chambre, l'avance (loyer payé d'avance) porte les mois cochés, sans arriérés à solder.
     const avantAttribution = etudiant?.sans_chambre === true;
     const avecLoyer = !avantAttribution && lignes.some((ligne) => TYPES_MENSUELS.includes(ligne.type_paiement));
-    // Champ « Mois » : mois consécutifs à partir du mois qui suit le dernier mois payé ; le loyer prend les premiers, l'avance les suivants.
+    // Champ « Mois » : mois restants du calendrier des loyers à partir du mois qui suit le dernier mois payé ; le loyer prend les premiers, l'avance les suivants.
     const indexLoyer = lignes.findIndex((ligne) => ligne.type_paiement === TYPE_LOYER);
     const indexAvance = lignes.findIndex((ligne) => ligne.type_paiement === TYPE_AVANCE);
     const moisLoyer = indexLoyer >= 0 ? nombreMois(lignes[indexLoyer].mois) : 0;
     const moisAvance = indexAvance >= 0 ? nombreMois(lignes[indexAvance].mois) : 0;
     const totalMois = moisLoyer + moisAvance;
-    // Avec un calendrier des loyers, seuls ses mois restants sont payables (dans son ordre) ; sinon des mois consécutifs.
-    const calendrier = etudiant?.mois_calendrier ?? null;
-    const moisConcernes = etudiant ? (calendrier ? calendrier.slice(0, totalMois) : moisSuivants(etudiant.prochain_mois, totalMois)) : [];
-    const moisAffiches = etudiant ? (calendrier ?? moisSuivants(etudiant.prochain_mois, Math.max(12, totalMois + 1))) : [];
+    // Seuls les mois restants du calendrier des loyers de la campagne sont payables (dans son ordre) : tant qu'il n'est pas
+    // configuré, aucun mois n'est proposé et le loyer ou l'avance ne peut pas être enregistré.
+    // Premier mois reporté : seuls les mois du calendrier à partir de celui choisi sont proposés.
+    const calendrierComplet = etudiant?.mois_calendrier ?? null;
+    const departModifiable = etudiant?.depart_modifiable === true && (calendrierComplet?.length ?? 0) > 1;
+    const calendrier = calendrierComplet && depart && departModifiable ? calendrierComplet.slice(Math.max(0, calendrierComplet.indexOf(depart))) : calendrierComplet;
+    const sansCalendrier = etudiant !== null && calendrier === null && totalMois > 0;
+    const moisConcernes = calendrier ? calendrier.slice(0, totalMois) : [];
+    const moisAffiches = calendrier ?? [];
     const depasseCalendrier = calendrier !== null && totalMois > calendrier.length;
     // Cocher un mois coche aussi les précédents ; décocher un mois décoche aussi les suivants. Les nombres de mois suivent :
     // le loyer garde ses mois tant que possible, l'avance prend le reste (au moins 1 mois chacun quand les deux sont cochés).
@@ -535,6 +539,63 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
                                             Mois
                                             <span className="ml-0.5 text-red-600">*</span>
                                         </legend>
+                                        {/* Exception : étudiant arrivé en cité après la rentrée, aucun mois encore payé → il commence à un mois ultérieur. */}
+                                        {departModifiable &&
+                                            calendrierComplet &&
+                                            (choixDepart || depart ? (
+                                                <div className="space-y-2 rounded-brand border bg-surface px-3 py-2.5">
+                                                    <Field
+                                                        id="np-mois-depart"
+                                                        label="Commencer à partir de"
+                                                        hint="Étudiant entré en cité après la rentrée : les mois précédents ne lui sont pas demandés."
+                                                    >
+                                                        <Select
+                                                            value={depart ?? undefined}
+                                                            onValueChange={(valeur) => {
+                                                                setDepart(valeur === calendrierComplet[0] ? null : valeur);
+                                                                if (valeur === calendrierComplet[0]) setChoixDepart(false);
+                                                                setErreurMoisConcernes(null);
+                                                            }}
+                                                        >
+                                                            <SelectTrigger id="np-mois-depart">
+                                                                <SelectValue placeholder="Sélectionner le premier mois" />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                {calendrierComplet.map((code) => (
+                                                                    <SelectItem key={code} value={code}>
+                                                                        {libelleMois(code)}
+                                                                    </SelectItem>
+                                                                ))}
+                                                            </SelectContent>
+                                                        </Select>
+                                                    </Field>
+                                                    <div className="flex justify-end">
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                setDepart(null);
+                                                                setChoixDepart(false);
+                                                                setErreurMoisConcernes(null);
+                                                            }}
+                                                        >
+                                                            Revenir au début du calendrier
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="flex justify-end">
+                                                    <Button variant="secondary" size="sm" onClick={() => setChoixDepart(true)}>
+                                                        Commencer à un autre mois
+                                                    </Button>
+                                                </div>
+                                            ))}
+                                        {sansCalendrier && (
+                                            <p role="alert" className="rounded-brand border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                                                Le calendrier des loyers de la campagne n’est pas configuré : aucun mois ne peut être payé. Configurez-le dans
+                                                l’onglet « Calendrier des loyers ».
+                                            </p>
+                                        )}
                                         <div className={cn('grid grid-cols-2 gap-2 sm:grid-cols-4', erreurMoisConcernes && 'rounded-brand ring-1 ring-red-300')}>
                                             {moisAffiches.map((code, position) => {
                                                 const coche = position < totalMois;
@@ -622,6 +683,7 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
                                             fort={lignes.length === 1}
                                         />
                                     ))}
+                                    {depart && totalMois > 0 && <Recap terme="Arrivée après la rentrée" valeur={`Premier mois payé : ${libelleMois(depart)}`} />}
                                     {moisLoyer > 0 && <Recap terme="Mois – Loyer" valeur={moisConcernes.slice(0, moisLoyer).map((code) => libelleMois(code)).join(', ')} />}
                                     {moisAvance > 0 && <Recap terme="Mois – Avance" valeur={moisConcernes.slice(moisLoyer).map((code) => libelleMois(code)).join(', ')} />}
                                     {lignes.length > 1 && <Recap terme="Total" valeur={fcfa(total)} fort />}
@@ -646,7 +708,7 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
                                     Suivant <ArrowRight className="size-4" aria-hidden />
                                 </Button>
                             ) : (
-                                <Button key="envoyer" type="submit" size="sm" className="h-10" disabled={isSubmitting || manquants.length > 0 || sansLoyer || depasseCalendrier}>
+                                <Button key="envoyer" type="submit" size="sm" className="h-10" disabled={isSubmitting || manquants.length > 0 || sansLoyer || sansCalendrier || depasseCalendrier}>
                                     {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" aria-hidden />}
                                     Enregistrer le paiement
                                 </Button>

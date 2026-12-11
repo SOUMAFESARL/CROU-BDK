@@ -212,14 +212,24 @@ class PaiementHorsLoyerTest extends TestCase
         $this->assertCount(8, $service->moisConsecutifs('e1', 12));
     }
 
-    public function test_sans_mois_paye_le_premier_mois_du_calendrier_suit_l_entree(): void
+    public function test_sans_mois_paye_le_premier_mois_est_le_debut_du_calendrier(): void
     {
-        // Entrée en novembre 2026, aucun loyer payé : premier mois à payer novembre (octobre est avant l'entrée).
+        // Entrée en novembre 2026, aucun loyer payé : le premier mois à payer est le premier du calendrier (octobre).
         $this->calendrier('2026-11-15');
         $service = $this->service(Mockery::mock(LoyerRepositoryInterface::class));
 
-        $this->assertSame('11-2026', $service->prochainMoisAPayer('e1'));
-        $this->assertSame(['11-2026', '01-2027'], $service->moisConsecutifs('e1', 2));
+        $this->assertSame('10-2026', $service->prochainMoisAPayer('e1'));
+        $this->assertSame(['10-2026', '11-2026'], $service->moisConsecutifs('e1', 2));
+        $this->assertTrue($service->departModifiable('e1'));
+
+        // Arrivée après la rentrée : le premier mois choisi (novembre) ; un mois hors calendrier (décembre) est ignoré.
+        $this->assertSame(['11-2026', '01-2027'], $service->moisConsecutifs('e1', 2, '11-2026'));
+        $this->assertSame(['10-2026'], $service->moisConsecutifs('e1', 1, '12-2026'));
+
+        // Un mois payé : le départ ne se choisit plus, la suite reprend après lui.
+        DB::table('paiements')->insert(['id_paiement' => 'p1', 'resident_id' => 'e1', 'type_paiement' => 'loyer', 'statut_paiement' => 'valide', 'mois' => json_encode(['11-2026']), 'created_at' => now()]);
+        $this->assertFalse($service->departModifiable('e1'));
+        $this->assertSame(['01-2027'], $service->moisConsecutifs('e1', 1, '03-2027'));
 
         // Échéance d'un mois : celle du calendrier, sinon le 10 du mois.
         $calendrier = app(\App\Services\CalendrierLoyer::class);

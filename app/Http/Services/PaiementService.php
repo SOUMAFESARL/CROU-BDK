@@ -149,8 +149,9 @@ public function creerPaiement(array $data): Paiement
         $arriereInfo = $this->loyerRepository->calculerArriere($data['resident_id']);
         $arriereTotal = $arriereInfo['solde_restant'];
         
-        // 2. Récupérer le prochain mois à payer
-        $prochainMois = $this->getProchainMoisAPayer($data['resident_id']);
+        // 2. Récupérer le prochain mois à payer (ou le premier mois choisi pour un étudiant arrivé après la rentrée)
+        $depart = $data['mois_depart'] ?? null;
+        $prochainMois = $this->getProchainMoisAPayer($data['resident_id'], $depart);
         $moisCible = $prochainMois['mois'];
         $anneeCible = $prochainMois['annee'];
         
@@ -163,7 +164,7 @@ public function creerPaiement(array $data): Paiement
         
         // 4. Traiter la répartition du paiement
         $montant = $data['montant'];
-        $repartition = $this->repartirPaiement($montant, $arriereTotal, $loyerActuel, $data['resident_id']);
+        $repartition = $this->repartirPaiement($montant, $arriereTotal, $loyerActuel, $data['resident_id'], $depart);
         
         // 5. Préparer les données du paiement
         $paiementData = [
@@ -361,7 +362,7 @@ protected function creerPaiementHorsLoyer(array $data): Paiement
  * Répartit le paiement entre arriérés, mois en cours et mois futurs
  * En commençant par le prochain mois à payer
  */
-protected function repartirPaiement(float $montant, float $arriereTotal, ?object $loyerActuel, string $etudiantId): array
+protected function repartirPaiement(float $montant, float $arriereTotal, ?object $loyerActuel, string $etudiantId, ?string $depart = null): array
 {
     $repartition = [
         'montant_total'   => $montant,
@@ -386,7 +387,7 @@ protected function repartirPaiement(float $montant, float $arriereTotal, ?object
     // 2. Si tous les arriérés sont payés, passer aux mois à venir
     if ($montantRestant > 0 && $repartition['arriere_restant'] == 0) {
         // Récupérer le prochain mois à payer
-        $prochainMois = $this->getProchainMoisAPayer($etudiantId);
+        $prochainMois = $this->getProchainMoisAPayer($etudiantId, $depart);
         $moisActuel = (int) now()->format('m');
         $anneeActuelle = (int) now()->format('Y');
         
@@ -990,30 +991,41 @@ public function prochainMoisAPayer(string $etudiantId): string
 }
 
 /**
- * Mois (`mm-aaaa`) couverts par un paiement de loyer ou d'avance de `$nombre` mois : à partir du prochain mois à payer.
+ * Le premier mois à payer peut-il être choisi (arrivée en cité après la rentrée) ? Oui tant qu'aucun mois de loyer
+ * n'est payé et que la campagne a un calendrier des loyers.
+ */
+public function departModifiable(string $etudiantId): bool
+{
+    return $this->calendrierLoyer($etudiantId) !== [] && $this->dernierMoisPayeConnu($etudiantId) === null;
+}
+
+/**
+ * Mois (`mm-aaaa`) couverts par un paiement de loyer ou d'avance de `$nombre` mois : à partir du prochain mois à payer
+ * (ou de `$depart`, `mm-aaaa`, premier mois choisi quand aucun mois n'est encore payé).
  * Avec un calendrier des loyers, seuls ses mois restants sont proposés (la liste peut être plus courte que `$nombre`).
  *
  * @return string[]
  */
-public function moisConsecutifs(string $etudiantId, int $nombre): array
+public function moisConsecutifs(string $etudiantId, int $nombre, ?string $depart = null): array
 {
-    return array_column($this->getMoisAPayer($etudiantId, max(0, $nombre)), 'libelle');
+    return array_column($this->getMoisAPayer($etudiantId, max(0, $nombre), $depart), 'libelle');
 }
 
 /**
  * Prochain mois à payer. Avec un calendrier des loyers (App\Services\CalendrierLoyer) : le mois du calendrier qui suit
- * le dernier mois payé ou, sans mois payé, le premier mois du calendrier à partir de l'entrée dans la chambre (ou du
- * mois en cours avant l'attribution) ; sans calendrier : le mois qui suit le dernier mois payé.
+ * le dernier mois payé ou, sans mois payé, le premier mois du calendrier (ou `$depart`, `mm-aaaa`, mois du calendrier
+ * choisi pour un étudiant arrivé après la rentrée) ; sans calendrier : le mois qui suit le dernier mois payé.
  */
-protected function getProchainMoisAPayer(string $etudiantId): array
+protected function getProchainMoisAPayer(string $etudiantId, ?string $depart = null): array
 {
     $calendrier = $this->calendrierLoyer($etudiantId);
     if ($calendrier) {
         $service = app(\App\Services\CalendrierLoyer::class);
         $connu = $this->dernierMoisPayeConnu($etudiantId);
+        $choisi = $depart !== null && preg_match('/^(\d{2})-(\d{4})$/', $depart, $p) ? "{$p[2]}-{$p[1]}" : null;
         $cle = $connu
             ? $service->moisApres($calendrier, sprintf('%04d-%02d', $connu['annee'], $connu['mois']))
-            : $service->moisDepuis($calendrier, $this->moisDeReference($etudiantId));
+            : ($choisi !== null && in_array($choisi, array_column($calendrier, 'mois'), true) ? $choisi : $calendrier[0]['mois']);
         if ($cle) {
             return ['mois' => (int) substr($cle, 5, 2), 'annee' => (int) substr($cle, 0, 4)];
         }
@@ -1045,9 +1057,9 @@ protected function getProchainMoisAPayer(string $etudiantId): array
  * Récupère tous les mois à payer à partir du prochain mois à payer : mois consécutifs ou, avec un calendrier des loyers,
  * ses mois restants (au plus `$nombreMois`).
  */
-protected function getMoisAPayer(string $etudiantId, int $nombreMois = 12): array
+protected function getMoisAPayer(string $etudiantId, int $nombreMois = 12, ?string $depart = null): array
 {
-    $prochain = $this->getProchainMoisAPayer($etudiantId);
+    $prochain = $this->getProchainMoisAPayer($etudiantId, $depart);
     $moisListe = [];
 
     if ($calendrier = $this->calendrierLoyer($etudiantId)) {
@@ -1087,18 +1099,6 @@ protected function getMoisAPayer(string $etudiantId, int $nombreMois = 12): arra
 protected function calendrierLoyer(string $etudiantId): array
 {
     return app(\App\Services\CalendrierLoyer::class)->pourEtudiant($etudiantId);
-}
-
-/**
- * Mois de référence (`aaaa-mm`) du premier loyer quand aucun mois n'est encore payé : mois d'entrée dans la chambre
- * (attribution confirmée), sinon le mois en cours.
- */
-protected function moisDeReference(string $etudiantId): string
-{
-    $entree = AssignationChambre::where('etudiant_id', $etudiantId)->where('statut', 'confirmee')
-        ->latest('created_at')->value('date_assignation');
-
-    return Carbon::parse($entree ?? now())->format('Y-m');
 }
 
 /** Mois qui suit (mois, année) : le suivant du calendrier des loyers, ou le mois consécutif ; null si le calendrier est épuisé. */

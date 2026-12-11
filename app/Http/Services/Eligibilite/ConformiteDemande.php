@@ -132,15 +132,14 @@ class ConformiteDemande
         return array_values(array_filter($liste));
     }
 
-    /** Réadmission : demande, loyers, crédits par filière, conduite, âge maximum, internationaux, sanctions. */
+    /**
+     * Réadmission : loyers, crédits par filière, conduite, âge maximum, internationaux, sanctions.
+     * La demande de réadmission, toujours déposée pour la demande affichée, n'est pas listée.
+     */
     private function readmission(array $regles, array $general, Etudiant $etudiant, DemandeEtudiant $demande, ?Campagne $campagne, bool $discipline): array
     {
         $readmission = $regles['readmission'] ?? [];
-        $depot = $demande->created_at ? Carbon::parse($demande->created_at)->format('d/m/Y') : null;
-        $liste = [
-            $this->regle('Demande de réadmission', 'Obligatoire', $depot ? 'Déposée le '.$depot : 'Déposée', 'ok'),
-            $this->concordancePv($etudiant, $demande),
-        ];
+        $liste = [$this->concordancePv($etudiant, $demande)];
 
         if (! empty($readmission['loyers']['actif'])) {
             $liste[] = $this->loyers((int) ($readmission['loyers']['mois_exiges'] ?? 0), $etudiant, $demande, $campagne);

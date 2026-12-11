@@ -33,6 +33,7 @@ class PiecesDemandeHebergementTest extends TestCase
         Schema::create('document_etudiant', function (Blueprint $t) {
             $t->string('id_document')->primary();
             $t->string('id_campagne')->nullable();
+            $t->string('demande_id')->nullable();
             $t->string('etudiant_id');
             $t->string('chemin_fichier');
             $t->string('extension');
@@ -40,6 +41,12 @@ class PiecesDemandeHebergementTest extends TestCase
             $t->string('type_document')->nullable();
             $t->string('statut')->nullable();
             $t->string('created_by')->nullable();
+            $t->timestamps();
+        });
+        Schema::create('demande', function (Blueprint $t) {
+            $t->string('id_demande')->primary();
+            $t->string('etudiant_id');
+            $t->string('campagne_id')->nullable();
             $t->timestamps();
         });
         DB::table('document')->insert([
@@ -62,6 +69,11 @@ class PiecesDemandeHebergementTest extends TestCase
     public function test_les_pieces_recues_sont_copiees_et_enregistrees(): void
     {
         $depot = app(DocumentEtudiantRepository::class);
+        // Demande qui vient d'être déposée pour la campagne, et une ancienne demande de la même campagne.
+        DB::table('demande')->insert([
+            ['id_demande' => 'ancienne', 'etudiant_id' => 'e1', 'campagne_id' => 'c1', 'created_at' => now()->subHour()],
+            ['id_demande' => 'd1', 'etudiant_id' => 'e1', 'campagne_id' => 'c1', 'created_at' => now()],
+        ]);
 
         $pieces = $depot->stockerPieces(['cni' => $this->pdf(), 'photo' => UploadedFile::fake()->image('photo.png'), 'name' => 'Aya']);
         $depot->enregistrerPieces($pieces, 'e1', 'c1');
@@ -75,6 +87,8 @@ class PiecesDemandeHebergementTest extends TestCase
         $this->assertSame(['pdf', 'png'], $lignes->pluck('extension')->all());
         $this->assertSame(['e1'], $lignes->pluck('etudiant_id')->unique()->values()->all());
         $this->assertSame(['c1'], $lignes->pluck('id_campagne')->unique()->values()->all());
+        // Pièces rattachées à la demande déposée : elles n'apparaissent que sur celle-ci.
+        $this->assertSame(['d1'], $lignes->pluck('demande_id')->unique()->values()->all());
         $this->assertGreaterThan(0, $lignes->first()->taille_octets);
         $this->assertStringEndsWith('/admin/assets/images/etudiant-document/'.basename($pieces[0]['fichier']), $lignes->first()->chemin_fichier);
     }

@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+    ArrowLeft,
     Building2,
     CalendarDays,
     ChevronRight,
@@ -29,7 +30,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
 import { StatCard, type KpiTone } from "@/components/ui/stat-card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { envoyer } from "@/lib/inertia-form";
 import { cn } from "@/lib/utils";
 import { ETATS, signatureSortieSchema, type Etat, type SignatureSortie } from "@/schemas/etat-des-lieux";
@@ -56,15 +56,26 @@ export type Constat = {
     modifier: string;
 };
 
-type Chambre = Lieu & { cite: string | null; batiment: string | null; numero: string | null };
+type Logement = { cite: string | null; batiment: string | null; numero: string | null };
+
+type Chambre = Lieu & Logement;
+
+/** Constat de la liste « Mes états des lieux » (toutes chambres) : type et logement en plus. */
+type ConstatListe = Constat & { type: "entree" | "sortie"; logement: Logement };
 
 type EtatDesLieuxProps = {
     etudiant: { id: string; nom: string };
     chambre: Chambre | null;
     entree: Constat | null;
     sortie: Constat | null;
+    historique: ConstatListe[];
     urls: { enregistrer: string; chambre: string; maintenance: string };
 };
+
+/** Vue affichée : la liste des constats, la saisie de l'état des lieux d'entrée ou le détail d'un constat. */
+type Vue = { type: "liste" } | { type: "saisie" } | { type: "detail"; id: string };
+
+const libelleLogement = (logement: Logement) => [logement.numero && `Chambre ${logement.numero}`, logement.batiment].filter(Boolean).join(" · ");
 
 const RANG: Record<Etat, number> = { bon: 0, moyen: 1, mauvais: 2 };
 
@@ -81,16 +92,20 @@ function statutSortie(sortie: Constat | null): { libelle: string; ton: KpiTone; 
     return { libelle: "Signé", ton: "green", badge: "success" };
 }
 
-/** Page « État des lieux » : saisie de l'état des lieux d'entrée par l'étudiant, consultation et signature de celui de sortie. */
-export default function EtatDesLieux({ etudiant, chambre, entree, sortie, urls }: EtatDesLieuxProps) {
-    const [edition, setEdition] = useState(false);
-    const [onglet, setOnglet] = useState(sortie && !sortie.signatureEtudiant ? "sortie" : "entree");
+/**
+ * Page « État des lieux » : liste de tous les constats de l'étudiant (entrée et sortie, toutes chambres), puis détail
+ * d'un constat au clic ; saisie de l'état des lieux d'entrée de la chambre actuelle et signature de celui de sortie.
+ */
+export default function EtatDesLieux({ etudiant, chambre, entree, sortie, historique, urls }: EtatDesLieuxProps) {
+    const [vue, setVue] = useState<Vue>({ type: "liste" });
     const se = statutEntree(entree);
     const ss = statutSortie(sortie);
     const elements = entree?.pieces.flatMap((p) => p.elements) ?? [];
     const aSurveiller = elements.filter((e) => e.etat === "moyen" || e.etat === "mauvais").length;
     const modifiable = !!chambre && (!entree || !entree.signatureCrou);
     const lieu = chambre ? [chambre.numero && `Chambre ${chambre.numero}`, chambre.batiment, chambre.cite].filter(Boolean).join(" · ") : null;
+    const selection = vue.type === "detail" ? historique.find((c) => c.id === vue.id) ?? null : null;
+    const retour = () => setVue({ type: "liste" });
 
     return (
         <EtudiantLayout title="État des lieux">
@@ -104,7 +119,6 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, urls }
             </header>
 
             <div className="flex flex-col gap-5">
-
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                     <StatCard label="Entrée" value={<span className="text-base">{se.libelle}</span>} tone={se.ton} highlight={!entree && !!chambre} />
                     <StatCard label="Sortie" value={<span className="text-base">{ss.libelle}</span>} tone={ss.ton} highlight={ss.libelle === "À signer"} />
@@ -112,7 +126,36 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, urls }
                     <StatCard label="Éléments à surveiller" value={aSurveiller} tone={aSurveiller > 0 ? "red" : "neutral"} extra={aSurveiller > 0 ? "Moyen ou mauvais" : undefined} />
                 </div>
 
-                {!chambre ? (
+                {vue.type !== "liste" && (
+                    <div>
+                        <Button variant="ghost" size="sm" onClick={retour} className="font-medium">
+                            <ArrowLeft {...ICON} />
+                            Retour à la liste
+                        </Button>
+                    </div>
+                )}
+
+                {vue.type === "saisie" && chambre && modifiable ? (
+                    <FormulaireEntreeEdl
+                        key={entree?.id ?? "nouveau"}
+                        entree={entree}
+                        lieu={chambre}
+                        etudiantId={etudiant.id}
+                        urlCreation={urls.enregistrer}
+                        annuler={retour}
+                        onEnregistre={retour}
+                    />
+                ) : selection ? (
+                    <DetailConstat
+                        constat={selection}
+                        historique={historique}
+                        etudiantId={etudiant.id}
+                        entreeActuelle={selection.id === entree?.id}
+                        sortieActuelle={selection.id === sortie?.id}
+                        modifiable={modifiable}
+                        modifier={() => setVue({ type: "saisie" })}
+                    />
+                ) : !chambre && historique.length === 0 ? (
                     <Panneau surtitre="Logement" titre="Aucune chambre attribuée">
                         <Vide icone={ClipboardCheck}>
                             L’état des lieux se remplit une fois votre chambre attribuée et votre entrée confirmée. Revenez sur cette page le jour de
@@ -120,100 +163,12 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, urls }
                         </Vide>
                     </Panneau>
                 ) : (
-                    <Tabs value={onglet} onValueChange={setOnglet}>
-                        <TabsList>
-                            <TabsTrigger value="entree">
-                                <LogIn {...ICON} />
-                                Entrée
-                                <Badge variant={se.badge}>{se.libelle}</Badge>
-                            </TabsTrigger>
-                            <TabsTrigger value="sortie">
-                                <LogOut {...ICON} />
-                                Sortie
-                                {sortie && <Badge variant={ss.badge}>{ss.libelle}</Badge>}
-                            </TabsTrigger>
-                        </TabsList>
-
-                        <TabsContent value="entree" className="flex w-full flex-col gap-4">
-                            {!entree || (edition && modifiable) ? (
-                                <FormulaireEntreeEdl
-                                    key={entree?.id ?? "nouveau"}
-                                    entree={entree}
-                                    lieu={chambre}
-                                    etudiantId={etudiant.id}
-                                    urlCreation={urls.enregistrer}
-                                    annuler={entree ? () => setEdition(false) : undefined}
-                                    onEnregistre={() => setEdition(false)}
-                                />
-                            ) : (
-                                <>
-                                    {modifiable ? (
-                                        <Notice icone={Hourglass} className="bg-sky-50 text-sky-800">
-                                            Constat enregistré, en attente de la signature du CROU. Vous pouvez encore le modifier jusque-là.
-                                        </Notice>
-                                    ) : (
-                                        <Notice icone={CircleCheck}>Constat validé par le CROU : il ne peut plus être modifié.</Notice>
-                                    )}
-                                    <ConsultationConstat
-                                        titre="État des lieux d’entrée"
-                                        constat={entree}
-                                        chambre={chambre}
-                                        libelleCles="Clés remises"
-                                        actions={
-                                            <>
-                                                {modifiable && (
-                                                    <Button onClick={() => setEdition(true)} className="font-medium">
-                                                        <PenLine {...ICON} />
-                                                        Modifier le constat
-                                                    </Button>
-                                                )}
-                                                <a href={entree.pdf} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "secondary" }), "font-medium")}>
-                                                    <FileDown {...ICON} />
-                                                    Télécharger le PDF
-                                                </a>
-                                            </>
-                                        }
-                                    />
-                                </>
-                            )}
-                        </TabsContent>
-
-                        <TabsContent value="sortie" className="flex w-full flex-col gap-4">
-                            {!sortie ? (
-                                <Panneau surtitre="Départ du logement" titre="État des lieux de sortie">
-                                    <Vide icone={LogOut}>
-                                        Le CROU établit l’état des lieux de sortie avec vous le jour de votre départ. Il apparaîtra ici pour que vous
-                                        puissiez le relire et le signer.
-                                    </Vide>
-                                </Panneau>
-                            ) : (
-                                <>
-                                    {sortie.signatureEtudiant ? (
-                                        <Notice icone={CircleCheck}>Vous avez signé l’état des lieux de sortie.</Notice>
-                                    ) : (
-                                        <Notice icone={Info} className="bg-amber-50 text-amber-800">
-                                            Le CROU a établi l’état des lieux de sortie. Relisez les constatations, comparées à votre état d’entrée, puis
-                                            signez en bas de page.
-                                        </Notice>
-                                    )}
-                                    <ConsultationConstat
-                                        titre="État des lieux de sortie"
-                                        constat={sortie}
-                                        reference={entree}
-                                        chambre={chambre}
-                                        libelleCles="Clés rendues"
-                                        actions={
-                                            <a href={sortie.pdf} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "secondary" }), "font-medium")}>
-                                                <FileDown {...ICON} />
-                                                Télécharger le PDF
-                                            </a>
-                                        }
-                                    />
-                                    {!sortie.signatureEtudiant && <SignerSortie sortie={sortie} etudiantId={etudiant.id} />}
-                                </>
-                            )}
-                        </TabsContent>
-                    </Tabs>
+                    <ListeConstats
+                        historique={historique}
+                        aRemplir={!!chambre && !entree}
+                        remplir={() => setVue({ type: "saisie" })}
+                        ouvrir={(id) => setVue({ type: "detail", id })}
+                    />
                 )}
 
                 {chambre && (
@@ -230,6 +185,133 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, urls }
                 )}
             </div>
         </EtudiantLayout>
+    );
+}
+
+/** Statut d'un constat de la liste : celui de l'entrée (signature du CROU) ou de la sortie (signature de l'étudiant). */
+const statutConstat = (constat: ConstatListe) => (constat.type === "entree" ? statutEntree(constat) : statutSortie(constat));
+
+/** Liste « Mes états des lieux » : une ligne par constat, cliquable pour en voir le détail. */
+function ListeConstats({ historique, aRemplir, remplir, ouvrir }: { historique: ConstatListe[]; aRemplir: boolean; remplir: () => void; ouvrir: (id: string) => void }) {
+    return (
+        <Panneau surtitre="Historique" titre="Mes états des lieux">
+            <div className="flex flex-col gap-3">
+                {aRemplir && (
+                    <Notice icone={Info} className="bg-amber-50 text-amber-800">
+                        <span className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                            <span>Votre état des lieux d’entrée n’est pas encore rempli. Faites-le dès votre arrivée dans la chambre.</span>
+                            <Button size="sm" onClick={remplir} className="shrink-0 font-medium">
+                                <PenLine {...ICON} />
+                                Remplir l’état des lieux d’entrée
+                            </Button>
+                        </span>
+                    </Notice>
+                )}
+                {historique.length === 0 ? (
+                    <Vide icone={ClipboardCheck}>Aucun état des lieux enregistré pour le moment.</Vide>
+                ) : (
+                    <ul className="divide-y rounded-brand border">
+                        {historique.map((constat) => {
+                            const statut = statutConstat(constat);
+                            const Icone = constat.type === "entree" ? LogIn : LogOut;
+                            return (
+                                <li key={constat.id}>
+                                    <button
+                                        type="button"
+                                        onClick={() => ouvrir(constat.id)}
+                                        className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-surface focus-visible:bg-surface focus-visible:outline-none"
+                                    >
+                                        <span className="grid size-9 shrink-0 place-items-center rounded-brand bg-soft text-primary">
+                                            <Icone {...ICON} />
+                                        </span>
+                                        <span className="grid min-w-0 flex-1 gap-1 sm:grid-cols-[10rem_1fr_8rem] sm:items-center sm:gap-4">
+                                            <span className="text-sm font-medium text-gray-900">État des lieux {constat.type === "entree" ? "d’entrée" : "de sortie"}</span>
+                                            <span className="min-w-0 truncate text-sm text-muted">
+                                                {[libelleLogement(constat.logement), constat.logement.cite].filter(Boolean).join(" · ") || "—"}
+                                            </span>
+                                            <span className="text-sm text-muted tabular-nums">{constat.dateAffichee ?? "—"}</span>
+                                        </span>
+                                        <Badge variant={statut.badge} className="hidden shrink-0 sm:inline-flex">
+                                            {statut.libelle}
+                                        </Badge>
+                                        <ChevronRight {...ICON} className="shrink-0 text-muted" aria-hidden />
+                                        <span className="sr-only">Voir le détail</span>
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+            </div>
+        </Panneau>
+    );
+}
+
+type DetailProps = {
+    constat: ConstatListe;
+    historique: ConstatListe[];
+    etudiantId: string;
+    /** Entrée de la chambre actuelle : modifiable tant que le CROU ne l'a pas signée. */
+    entreeActuelle: boolean;
+    /** Sortie de la chambre actuelle : à signer par l'étudiant. */
+    sortieActuelle: boolean;
+    modifiable: boolean;
+    modifier: () => void;
+};
+
+/** Détail d'un constat de la liste ; la sortie est comparée à l'entrée de la même chambre. */
+function DetailConstat({ constat, historique, etudiantId, entreeActuelle, sortieActuelle, modifiable, modifier }: DetailProps) {
+    const pdf = (
+        <a href={constat.pdf} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "secondary" }), "font-medium")}>
+            <FileDown {...ICON} />
+            Télécharger le PDF
+        </a>
+    );
+
+    if (constat.type === "entree") {
+        const enAttente = entreeActuelle && modifiable;
+        return (
+            <>
+                {enAttente && (
+                    <Notice icone={Hourglass} className="bg-sky-50 text-sky-800">
+                        Constat enregistré, en attente de la signature du CROU. Vous pouvez encore le modifier jusque-là.
+                    </Notice>
+                )}
+                <ConsultationConstat
+                    titre="État des lieux d’entrée"
+                    constat={constat}
+                    logement={constat.logement}
+                    libelleCles="Clés remises"
+                    actions={
+                        <>
+                            {enAttente && (
+                                <Button onClick={modifier} className="font-medium">
+                                    <PenLine {...ICON} />
+                                    Modifier le constat
+                                </Button>
+                            )}
+                            {pdf}
+                        </>
+                    }
+                />
+            </>
+        );
+    }
+
+    const reference = historique.find((c) => c.type === "entree" && c.lieu.idChambre === constat.lieu.idChambre) ?? null;
+    return (
+        <>
+            {constat.signatureEtudiant ? (
+                <Notice icone={CircleCheck}>Vous avez signé l’état des lieux de sortie.</Notice>
+            ) : sortieActuelle ? (
+                <Notice icone={Info} className="bg-amber-50 text-amber-800">
+                    Le CROU a établi l’état des lieux de sortie. Relisez les constatations, comparées à votre état d’entrée, puis signez en bas de
+                    page.
+                </Notice>
+            ) : null}
+            <ConsultationConstat titre="État des lieux de sortie" constat={constat} reference={reference} logement={constat.logement} libelleCles="Clés rendues" actions={pdf} />
+            {sortieActuelle && !constat.signatureEtudiant && <SignerSortie sortie={constat} etudiantId={etudiantId} />}
+        </>
     );
 }
 
@@ -251,18 +333,18 @@ type ConsultationProps = {
     constat: Constat;
     /** État d'entrée, pour comparer chaque élément de la sortie. */
     reference?: Constat | null;
-    chambre: Chambre;
+    logement: Logement;
     libelleCles: string;
     actions: ReactNode;
 };
 
 /** Constat en lecture seule : informations, pièces et éléments, observations et signatures. */
-function ConsultationConstat({ titre, constat, reference, chambre, libelleCles, actions }: ConsultationProps) {
+function ConsultationConstat({ titre, constat, reference, logement, libelleCles, actions }: ConsultationProps) {
     return (
         <Panneau surtitre={constat.dateAffichee ? `Constat du ${constat.dateAffichee}` : "Constat"} titre={titre}>
             <div className="flex flex-col gap-5">
                 <ul className="-mx-2 grid sm:grid-cols-3">
-                    <Ligne icone={Building2} libelle="Logement" titre={[chambre.numero && `Chambre ${chambre.numero}`, chambre.batiment].filter(Boolean).join(" · ") || "—"} detail={chambre.cite} />
+                    <Ligne icone={Building2} libelle="Logement" titre={libelleLogement(logement) || "—"} detail={logement.cite} />
                     <Ligne icone={CalendarDays} libelle="Date" titre={constat.dateAffichee ?? "—"} />
                     <Ligne icone={KeyRound} libelle={libelleCles} titre={constat.cles ?? "—"} />
                 </ul>

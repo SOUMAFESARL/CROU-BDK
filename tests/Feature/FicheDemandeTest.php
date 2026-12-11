@@ -42,7 +42,7 @@ class FicheDemandeTest extends \Tests\Support\DossierTestCase
         }
         Schema::create('filiere', function (Blueprint $t) { $t->string('id_filiere')->primary(); $t->string('name'); });
         Schema::create('document_etudiant', function (Blueprint $t) {
-            $t->string('id_document')->primary(); $t->string('id_campagne')->nullable(); $t->string('etudiant_id');
+            $t->string('id_document')->primary(); $t->string('id_campagne')->nullable(); $t->string('demande_id')->nullable(); $t->string('etudiant_id');
             $t->string('type_document')->nullable(); $t->timestamps();
         });
         DB::table('campagne')->update(['annee_campagne' => '2026-2027']);
@@ -66,6 +66,9 @@ class FicheDemandeTest extends \Tests\Support\DossierTestCase
     private function demandeBachelier(): \App\Models\DemandeEtudiant
     {
         $demande = $this->dossier();
+        // La CNI a été déposée avec cette demande ; l'ancienne pièce, avec une demande d'une autre campagne.
+        DB::table('document_etudiant')->where('id_document', 'p1')->update(['demande_id' => $demande->getKey()]);
+        DB::table('document_etudiant')->where('id_document', 'p2')->update(['demande_id' => 'demande-ancienne']);
         DB::table('demande')->where('id_demande', $demande->getKey())->update([
             'niveau_etude_precedent_code' => 'tle', 'niveau_etude_actuel_code' => 'l1', 'filiere_code' => 'info',
             'moyenne' => 12.5, 'num_table_bac' => '25AB123',

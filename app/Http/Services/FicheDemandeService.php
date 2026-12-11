@@ -4,7 +4,6 @@ namespace App\Http\Services;
 
 use App\Http\Services\Eligibilite\CriteresCampagne;
 use App\Models\DemandeEtudiant;
-use App\Models\DocumentEtudiant;
 use App\Models\Etudiant;
 use App\Models\Filiere;
 use App\Support\TypeBac;
@@ -80,9 +79,7 @@ class FicheDemandeService
                 'Situation' => $this->situation($demande),
                 'Adresse' => $restreinte ? [] : $this->adresse($etudiant),
             ]),
-            'pieces' => DocumentEtudiant::where('etudiant_id', $demande->etudiant_id)
-                ->where('id_campagne', $demande->campagne_id)
-                ->orderBy('created_at')->pluck('type_document')
+            'pieces' => $demande->documents()->orderBy('created_at')->pluck('type_document')
                 ->map(fn ($type) => $type ?: 'Document')->unique()->values()->all(),
         ];
     }

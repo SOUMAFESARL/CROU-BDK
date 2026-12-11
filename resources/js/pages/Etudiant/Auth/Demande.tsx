@@ -113,7 +113,7 @@ export default function Demande(props: DemandeProps) {
             <Head title="Demande d’hébergement" />
             <div className="min-h-dvh bg-surface">
                 <header className="sticky top-0 z-30 border-b bg-white/95 backdrop-blur">
-                    <div className="flex w-full items-center justify-between gap-3 px-4 py-3">
+                    <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
                         <div className="flex min-w-0 items-center gap-3">
                             <img src={props.logoUrl} alt={`Logo ${systeme.nom}`} className="size-10 shrink-0 rounded-full object-contain ring-1 ring-soft" />
                             <div className="min-w-0">
@@ -128,7 +128,7 @@ export default function Demande(props: DemandeProps) {
                     </div>
                 </header>
 
-                <main className="flex w-full flex-col gap-5 px-4 py-6 md:py-8">
+                <main className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 md:py-8">
                     <div>
                         <h1 className="text-xl font-medium text-gray-900">Demande d’hébergement étudiant</h1>
                         <p className="mt-1 text-sm text-muted">

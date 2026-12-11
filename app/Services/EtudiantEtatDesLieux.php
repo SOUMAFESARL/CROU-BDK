@@ -16,6 +16,7 @@ use App\Repositories\Interfaces\EtatDesLieuxRepositoryInterface;
  * Constats d'entrée et de sortie de la chambre de l'étudiant (assignation confirmée, sinon la dernière),
  * et ce que l'étudiant peut encore y faire : saisir ou modifier l'entrée tant que le CROU ne l'a pas signée,
  * signer la sortie établie par le CROU. Les règles sont revérifiées par dashboardController::storeEdl / updateEdl.
+ * `historique` : tous ses constats (toutes chambres), du plus récent au plus ancien, pour la liste de la page.
  */
 class EtudiantEtatDesLieux
 {
@@ -45,6 +46,17 @@ class EtudiantEtatDesLieux
             ] : null,
             'entree' => $entree ? $this->constat($entree) : null,
             'sortie' => $sortie ? $this->constat($sortie) : null,
+            'historique' => EtatDesLieux::with(['pieces.elements', 'pieces.images', 'chambre', 'cite', 'batiment'])
+                ->where('id_etudiant', $id)->whereIn('type_etat', ['entree', 'sortie'])
+                ->orderByDesc('date_etat')->orderByDesc('created_at')->get()
+                ->map(fn (EtatDesLieux $edl) => $this->constat($edl) + [
+                    'type' => $edl->type_etat,
+                    'logement' => [
+                        'cite' => $edl->cite?->name,
+                        'batiment' => $edl->batiment?->name,
+                        'numero' => $edl->chambre ? ($edl->chambre->numero_chambre ?: $edl->chambre->code_chambre) : null,
+                    ],
+                ])->values()->all(),
             'urls' => [
                 'enregistrer' => route('etudiants.store_eld'),
                 'chambre' => route('etudiants.dashboard', ['section' => 'chambre']),
@@ -62,8 +74,8 @@ class EtudiantEtatDesLieux
             'dateAffichee' => $edl->date_etat?->format('d/m/Y'),
             'cles' => $edl->nbre_cle_recus !== null ? (int) $edl->nbre_cle_recus : null,
             'observation' => $edl->observation_generale,
-            'signatureCrou' => EdlPhotoService::url($edl->signature_crou),
-            'signatureEtudiant' => EdlPhotoService::url($edl->signature_etudiant),
+            'signatureCrou' => EdlPhotoService::signature($edl->signature_crou),
+            'signatureEtudiant' => EdlPhotoService::signature($edl->signature_etudiant),
             'pieces' => $edl->pieces->map(fn (EdlPiece $piece) => [
                 'nom' => (string) $piece->name_piece,
                 'photos' => $piece->images->filter(fn (EdlImage $image) => $image->chemin_fichier)

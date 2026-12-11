@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { TimePicker } from '@/components/ui/time-picker';
 import { envoyer } from '@/lib/inertia-form';
-import { nombre } from '@/lib/text';
+import { dateFr, nombre } from '@/lib/text';
 
 type Champ = {
     cle: string;
@@ -54,8 +54,8 @@ const sections: { titre: string; champs: Champ[] }[] = [
         titre: 'Délibérations de la commission',
         champs: [
             { cle: 'ordre_jour', libelle: 'Ordre du jour', type: 'textarea', requis: true },
-            { cle: 'deroulement', libelle: 'Déroulement de la séance', type: 'textarea', requis: true, indication: 'Ouverture, quorum, adoption du PV précédent et synthèse des échanges par point.' },
-            { cle: 'decisions', libelle: 'Décisions et délibérations', type: 'textarea', requis: true, indication: 'Référence, décision, mode d’adoption et résultat du vote, le cas échéant.' },
+            { cle: 'deroulement', libelle: 'Déroulement de la séance', type: 'textarea', indication: 'Ouverture, quorum, adoption du PV précédent et synthèse des échanges par point.' },
+            { cle: 'decisions', libelle: 'Décisions et délibérations', type: 'textarea', indication: 'Référence, décision, mode d’adoption et résultat du vote, le cas échéant.' },
             { cle: 'recommandations', libelle: 'Recommandations et plan d’action', type: 'textarea', indication: 'Action, responsable et échéance.' },
             { cle: 'divers', libelle: 'Questions diverses', type: 'textarea' },
         ],
@@ -83,15 +83,25 @@ export function PvCommissionDialog({ validation, onClose }: { validation: Valida
     const utilisateurs = validation.pv.utilisateurs;
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [submitting, setSubmitting] = useState(false);
+    /** Campagne encore en cours : motif de sa terminaison, exigé pour valider le PV (le serveur le revérifie). */
+    const [motifTerminaison, setMotifTerminaison] = useState('');
 
     async function soumettre(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (submitting || validation.blocage) return;
 
         setErrors({});
+        if (validation.cloture && motifTerminaison.trim().length < 5) {
+            setErrors({ motif_terminaison: motifTerminaison.trim() === '' ? 'Indiquez le motif de la terminaison de la campagne.' : 'Le motif doit contenir au moins 5 caractères.' });
+            return;
+        }
         setSubmitting(true);
         try {
-            await envoyer(validation.url, { pv: { ...pv, ...membres } }, { onSuccess: onClose, onError: setErrors });
+            await envoyer(
+                validation.url,
+                { pv: { ...pv, ...membres }, ...(validation.cloture ? { motif_terminaison: motifTerminaison.trim() } : {}) },
+                { onSuccess: onClose, onError: setErrors },
+            );
         } finally {
             setSubmitting(false);
         }
@@ -112,9 +122,28 @@ export function PvCommissionDialog({ validation, onClose }: { validation: Valida
                                 ? validation.blocage
                                 : `${nombre(validation.validees)} demande(s) à valider et ${nombre(validation.attente ?? 0)} en file d’attente selon le classement.`}
                         </p>
-                        {Object.keys(errors).length > 0 && (
+                        {validation.cloture && (
+                            // Campagne encore en cours : elle doit être close avant la validation du PV (terminée à l'instant, avec un motif).
+                            <div className="space-y-3">
+                                <p role="status" className="rounded-brand border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+                                    La campagne est encore en cours : sa clôture est prévue le {dateFr(validation.cloture)}. Pour valider le procès-verbal maintenant, elle
+                                    sera close à l’instant : plus aucune demande ne sera acceptée.
+                                </p>
+                                <Field id="pv-motif-terminaison" label="Motif de la terminaison" required error={errors.motif_terminaison} hint="5 à 1 000 caractères.">
+                                    <Textarea
+                                        id="pv-motif-terminaison"
+                                        rows={3}
+                                        maxLength={1000}
+                                        invalid={!!errors.motif_terminaison}
+                                        value={motifTerminaison}
+                                        onChange={(event) => setMotifTerminaison(event.target.value)}
+                                    />
+                                </Field>
+                            </div>
+                        )}
+                        {Object.keys(errors).some((cle) => cle !== 'motif_terminaison') && (
                             <div role="alert" className="rounded-brand bg-red-50 p-3 text-sm text-red-700">
-                                {errors.validation ?? errors.pv ?? Object.values(errors)[0]}
+                                {errors.validation ?? errors.pv ?? Object.entries(errors).find(([cle]) => cle !== 'motif_terminaison')?.[1]}
                             </div>
                         )}
                         {sections.map(({ titre, champs }) => (
@@ -170,7 +199,7 @@ export function PvCommissionDialog({ validation, onClose }: { validation: Valida
                     <DialogFooter>
                         <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>Annuler</Button>
                         <Button type="submit" disabled={submitting || !!validation.blocage} aria-describedby="pv-bilan">
-                            {submitting ? 'Validation en cours…' : 'Enregistrer le PV et tout valider'}
+                            {submitting ? 'Validation en cours…' : validation.cloture ? 'Terminer la campagne et tout valider' : 'Enregistrer le PV et tout valider'}
                         </Button>
                     </DialogFooter>
                 </form>

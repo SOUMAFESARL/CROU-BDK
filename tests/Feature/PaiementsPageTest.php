@@ -496,9 +496,15 @@ class PaiementsPageTest extends TestCase
         \Carbon\Carbon::setTestNow();
     }
 
-    /** « Nouveau paiement » : contrôleur dont le service de paiement enregistre les lignes reçues. */
-    private function enregistrer(array $lignes, array $verification = ['suffisant' => true, 'arriere_total' => 0, 'montant_mois' => 12000, 'reste_apres_arriere' => 0, 'reste_apres_mois' => 0], bool $readmission = false, ?array $moisConcernes = null, ?array $sansChambre = null): array
+    /**
+     * « Nouveau paiement » : contrôleur dont le service de paiement enregistre les lignes reçues. `$calendrier` : la campagne
+     * k1 a un calendrier des loyers configuré (sans lui, aucun mois de loyer ni d'avance n'est payable).
+     */
+    private function enregistrer(array $lignes, array $verification = ['suffisant' => true, 'arriere_total' => 0, 'montant_mois' => 12000, 'reste_apres_arriere' => 0, 'reste_apres_mois' => 0], bool $readmission = false, ?array $moisConcernes = null, ?array $sansChambre = null, bool $calendrier = true, ?string $depart = null, bool $departModifiable = true): array
     {
+        if ($calendrier) {
+            DB::table('campagne')->where('id_campagne', 'k1')->update(['calendrier_loyer' => json_encode($this->calendrierSaisi())]);
+        }
         Schema::table('chambre', fn (Blueprint $t) => $t->string('type_chambre_id')->nullable());
         Schema::table('assignation_chambres', function (Blueprint $t) {
             $t->string('etudiant_id')->nullable();
@@ -528,9 +534,14 @@ class PaiementsPageTest extends TestCase
         $enregistrees = [];
         $paiements = Mockery::mock(PaiementService::class);
         $paiements->shouldReceive('verifierPaiementSuffisant')->andReturn($verification);
-        // Prochain mois à payer : décembre 2026.
+        // Prochain mois à payer : décembre 2026 ; premier mois reporté (`$depart`) : la suite part de lui.
         $suite = ['12-2026', '01-2027', '02-2027', '03-2027', '04-2027', '05-2027'];
-        $paiements->shouldReceive('moisConsecutifs')->andReturnUsing(fn ($etudiant, $nombre) => array_slice($suite, 0, $nombre));
+        $paiements->shouldReceive('prochainMoisAPayer')->andReturn('12-2026');
+        $paiements->shouldReceive('departModifiable')->andReturn($departModifiable);
+        $paiements->shouldReceive('moisConsecutifs')->andReturnUsing(fn ($etudiant, $nombre, $choisi = null) => array_slice($choisi ? array_slice($suite, (int) array_search($choisi, $suite)) : $suite, 0, $nombre));
+        if ($depart !== null && $moisConcernes === null) {
+            $suite = array_slice($suite, (int) array_search($depart, $suite));
+        }
         // Par défaut, le formulaire coche les mois attendus (loyer + avance).
         $moisConcernes ??= array_slice($suite, 0, array_sum(array_column(array_filter($lignes, fn ($l) => in_array($l['type_paiement'], ['loyer', 'avance'], true)), 'mois')));
         $paiements->shouldReceive('creerPaiements')->andReturnUsing(function ($commun, $lignesRecues) use (&$enregistrees) {
@@ -548,7 +559,7 @@ class PaiementsPageTest extends TestCase
             : ['chambre_id' => 'ch1', 'batiment_id' => 'b1', 'cite_id' => 'c1'];
         $request = Request::create('/admin/gestion-hebergement/paiements', 'POST', $logement + [
             'resident_id' => 'e1', 'methode_paiement' => 'especes', 'montant' => 1, 'lignes' => $lignes, 'mois_concernes' => $moisConcernes,
-        ]);
+        ] + ($depart !== null ? ['mois_depart' => $depart] : []));
         $this->app->instance('request', $request);
         $controleur->store($request);
 
@@ -627,6 +638,7 @@ class PaiementsPageTest extends TestCase
         }
         $paiements = Mockery::mock(PaiementService::class);
         $paiements->shouldReceive('prochainMoisAPayer')->andReturn('12-2026');
+        $paiements->shouldReceive('departModifiable')->andReturn(true);
         $paiements->shouldReceive('getLoyerActuel')->andReturn((object) ['solde_restant' => 12000, 'montant_total' => 12000]);
         $loyers = Mockery::mock(LoyerService::class);
         $loyers->shouldReceive('calculerArriere')->andReturn(['solde_restant' => 24000]);
@@ -733,6 +745,37 @@ class PaiementsPageTest extends TestCase
         }
     }
 
+    public function test_nouveau_paiement_sans_calendrier_des_loyers_refuse_le_loyer(): void
+    {
+        $this->assertCalendrierExige(fn () => $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]], calendrier: false));
+    }
+
+    public function test_nouveau_paiement_sans_calendrier_des_loyers_refuse_l_avance_avant_l_attribution(): void
+    {
+        DB::table('types_paiement')->insert(['id_type_paiement' => 'tp-avance', 'code' => 'avance', 'name' => 'Avance', 'actif' => true, 'systeme' => false, 'ordre' => 0]);
+
+        $this->assertCalendrierExige(fn () => $this->enregistrer([['type_paiement' => 'avance', 'mois' => 1]], sansChambre: [], calendrier: false));
+    }
+
+    /** Sans calendrier des loyers configuré pour la campagne, aucun mois n'est payable. */
+    private function assertCalendrierExige(\Closure $enregistrement): void
+    {
+        try {
+            $enregistrement();
+            $this->fail('Sans calendrier des loyers, aucun mois ne doit être payable.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertSame(['mois_concernes'], array_keys($e->errors()));
+            $this->assertStringContainsString('calendrier des loyers de la campagne n’est pas configuré', $e->errors()['mois_concernes'][0]);
+        }
+    }
+
+    public function test_nouveau_paiement_sans_calendrier_des_loyers_accepte_la_caution(): void
+    {
+        $lignes = $this->enregistrer([['type_paiement' => 'caution', 'mois' => 2]], calendrier: false);
+
+        $this->assertEquals([['type_paiement' => 'caution', 'montant' => 24000]], $lignes);
+    }
+
     public function test_nouveau_paiement_refuse_au_dela_des_mois_du_calendrier(): void
     {
         // Le service ne trouve que 6 mois restants à payer (calendrier des loyers) : 7 mois de loyer sont refusés.
@@ -742,6 +785,38 @@ class PaiementsPageTest extends TestCase
         } catch (\Illuminate\Validation\ValidationException $e) {
             $this->assertSame(['mois_concernes'], array_keys($e->errors()));
             $this->assertStringContainsString('Il ne reste que 6 mois', $e->errors()['mois_concernes'][0]);
+        }
+    }
+
+    public function test_nouveau_paiement_premier_mois_reporte_pour_une_arrivee_apres_la_rentree(): void
+    {
+        // Aucun mois payé : le loyer commence au mois choisi (janvier), transmis au service pour la répartition.
+        $lignes = $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 2]], depart: '01-2027');
+
+        $this->assertEquals([['type_paiement' => 'loyer', 'montant' => 24000]], $lignes);
+        $this->assertSame('01-2027', $this->communEnregistre['mois_depart']);
+    }
+
+    public function test_nouveau_paiement_premier_mois_reporte_refuse_apres_un_mois_paye(): void
+    {
+        try {
+            $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]], depart: '01-2027', departModifiable: false);
+            $this->fail('Le premier mois ne se reporte plus une fois un mois payé.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertSame(['mois_concernes'], array_keys($e->errors()));
+            $this->assertStringContainsString('ne peut plus être changé', $e->errors()['mois_concernes'][0]);
+        }
+    }
+
+    public function test_nouveau_paiement_premier_mois_reporte_hors_calendrier_refuse(): void
+    {
+        try {
+            // Septembre 2027 : après le dernier mois du calendrier (juillet 2027).
+            $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]], moisConcernes: ['09-2027'], depart: '09-2027');
+            $this->fail('Le premier mois doit être pris dans le calendrier.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertSame(['mois_concernes'], array_keys($e->errors()));
+            $this->assertStringContainsString('calendrier des loyers', $e->errors()['mois_concernes'][0]);
         }
     }
 
@@ -859,16 +934,18 @@ class PaiementsPageTest extends TestCase
 
     public function test_recherche_propose_les_mois_restants_du_calendrier(): void
     {
-        $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]]);
+        $this->enregistrer([['type_paiement' => 'caution', 'mois' => 1]], calendrier: false);
         DB::table('etudiants')->where('id_etudiant', 'e1')->update(['statut_inscription' => 'residents']);
         Schema::table('assignation_chambres', fn (Blueprint $t) => $t->string('chambre_id')->nullable());
         DB::table('assignation_chambres')->where('id_assignation', 'a1')->update(['chambre_id' => 'ch1']);
 
-        // Sans calendrier : mois consécutifs côté formulaire.
+        // Sans calendrier : aucun mois proposé (le formulaire n'en affiche aucun).
         $this->assertNull($this->rechercher()[0]['mois_calendrier']);
 
         // Calendrier d'octobre 2026 à juillet 2027, prochain mois à payer : décembre 2026.
         DB::table('campagne')->where('id_campagne', 'k1')->update(['calendrier_loyer' => json_encode($this->calendrierSaisi())]);
         $this->assertSame(['12-2026', '01-2027', '02-2027', '03-2027', '04-2027', '05-2027', '06-2027', '07-2027'], $this->rechercher()[0]['mois_calendrier']);
+        // Aucun mois payé : le premier mois peut être reporté (arrivée après la rentrée).
+        $this->assertTrue($this->rechercher()[0]['depart_modifiable']);
     }
 }

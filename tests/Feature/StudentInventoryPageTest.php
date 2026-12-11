@@ -162,6 +162,34 @@ class StudentInventoryPageTest extends TestCase
         $this->assertNull($props['sortie']);
     }
 
+    public function test_all_inventories_are_listed_with_their_room(): void
+    {
+        // Sortie d'une ancienne chambre (sans chambre actuelle concernée) et entrée de la chambre actuelle : du plus récent au plus ancien.
+        $this->constat('old-out', 'sortie', ['date_etat' => '2026-06-30 10:00:00']);
+        $this->constat('in', 'entree');
+
+        $historique = $this->props()['historique'];
+
+        $this->assertSame([['in', 'entree'], ['old-out', 'sortie']], array_map(fn ($c) => [$c['id'], $c['type']], $historique));
+        $this->assertSame(['cite' => 'Cité Nord', 'batiment' => 'Bâtiment B', 'numero' => 'B-12'], $historique[0]['logement']);
+        $this->assertSame(route('etudiants.documents.inventory', 'old-out'), $historique[1]['pdf']);
+    }
+
+    public function test_signature_files_are_sent_as_images(): void
+    {
+        // La signature enregistrée sur le disque public est envoyée elle-même (data URL), sans dépendre de l'adresse
+        // publique du stockage (celle de la production).
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+        \Illuminate\Support\Facades\Storage::disk('public')->put('signatures/crou.png', $png);
+        $this->constat('in', 'entree', ['signature_crou' => 'signatures/crou.png', 'signature_etudiant' => 'data:image/png;base64,AAAA']);
+
+        $entree = $this->props()['entree'];
+
+        $this->assertSame('data:image/png;base64,'.base64_encode($png), $entree['signatureCrou']);
+        $this->assertSame('data:image/png;base64,AAAA', $entree['signatureEtudiant']);
+    }
+
     public function test_section_is_served_by_react(): void
     {
         $this->assertContains('etat-lieux', EtudiantMenu::SECTIONS_REACT);

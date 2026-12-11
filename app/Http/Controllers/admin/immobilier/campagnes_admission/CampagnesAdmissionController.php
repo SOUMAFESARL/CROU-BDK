@@ -657,6 +657,9 @@ class CampagnesAdmissionController extends Controller
                     'annee' => (string) $campagne->annee_campagne,
                     'date' => now()->toDateString(),
                 ],
+                // Campagne encore en cours : date de clôture (Y-m-d) ; valider le PV la termine d'abord, avec un motif
+                // (comme la publication des listes définitives). Null sinon.
+                'cloture' => ! $campagne->clotureDepassee() ? $campagne->periode_fin->toDateString() : null,
                 // null : aucune place renseignée dans les critères en vigueur (validation groupée impossible).
                 'validees' => $places === null ? null : min($places, $nombre),
                 'attente' => $places === null ? null : max(0, $nombre - $places),
@@ -919,7 +922,7 @@ class CampagnesAdmissionController extends Controller
     }
 
     /**
-     * État des pièces fournies par chaque étudiant pour la campagne de sa demande : dernière version déposée de chaque pièce (hors
+     * État des pièces déposées par chaque étudiant avec sa demande : dernière version déposée de chaque pièce (hors
      * versions obsolètes), comparée aux pièces obligatoires de la campagne (`champs_requis`).
      * `statut` : `valide` (toutes les pièces déposées sont validées), `incomplet` (au moins une pièce rejetée ou une pièce
      * obligatoire absente), `en_verification` (pièces en attente de vérification, aucune rejetée ni absente) ;
@@ -946,14 +949,17 @@ class CampagnesAdmissionController extends Controller
             ->orderByDesc('created_at')
             ->get()
             ->groupBy('etudiant_id');
+        $parDemande = in_array('demande_id', $colonnes, true);
         $parCampagne = in_array('id_campagne', $colonnes, true);
 
         $etats = [];
         foreach ($etudiants as $etudiant) {
             // Dernière version de chaque pièce.
             $pieces = collect($deposes->get((string) $etudiant->getKey(), []))
-                // Pièces fournies pour la campagne de la demande, pas celles d'une autre campagne.
-                ->filter(fn ($piece) => ! $parCampagne || (string) $piece->id_campagne === (string) ($etudiant->derniereDemande?->campagne_id ?? $campagne?->getKey()))
+                // Pièces déposées avec la demande, pas celles d'une autre demande (autre campagne ou demande supprimée).
+                ->filter(fn ($piece) => $parDemande
+                    ? $etudiant->derniereDemande && (string) $piece->demande_id === (string) $etudiant->derniereDemande->getKey()
+                    : ! $parCampagne || (string) $piece->id_campagne === (string) ($etudiant->derniereDemande?->campagne_id ?? $campagne?->getKey()))
                 ->unique(fn ($piece) => $piece->type_document ?? $piece->id_document);
             $statuts = $pieces->map(fn ($piece) => $piece->statut ?? 'en_verification');
             $absents = $requises->diff($pieces->pluck('type_document')->filter())->count();
@@ -1509,12 +1515,23 @@ class CampagnesAdmissionController extends Controller
             'pv.absents_non_excuses.*' => ['required', 'string', 'distinct', \Illuminate\Validation\Rule::exists('users', 'id_user')->withoutTrashed()],
             'pv.invites' => ['nullable', 'string', 'max:10000'],
             'pv.ordre_jour' => ['required', 'string', 'max:10000'],
-            'pv.deroulement' => ['required', 'string', 'max:10000'],
-            'pv.decisions' => ['required', 'string', 'max:10000'],
+            'pv.deroulement' => ['nullable', 'string', 'max:10000'],
+            'pv.decisions' => ['nullable', 'string', 'max:10000'],
             'pv.recommandations' => ['nullable', 'string', 'max:10000'],
             'pv.divers' => ['nullable', 'string', 'max:10000'],
         ])['pv'] : null;
-
+        // Campagne encore en cours (date de clôture pas dépassée) : elle doit être close avant la validation du PV ; elle
+        // est terminée à l'instant avec le motif donné (`motif_terminaison`, obligatoire dans ce cas), comme avant la
+        // publication des listes définitives.
+        $motifTerminaison = trim((string) ($request->validate([
+            'motif_terminaison' => ['nullable', 'string', 'min:5', 'max:1000'],
+        ], [
+            'motif_terminaison.min' => 'Le motif doit contenir au moins 5 caractères.',
+            'motif_terminaison.max' => 'Le motif ne doit pas dépasser 1 000 caractères.',
+        ])['motif_terminaison'] ?? ''));
+        if (! $campagne->clotureDepassee() && $motifTerminaison === '') {
+            throw ValidationException::withMessages(['motif_terminaison' => 'La campagne est encore en cours (clôture le '.$campagne->periode_fin->format('d/m/Y').') : indiquez le motif de sa terminaison pour valider le procès-verbal.']);
+        }
 
         if ($pv !== null) {
             $pv['etablissement'] = $this->etablissementPvCommission();
@@ -1565,7 +1582,16 @@ class CampagnesAdmissionController extends Controller
             if ($demandes === []) {
                 $erreur('Aucune demande à valider dans cette liste.');
             }
-            [$validees, $attenteEnregistree, $echecs, $referencePv] = DB::transaction(function () use ($request, $demandes, $places, $volet, $campagne, $pv, $erreur) {
+            [$validees, $attenteEnregistree, $echecs, $referencePv, $terminee] = DB::transaction(function () use ($request, $demandes, $places, $volet, $campagne, $pv, $erreur, $motifTerminaison) {
+                // Campagne encore en cours : terminée d'abord (annulé avec le reste si la validation échoue).
+                $terminee = null;
+                $verrouCampagne = Campagne::query()->whereKey($campagne->getKey())->lockForUpdate()->firstOrFail();
+                if (! $verrouCampagne->clotureDepassee()) {
+                    if ($motifTerminaison === '') {
+                        throw ValidationException::withMessages(['motif_terminaison' => 'La campagne est encore en cours (clôture le '.$verrouCampagne->periode_fin->format('d/m/Y').') : indiquez le motif de sa terminaison pour valider le procès-verbal.']);
+                    }
+                    $terminee = $this->campagneService->terminerCampagne($verrouCampagne, $motifTerminaison, (string) $request->user('admin')?->getKey())->terminee_at;
+                }
                 $workflow = app(DossierWorkflow::class);
                 [$validees, $attente, $echecs] = [0, [], []];
                 foreach ($demandes as $id) {
@@ -1613,12 +1639,13 @@ class CampagnesAdmissionController extends Controller
                     ]);
                 }
 
-                return [$validees, $attenteEnregistree, $echecs, $referencePv];
+                return [$validees, $attenteEnregistree, $echecs, $referencePv, $terminee];
             });
         } finally {
             $verrou->release();
         }
-        $message = $validees.' demande(s) validée(s), '.$attenteEnregistree.' demande(s) en file d’attente.';
+        $message = ($terminee ? 'Campagne terminée le '.$terminee->format('d/m/Y').' à '.$terminee->format('H:i').'. ' : '')
+            .$validees.' demande(s) validée(s), '.$attenteEnregistree.' demande(s) en file d’attente.';
         if ($echecs) {
             $message .= ' '.count($echecs).' demande(s) restée(s) dans la liste provisoire : '.$echecs[0];
         }

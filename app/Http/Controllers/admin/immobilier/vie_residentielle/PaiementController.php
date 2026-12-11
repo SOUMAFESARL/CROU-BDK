@@ -433,6 +433,9 @@ class PaiementController extends Controller
         return $service->de($campagne) ? $service->moisProposes($campagne, $prochain, CalendrierLoyer::NOMBRE_MOIS) : null;
     }
 
+    /** Loyer ou avance demandé alors que la campagne de l'étudiant n'a pas de calendrier des loyers. */
+    private const CALENDRIER_NON_CONFIGURE = 'Le calendrier des loyers de la campagne n’est pas configuré (onglet « Calendrier des loyers ») : aucun mois de loyer ne peut être payé.';
+
     /** Nombre maximum de résultats de la recherche de « Nouveau paiement ». */
     private const RECHERCHE_MAX = 15;
 
@@ -480,8 +483,10 @@ class PaiementController extends Controller
                 'readmission' => $this->voletResident($assignation, $resident->id_etudiant) === 'readmission',
                 // Mois suivant le dernier mois payé (loyer ou avance) : premier mois du champ « Mois » (mm-aaaa).
                 'prochain_mois' => $prochain = $this->paiementService->prochainMoisAPayer($resident->id_etudiant),
-                // Mois restants du calendrier des loyers de la campagne (null sans calendrier : mois consécutifs).
+                // Mois restants du calendrier des loyers de la campagne (null sans calendrier : aucun mois payable).
                 'mois_calendrier' => $this->moisCalendrier($assignation?->campagne, $prochain),
+                // Aucun mois payé : le premier mois peut être reporté (arrivée en cité après la rentrée).
+                'depart_modifiable' => $this->paiementService->departModifiable($resident->id_etudiant),
                 'sans_chambre' => false,
             ];
         })->values()->all();
@@ -528,6 +533,7 @@ class PaiementController extends Controller
                 'readmission' => $etat['volet'] === 'readmission',
                 'prochain_mois' => $prochain = $this->paiementService->prochainMoisAPayer($etudiant->id_etudiant),
                 'mois_calendrier' => $this->moisCalendrier($etudiant->derniereDemande?->campagne, $prochain),
+                'depart_modifiable' => $this->paiementService->departModifiable($etudiant->id_etudiant),
                 // Admis à loger, pas encore de chambre : caution et avance à verser avant l'attribution,
                 // montant sur le type de chambre choisi.
                 'sans_chambre' => true,
@@ -603,6 +609,8 @@ class PaiementController extends Controller
             // Mois cochés pour le loyer et l'avance (mm-aaaa), contrôlés plus bas.
             'mois_concernes' => 'nullable|array',
             'mois_concernes.*' => 'string',
+            // Premier mois à payer choisi (mm-aaaa) : étudiant arrivé en cité après la rentrée, aucun mois encore payé.
+            'mois_depart' => ['nullable', 'string', 'regex:/^\d{2}-\d{4}$/'],
         ], [
             'lignes.required' => 'Cochez au moins un type de paiement.',
             'lignes.min' => 'Cochez au moins un type de paiement.',
@@ -614,6 +622,7 @@ class PaiementController extends Controller
             'lignes.*.mois.min' => 'Au moins 1 mois.',
             'lignes.*.mois.max' => sprintf('%d mois au maximum.', self::MOIS_MAX),
             'batiment_id.required_with' => 'Le bâtiment de cet étudiant est introuvable.',
+            'mois_depart.regex' => 'Le premier mois à payer est invalide.',
         ]);
 
         $avantAttribution = empty($validated['chambre_id']);
@@ -640,9 +649,31 @@ class PaiementController extends Controller
         $saisies = array_values($validated['lignes']);
         $mensuelles = array_filter($saisies, fn ($ligne) => in_array($ligne['type_paiement'], PaiementService::TYPES_LOYER, true));
         // Avant l'attribution, seule l'avance (loyer payé d'avance) est concernée : mêmes mois consécutifs à cocher.
+        // Les mois proposés sont ceux du calendrier des loyers de la campagne : sans calendrier, loyer et avance sont refusés.
         if ($mensuelles) {
+            // Tant que le calendrier des loyers de la campagne n'est pas configuré, aucun mois n'est payable.
+            if (! app(CalendrierLoyer::class)->pourEtudiant($validated['resident_id'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'mois_concernes' => self::CALENDRIER_NON_CONFIGURE,
+                ]);
+            }
+            // Premier mois reporté (arrivée après la rentrée) : seulement sans mois déjà payé, et pris dans le calendrier.
+            $depart = $validated['mois_depart'] ?? null;
+            if ($depart !== null && $depart !== $this->paiementService->prochainMoisAPayer($validated['resident_id'])) {
+                $calendrier = app(CalendrierLoyer::class)->pourEtudiant($validated['resident_id']);
+                if (! $this->paiementService->departModifiable($validated['resident_id'])) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'mois_concernes' => 'Des mois de loyer sont déjà payés : le premier mois à payer ne peut plus être changé.',
+                    ]);
+                }
+                if (! in_array(substr($depart, 3, 4).'-'.substr($depart, 0, 2), array_column($calendrier, 'mois'), true)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'mois_concernes' => 'Le premier mois à payer doit être un mois du calendrier des loyers de la campagne.',
+                    ]);
+                }
+            }
             $demandes = array_sum(array_column($mensuelles, 'mois'));
-            $attendus = $this->paiementService->moisConsecutifs($validated['resident_id'], $demandes);
+            $attendus = $this->paiementService->moisConsecutifs($validated['resident_id'], $demandes, $depart);
             // Calendrier des loyers : on ne paie pas au-delà de ses 10 mois.
             if (count($attendus) < $demandes) {
                 throw \Illuminate\Validation\ValidationException::withMessages([

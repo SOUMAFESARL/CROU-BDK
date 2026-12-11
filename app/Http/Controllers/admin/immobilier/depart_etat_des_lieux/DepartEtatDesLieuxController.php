@@ -233,8 +233,8 @@ class DepartEtatDesLieuxController extends Controller
             'date' => $edl->date_etat?->format('Y-m-d'),
             'cles' => $edl->nbre_cle_recus !== null ? (int) $edl->nbre_cle_recus : null,
             'observation' => $edl->observation_generale,
-            'signature_crou' => EdlPhotoService::url($edl->signature_crou),
-            'signature_etudiant' => EdlPhotoService::url($edl->signature_etudiant),
+            'signature_crou' => EdlPhotoService::signature($edl->signature_crou),
+            'signature_etudiant' => EdlPhotoService::signature($edl->signature_etudiant),
             'pieces' => $edl->pieces->map(fn ($piece) => [
                 'nom' => (string) $piece->name_piece,
                 'photos' => $piece->images->map(fn ($img) => $photo($img->chemin_fichier, $img->url))->filter()->values()->all(),

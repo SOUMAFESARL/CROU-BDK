@@ -182,7 +182,7 @@ class SimulerSoumissions extends Command
             $obligatoire = (int) $document->champs_requis === 1;
             if (random_int(1, 100) <= ($obligatoire ? 90 : 45)) {
                 $pieces[] = [
-                    'id_document' => (string) Str::uuid(), 'id_campagne' => $campagne->id_campagne, 'etudiant_id' => $etudiant->id_etudiant,
+                    'id_document' => (string) Str::uuid(), 'id_campagne' => $campagne->id_campagne, 'demande_id' => $dossier->id_demande, 'etudiant_id' => $etudiant->id_etudiant,
                     'chemin_fichier' => $piece, 'extension' => 'pdf', 'taille_octets' => 600, 'type_document' => $document->name,
                     'statut' => 'depose', 'created_at' => $quand, 'updated_at' => $quand,
                 ];

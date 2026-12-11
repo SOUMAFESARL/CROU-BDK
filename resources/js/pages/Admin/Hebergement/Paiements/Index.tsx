@@ -173,29 +173,35 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
             <PageHeader
                 title="Paiements des loyers"
                 aside={
-                    // Les indicateurs et la liste des paiements portent sur la campagne choisie.
-                    campagnes.length > 0 && (
-                        <Select value={filters.campagne || TOUTES_CAMPAGNES} onValueChange={(valeur) => filtrer('campagne', valeur)}>
-                            <SelectTrigger aria-label="Campagne affichée" className="h-9 w-full border-[#C6E3A6] bg-soft text-[#004D00] sm:w-80">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                    <CirclePlay className="size-4 shrink-0" aria-hidden />
-                                    <SelectValue />
-                                </span>
-                            </SelectTrigger>
-                            <SelectContent align="end">
-                                {campagnes.map((item) => (
-                                    <SelectItem key={item.id} value={item.id}>
-                                        {libelleCampagne(item)}
-                                    </SelectItem>
-                                ))}
-                                <SelectItem value={TOUTES_CAMPAGNES}>Toutes les campagnes</SelectItem>
-                            </SelectContent>
-                        </Select>
+                    urls.store &&
+                    urls.recherche && (
+                        <Button size="sm" className="h-10 px-4" onClick={() => setNouveau(true)}>
+                            <Plus {...ICON} aria-hidden /> Nouveau paiement
+                        </Button>
                     )
                 }
                 actions={
-                    (urls.rapport || urls.relances || urls.store) && (
+                    (urls.rapport || urls.relances || campagnes.length > 0) && (
                         <>
+                            {/* Les indicateurs et la liste des paiements portent sur la campagne choisie : en haut à gauche des KPI. */}
+                            {campagnes.length > 0 && (
+                                <Select value={filters.campagne || TOUTES_CAMPAGNES} onValueChange={(valeur) => filtrer('campagne', valeur)}>
+                                    <SelectTrigger aria-label="Campagne affichée" className="h-10 w-full border-[#C6E3A6] bg-soft text-[#004D00] sm:mr-auto sm:w-80">
+                                        <span className="flex min-w-0 items-center gap-1.5">
+                                            <CirclePlay className="size-4 shrink-0" aria-hidden />
+                                            <SelectValue />
+                                        </span>
+                                    </SelectTrigger>
+                                    <SelectContent align="start">
+                                        {campagnes.map((item) => (
+                                            <SelectItem key={item.id} value={item.id}>
+                                                {libelleCampagne(item)}
+                                            </SelectItem>
+                                        ))}
+                                        <SelectItem value={TOUTES_CAMPAGNES}>Toutes les campagnes</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            )}
                             {urls.rapport && (
                                 <Link href={urls.rapport} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
                                     <BarChart3 {...ICON} aria-hidden /> Rapport financier
@@ -204,11 +210,6 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                             {urls.relances && (
                                 <Button variant="secondary" size="sm" className="h-10 px-4" onClick={() => setRelance(true)}>
                                     <Send {...ICON} aria-hidden /> Relancer les impayés
-                                </Button>
-                            )}
-                            {urls.store && urls.recherche && (
-                                <Button size="sm" className="h-10 px-4" onClick={() => setNouveau(true)}>
-                                    <Plus {...ICON} aria-hidden /> Nouveau paiement
                                 </Button>
                             )}
                         </>

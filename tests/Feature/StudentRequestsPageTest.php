@@ -15,7 +15,7 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
     {
         parent::setUp();
         Schema::create('document_etudiant', function (Blueprint $t) {
-            $t->string('id_document')->primary(); $t->string('etudiant_id'); $t->string('id_campagne')->nullable(); $t->string('statut')->nullable(); $t->softDeletes(); $t->timestamps();
+            $t->string('id_document')->primary(); $t->string('etudiant_id'); $t->string('id_campagne')->nullable(); $t->string('demande_id')->nullable(); $t->string('statut')->nullable(); $t->softDeletes(); $t->timestamps();
         });
         Schema::create('departure_requests', function (Blueprint $t) {
             $t->string('id_demande_sortie')->primary(); $t->string('etudiant_id'); $t->string('assignation_id')->nullable();
@@ -57,10 +57,12 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
 
     public function test_dossier_ne_compte_que_les_documents_de_sa_campagne(): void
     {
-        $this->dossier();
+        $dossier = $this->dossier();
         DB::table('document_etudiant')->insert([
-            ['id_document' => 'p1', 'etudiant_id' => 'student', 'id_campagne' => 'ancienne', 'statut' => 'valide'],
-            ['id_document' => 'p2', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'statut' => 'en_verification'],
+            ['id_document' => 'p1', 'etudiant_id' => 'student', 'id_campagne' => 'ancienne', 'demande_id' => 'demande-ancienne', 'statut' => 'valide'],
+            ['id_document' => 'p2', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'demande_id' => $dossier->getKey(), 'statut' => 'en_verification'],
+            // Pièce d'une demande supprimée de la même campagne.
+            ['id_document' => 'p3', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'demande_id' => 'demande-supprimee', 'statut' => 'valide'],
         ]);
 
         $this->assertSame(['total' => 1, 'valides' => 0], $this->props()['dossier']['documents']);
@@ -122,7 +124,7 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
     {
         $this->eligibleRequest();
         $assignment = $this->allocate();
-        $this->assertStringContainsString('Approuvez votre contrat', $this->props()['dossier']['message']);
+        $this->assertNull($this->props()['dossier']['message']);
 
         DB::table('student_contract_approvals')->insert(['id' => 'contract', 'assignment_id' => $assignment->getKey(),
             'student_id' => 'student', 'document_hash' => 'h', 'approved_at' => now()]);

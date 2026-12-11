@@ -15,6 +15,26 @@ class EdlPhotoService
         return rtrim($base, '/').'/'.ltrim($path, '/');
     }
 
+    /**
+     * Image d'une signature pour les pages web : la signature elle-même en data URL (fichier du disque `public`, ou
+     * valeur déjà enregistrée en data URL), sinon son URL publique. Ne dépend pas de l'adresse publique du stockage
+     * (`app.storage_public`, celle de la production), qui ne sert pas les fichiers d'un autre environnement.
+     */
+    public static function signature(?string $path): ?string
+    {
+        if (!$path) return null;
+        if (Str::startsWith($path, 'data:image/')) return $path;
+        $disque = Storage::disk('public');
+        $chemin = ltrim($path, '/');
+        if ($disque->exists($chemin)) {
+            $mime = $disque->mimeType($chemin) ?: 'image/png';
+            if (Str::startsWith($mime, 'image/')) {
+                return 'data:'.$mime.';base64,'.base64_encode($disque->get($chemin));
+            }
+        }
+        return self::url($path);
+    }
+
     public function enregistrer(array $pieces, array $existing = []): array
     {
         $pieces = array_values($pieces);

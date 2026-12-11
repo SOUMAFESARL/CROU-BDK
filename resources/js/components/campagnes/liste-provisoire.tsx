@@ -137,7 +137,7 @@ export type Classement = {
      * validées (places libres) et la file d'attente (`validees` / `attente` null : places non renseignées). Null ailleurs ou sans droit.
      */
     procesVerbaux: { reference: string; date: string; url: string }[];
-    validationGroupee: { url: string; nombre: number; validees: number | null; attente: number | null; blocage: string | null; pv: { etablissement: string; annee: string; date: string; utilisateurs: { value: string; label: string }[] } } | null;
+    validationGroupee: { url: string; nombre: number; validees: number | null; attente: number | null; blocage: string | null; cloture: string | null; pv: { etablissement: string; annee: string; date: string; utilisateurs: { value: string; label: string }[] } } | null;
 };
 
 const ONGLETS: { cle: Exclude<ListeRecevables, 'toutes'>; label: string }[] = [

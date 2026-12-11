@@ -38,7 +38,7 @@ class ReadmissionTest extends \Tests\Support\DossierTestCase
         });
         Schema::create('document_campagne',function(Blueprint $t){$t->string('id_document_campagne')->primary();$t->string('id_campagne');$t->string('document_id');$t->timestamps();});
         Schema::create('document_etudiant',function(Blueprint $t){
-            $t->string('id_document')->primary();$t->string('id_campagne')->nullable();$t->string('etudiant_id');$t->string('chemin_fichier');
+            $t->string('id_document')->primary();$t->string('id_campagne')->nullable();$t->string('demande_id')->nullable();$t->string('etudiant_id');$t->string('chemin_fichier');
             $t->string('extension');$t->integer('taille_octets')->default(0);$t->string('type_document')->nullable();
             $t->string('statut')->nullable();$t->string('created_by')->nullable();$t->timestamps();
         });
@@ -208,6 +208,8 @@ class ReadmissionTest extends \Tests\Support\DossierTestCase
         $this->assertSame('2',(string)DemandeEtudiant::firstOrFail()->filiere_code);
         $piece=\App\Models\DocumentEtudiant::firstOrFail();
         $this->assertSame(['student','campaign','Certificat de scolarité','pdf'],[$piece->etudiant_id,$piece->id_campagne,$piece->type_document,$piece->extension]);
+        // La pièce est rattachée à la demande déposée : elle n'apparaît que sur celle-ci.
+        $this->assertSame((string)DemandeEtudiant::firstOrFail()->getKey(),(string)$piece->demande_id);
         $this->assertFileExists($this->racine.'/admin/assets/images/etudiant-document/'.basename($piece->chemin_fichier));
     }
     public function test_web_submission_requires_mandatory_documents_and_an_allowed_level(): void

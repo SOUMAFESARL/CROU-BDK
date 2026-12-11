@@ -452,6 +452,51 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->post($url)->assertForbidden();
     }
 
+    public function test_valider_le_pv_d_une_campagne_en_cours_exige_sa_terminaison_avec_motif(): void
+    {
+        $this->agentEligibilite(['hebergement.admissions.validate']);
+        $this->tablesCommission();
+        (require database_path('migrations/2026_11_30_000009_create_commission_admission_pvs.php'))->up();
+        (require database_path('migrations/2026_12_09_000003_add_terminaison_to_campagne.php'))->up();
+        Schema::table('campagne', function (Blueprint $t) {
+            $t->date('periode_debut')->nullable();
+            $t->date('periode_fin')->nullable();
+        });
+        // Campagne ouverte depuis dix jours, clôture dans cinq jours.
+        DB::table('campagne')->update(['periode_debut' => today()->subDays(10)->toDateString(), 'periode_fin' => today()->addDays(5)->toDateString()]);
+        DB::table('users')->insert([['id_user' => 'president-pv', 'name' => 'Président test'], ['id_user' => 'secretaire-pv', 'name' => 'Rapporteur test']]);
+        $pv = ['pv' => [
+            'objet' => 'Liste provisoire', 'date' => '2026-11-30', 'lieu' => 'Salle de réunion',
+            'heure_debut' => '09:00', 'heure_fin' => '11:00', 'president' => 'president-pv',
+            'secretaire' => 'secretaire-pv', 'nature' => 'ordinaire', 'contexte' => 'Admission',
+            'presents' => ['president-pv', 'secretaire-pv'], 'ordre_jour' => 'Examiner les dossiers',
+            'deroulement' => 'Examen du classement', 'decisions' => 'Validation selon les places',
+        ]];
+        DB::table('demande')->update(['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'moyenne' => 12]);
+        $this->enVigueur('admission', ['classement' => ['k_liste_elargie' => 2]]);
+        \App\Models\CampagneRegles::query()->where('volet', 'admission')->first()->update(['places' => [['cite_id' => 'cite', 'places' => 3]]]);
+        $groupee = fn () => $this->page('liste', ['etat' => 'recevables'], query: ['liste' => 'admission'])['props']['classement']['validationGroupee'];
+        $url = route('admin.hebergement.campagnes_admission.liste_provisoire_valider', ['volet' => 'admission']);
+
+        // Clôture pas encore dépassée : la fenêtre du PV l'annonce, la validation sans motif est refusée.
+        $this->assertSame(today()->addDays(5)->toDateString(), $groupee()['cloture']);
+        $this->post($url, $pv)->assertSessionHasErrors('motif_terminaison');
+        $this->post($url, $pv + ['motif_terminaison' => 'abc'])->assertSessionHasErrors('motif_terminaison');
+        $this->assertDatabaseCount('commission_admission_pvs', 0);
+        $this->assertNull(DB::table('campagne')->value('terminee_at'));
+        $this->assertSame('soumis', DB::table('demande')->where('etudiant_id', 'student')->value('etat_dossier'));
+
+        // Avec un motif : la campagne est close à l'instant (statut inchangé), puis le PV est enregistré.
+        $this->post($url, $pv + ['motif_terminaison' => 'Commission tenue, places connues.'])->assertRedirect()->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($message) => str_starts_with($message, 'Campagne terminée le '.today()->format('d/m/Y').' à '));
+        $campagne = DB::table('campagne')->first();
+        $this->assertSame([today()->toDateString(), 'Commission tenue, places connues.', 'active'],
+            [\Carbon\Carbon::parse($campagne->periode_fin)->toDateString(), $campagne->motif_terminaison, $campagne->statut]);
+        $this->assertNotNull($campagne->terminee_at);
+        $this->assertDatabaseCount('commission_admission_pvs', 1);
+        $this->assertTrue(\App\Models\Campagne::first()->clotureDepassee());
+    }
+
     public function test_liste_provisoire_de_readmission_limitee_a_sa_liste_elargie(): void
     {
         $this->agentEligibilite();
@@ -654,7 +699,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         Schema::dropIfExists('document_etudiant');
         Schema::create('document_etudiant', function (Blueprint $t) {
             $t->string('id_document')->primary();
-            foreach (['id_campagne', 'etudiant_id', 'type_document', 'chemin_fichier', 'statut'] as $colonne) {
+            foreach (['id_campagne', 'demande_id', 'etudiant_id', 'type_document', 'chemin_fichier', 'statut'] as $colonne) {
                 $t->string($colonne)->nullable();
             }
             $t->timestamps();
@@ -805,7 +850,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         Schema::create('document_etudiant', function (Blueprint $t) {
             $t->string('id_document')->primary();
             $t->string('etudiant_id');
-            foreach (['id_campagne', 'type_document', 'chemin_fichier', 'statut'] as $colonne) {
+            foreach (['id_campagne', 'demande_id', 'type_document', 'chemin_fichier', 'statut'] as $colonne) {
                 $t->string($colonne)->nullable();
             }
             $t->timestamps();
@@ -825,13 +870,16 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         return $this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['eligibilite'];
     }
 
-    public function test_fiche_n_affiche_que_les_documents_de_la_campagne_de_la_demande(): void
+    public function test_fiche_n_affiche_que_les_documents_deposes_avec_la_demande(): void
     {
         $this->agentEligibilite();
+        $demande = (string) DB::table('demande')->where('etudiant_id', 'student')->value('id_demande');
         DB::table('document_etudiant')->insert([
-            ['id_document' => 'p1', 'etudiant_id' => 'student', 'id_campagne' => 'ancienne', 'type_document' => 'CNI', 'statut' => 'valide'],
-            ['id_document' => 'p2', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'type_document' => 'CNI', 'statut' => 'en_verification'],
-            ['id_document' => 'p3', 'etudiant_id' => 'other', 'id_campagne' => 'campaign', 'type_document' => 'CNI', 'statut' => 'en_verification'],
+            ['id_document' => 'p1', 'etudiant_id' => 'student', 'id_campagne' => 'ancienne', 'demande_id' => 'demande-ancienne', 'type_document' => 'CNI', 'statut' => 'valide'],
+            ['id_document' => 'p2', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'demande_id' => $demande, 'type_document' => 'CNI', 'statut' => 'en_verification'],
+            ['id_document' => 'p3', 'etudiant_id' => 'other', 'id_campagne' => 'campaign', 'demande_id' => 'demande-other', 'type_document' => 'CNI', 'statut' => 'en_verification'],
+            // Pièce d'une demande de la même campagne supprimée avant que l'étudiant n'en dépose une nouvelle.
+            ['id_document' => 'p4', 'etudiant_id' => 'student', 'id_campagne' => 'campaign', 'demande_id' => 'demande-supprimee', 'type_document' => 'CNI', 'statut' => 'en_verification'],
         ]);
 
         $documents = $this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['documents'];
@@ -901,7 +949,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
 
         $this->assertSame('readmission', $eligibilite['volet']);
         $regles = collect($eligibilite['regles'])->keyBy('label');
-        $this->assertSame(['Demande de réadmission', 'Crédits validés', 'Note de conduite', 'Étudiants internationaux', 'Sanction bloquante'], $regles->keys()->all());
+        $this->assertSame(['Crédits validés', 'Note de conduite', 'Étudiants internationaux', 'Sanction bloquante'], $regles->keys()->all());
         // Seuil propre à la filière (école sur concours) : 48/60 = 80 %.
         $this->assertSame('≥ 80 % des crédits (filière Informatique, école sur concours)', $regles['Crédits validés']['campagne']);
         $this->assertSame(['48/60 (80 %)', 'ok'], [$regles['Crédits validés']['etudiant'], $regles['Crédits validés']['etat']]);
@@ -1005,7 +1053,8 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         });
         DB::table('document')->insert([['id_document' => 'cni', 'name' => 'CNI', 'champs_requis' => true], ['id_document' => 'photo', 'name' => 'Photo', 'champs_requis' => false]]);
         DB::table('document_campagne')->insert([['id_document_campagne' => 'dc1', 'id_campagne' => 'campaign', 'document_id' => 'cni'], ['id_document_campagne' => 'dc2', 'id_campagne' => 'campaign', 'document_id' => 'photo']]);
-        $piece = fn (string $id, string $etudiant, string $type, string $statut, string $date) => DB::table('document_etudiant')->insert(['id_document' => $id, 'etudiant_id' => $etudiant, 'type_document' => $type, 'statut' => $statut, 'id_campagne' => 'campaign', 'created_at' => $date]);
+        $piece = fn (string $id, string $etudiant, string $type, string $statut, string $date) => DB::table('document_etudiant')->insert(['id_document' => $id, 'etudiant_id' => $etudiant, 'type_document' => $type, 'statut' => $statut, 'id_campagne' => 'campaign',
+            'demande_id' => DB::table('demande')->where('etudiant_id', $etudiant)->value('id_demande'), 'created_at' => $date]);
         // student : la CNI rejetée a été remplacée par une version validée (seule la dernière compte), photo validée → vert.
         $piece('p1', 'student', 'CNI', 'rejete', '2026-01-01');
         $piece('p2', 'student', 'CNI', 'valide', '2026-01-02');
@@ -1015,8 +1064,9 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $pieces = collect($recevables(['liste' => 'admission'])['classement']['lignes']['data'])->pluck('documents', 'id');
         $this->assertSame(['statut' => 'valide', 'valides' => 2, 'rejetes' => 0, 'en_verification' => 0, 'absents' => 0], $pieces['student']);
         $this->assertSame(['incomplet', 1], [$pieces['other']['statut'], $pieces['other']['absents']]);
-        // Pièce fournie pour une autre campagne : elle ne compte pas dans la demande.
-        DB::table('document_etudiant')->insert(['id_document' => 'p0', 'etudiant_id' => 'other', 'type_document' => 'CNI', 'statut' => 'valide', 'id_campagne' => 'ancienne', 'created_at' => '2026-01-01']);
+        // Pièce fournie avec une autre demande (autre campagne, ou demande supprimée de la même campagne) : elle ne compte pas.
+        DB::table('document_etudiant')->insert(['id_document' => 'p0', 'etudiant_id' => 'other', 'type_document' => 'CNI', 'statut' => 'valide', 'id_campagne' => 'ancienne', 'demande_id' => 'demande-ancienne', 'created_at' => '2026-01-01']);
+        DB::table('document_etudiant')->insert(['id_document' => 'p00', 'etudiant_id' => 'other', 'type_document' => 'CNI', 'statut' => 'valide', 'id_campagne' => 'campaign', 'demande_id' => 'demande-supprimee', 'created_at' => '2026-01-01']);
         $this->assertSame(1, collect($recevables(['liste' => 'admission'])['classement']['lignes']['data'])->firstWhere('id', 'other')['documents']['absents']);
         $piece('p5', 'other', 'CNI', 'en_verification', '2026-01-03');
         $this->assertSame('en_verification', collect($recevables(['liste' => 'admission'])['classement']['lignes']['data'])->firstWhere('id', 'other')['documents']['statut']);

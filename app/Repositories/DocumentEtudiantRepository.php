@@ -2,6 +2,7 @@
 // app/Repositories/DocumentEtudiantRepository.php
 namespace App\Repositories;
 
+use App\Models\DemandeEtudiant;
 use App\Models\DocumentEtudiant;
 use App\Repositories\Interfaces\DocumentEtudiantRepositoryInterface;
 use Illuminate\Support\Collection;
@@ -101,16 +102,25 @@ class DocumentEtudiantRepository implements DocumentEtudiantRepositoryInterface
         return $pieces;
     }
 
-    /** Crée une ligne document_etudiant par pièce déjà stockée ; retourne la dernière. */
+    /**
+     * Crée une ligne document_etudiant par pièce déjà stockée ; retourne la dernière.
+     * Les pièces sont rattachées à la demande qui vient d'être déposée pour la campagne (la plus récente de l'étudiant) :
+     * elles n'apparaissent que sur cette demande.
+     */
     public function enregistrerPieces(array $pieces, string $etudiantId, ?string $campagneId): ?DocumentEtudiant
     {
         return DB::transaction(function () use ($pieces, $etudiantId, $campagneId) {
+            $demandeId = $campagneId && $pieces !== []
+                ? DemandeEtudiant::where('etudiant_id', $etudiantId)->where('campagne_id', $campagneId)
+                    ->latest('created_at')->value('id_demande')
+                : null;
             $document = null;
             foreach ($pieces as $piece) {
                 $document = DocumentEtudiant::create([
                     ...collect($piece)->except('fichier')->all(),
                     'etudiant_id' => $etudiantId,
                     'id_campagne' => $campagneId,
+                    'demande_id' => $demandeId,
                 ]);
             }
 

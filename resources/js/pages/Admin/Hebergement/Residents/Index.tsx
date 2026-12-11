@@ -182,33 +182,36 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
             <PageHeader
                 title="Résidents & contrats"
                 description="Suivez les étudiants logés, leur chambre et leur contrat."
+                separator
                 aside={
-                    // Les indicateurs et la liste suivent la campagne choisie (par défaut la campagne active).
-                    campagnes.length > 0 && (
-                        <Select value={filters.campagne || TOUTES} onValueChange={(campagne) => appliquer({ q: recherche, campagne })}>
-                            <SelectTrigger aria-label="Campagne affichée" className="h-9 w-full border-[#C6E3A6] bg-soft text-[#004D00] sm:w-72">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                    <CirclePlay className="size-4 shrink-0" aria-hidden />
-                                    <SelectValue />
-                                </span>
-                            </SelectTrigger>
-                            <SelectContent align="end">
-                                <SelectItem value={TOUTES}>Toutes les campagnes</SelectItem>
-                                {campagnes.map((option) => (
-                                    <SelectItem key={option.id} value={option.id}>
-                                        {nomCampagne(option)}
-                                        {option.active && <span className="text-muted"> · active</span>}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    )
-                }
-                actions={
-                    urls.admissionDirecte && (
-                        <Link href={urls.admissionDirecte} className={cn(buttonVariants({ size: 'sm' }), 'h-10 px-4')}>
-                            <UserPlus {...ICON} aria-hidden /> Enregistrer un étudiant déjà logé
-                        </Link>
+                    (campagnes.length > 0 || urls.admissionDirecte) && (
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            {/* Les indicateurs et la liste suivent la campagne choisie (par défaut la campagne active). */}
+                            {campagnes.length > 0 && (
+                                <Select value={filters.campagne || TOUTES} onValueChange={(campagne) => appliquer({ q: recherche, campagne })}>
+                                    <SelectTrigger aria-label="Campagne affichée" className="h-9 w-full border-[#C6E3A6] bg-soft text-[#004D00] sm:w-72">
+                                        <span className="flex min-w-0 items-center gap-1.5">
+                                            <CirclePlay className="size-4 shrink-0" aria-hidden />
+                                            <SelectValue />
+                                        </span>
+                                    </SelectTrigger>
+                                    <SelectContent align="end">
+                                        <SelectItem value={TOUTES}>Toutes les campagnes</SelectItem>
+                                        {campagnes.map((option) => (
+                                            <SelectItem key={option.id} value={option.id}>
+                                                {nomCampagne(option)}
+                                                {option.active && <span className="text-muted"> · active</span>}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
+                            {urls.admissionDirecte && (
+                                <Link href={urls.admissionDirecte} className={cn(buttonVariants({ size: 'sm' }), 'h-9 px-4')}>
+                                    <UserPlus {...ICON} aria-hidden /> Enregistrer un étudiant déjà logé
+                                </Link>
+                            )}
+                        </div>
                     )
                 }
             />
