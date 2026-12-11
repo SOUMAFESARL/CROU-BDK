@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { ChevronLeft, ChevronRight, Loader2, Save } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
+import { ComparaisonChambres } from '@/components/reaffectations/comparaison-chambres';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -59,6 +60,8 @@ export type ReaffectationLigne = {
     traite_at: string | null;
     execute_at: string | null;
     etapes: { id: number; libelle: string; date: string | null; auteur: string; commentaire: string | null }[];
+    /** Conformité des deux chambres (JSON), pour une demande à traiter. */
+    url_comparaison: string | null;
     url_traiter: string | null;
 };
 
@@ -264,8 +267,11 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
         formState: { errors, isSubmitting },
     } = useForm<TraitementReaffectation>({ resolver: zodResolver(traitementReaffectationSchema(permutation)), mode: 'onTouched' });
     const [decision, chambreId, numeroLit] = useWatch({ control, name: ['decision', 'chambre_id', 'numero_lit'] });
+    // Faux si le contrôle des chambres a relevé un blocage : le serveur refuserait la validation.
+    const [conforme, setConforme] = useState(true);
 
     useEffect(() => {
+        setConforme(true);
         if (ligne) reset({ decision: undefined, commentaire: '', chambre_id: '', numero_lit: '' });
     }, [ligne, reset]);
 
@@ -280,7 +286,7 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
 
     return (
         <Dialog open={ligne !== null} onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}>
-            <DialogContent className="max-w-2xl">
+            <DialogContent className="max-w-3xl">
                 <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex min-h-0 flex-col">
                     <DialogHeader>
                         <DialogTitle>Traiter la demande {ligne?.numero}</DialogTitle>
@@ -306,6 +312,7 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
                             {ligne?.prise_en_charge && <Info libelle="Prise en charge souhaitée" valeur={ligne.prise_en_charge} />}
                             {permutation && <Info libelle={`Chambre de ${ligne?.tiers?.nom ?? 'l’autre résident'}`} valeur={ligne?.chambre_tiers} />}
                         </dl>
+                        {permutation && ligne?.url_comparaison && <ComparaisonChambres url={ligne.url_comparaison} onConforme={setConforme} />}
                         <fieldset>
                             <legend className="mb-2 text-sm font-medium text-gray-800">
                                 Décision <span className="text-red-600">*</span>
@@ -320,12 +327,13 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
                                     <label
                                         key={valeur}
                                         htmlFor={`traitement-decision-${valeur}`}
-                                        className={`flex cursor-pointer items-center gap-2.5 rounded-brand border p-3 text-sm text-gray-900 transition-colors ${decision === valeur ? 'border-primary bg-[#EBF8DE]' : 'border-gray-200 hover:bg-surface'}`}
+                                        className={`flex items-center gap-2.5 rounded-brand border p-3 text-sm transition-colors ${valeur === 'valider' && permutation && !conforme ? 'cursor-not-allowed text-gray-400' : 'cursor-pointer text-gray-900'} ${decision === valeur ? 'border-primary bg-[#EBF8DE]' : 'border-gray-200 hover:bg-surface'}`}
                                     >
                                         <Checkbox
                                             id={`traitement-decision-${valeur}`}
                                             role="radio"
                                             checked={decision === valeur}
+                                            disabled={valeur === 'valider' && permutation && !conforme}
                                             onCheckedChange={(coche) => coche === true && setValue('decision', valeur, { shouldValidate: true })}
                                             aria-invalid={!!errors.decision || undefined}
                                         />
@@ -348,6 +356,9 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
                                 erreurLit={errors.numero_lit?.message}
                             />
                         )}
+                        {decision === 'valider' && !permutation && chambreId && ligne?.url_comparaison && (
+                            <ComparaisonChambres url={ligne.url_comparaison} chambreId={chambreId} onConforme={setConforme} />
+                        )}
                         {decision && (
                             <Field
                                 id="traitement-commentaire"
@@ -368,7 +379,7 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
                         <Button variant="outline" size="sm" className="h-10" onClick={onClose} disabled={isSubmitting}>
                             Annuler
                         </Button>
-                        <Button type="submit" size="sm" className="h-10" disabled={isSubmitting || !decision}>
+                        <Button type="submit" size="sm" className="h-10" disabled={isSubmitting || !decision || (decision === 'valider' && !conforme)}>
                             {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Save className="size-4" aria-hidden />}
                             Enregistrer
                         </Button>

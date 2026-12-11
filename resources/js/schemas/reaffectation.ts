@@ -51,6 +51,13 @@ export const CHAMPS_ETAPE_REAFFECTATION: (keyof DemandeReaffectation)[][] = [
     ['engagement'],
 ];
 
+/** Réponse du second étudiant à une demande de permutation (`etudiant\ReaffectationController::repondre`). */
+export const reponsePermutationSchema = z.object({
+    commentaire: z.string().trim().max(1000, 'Le commentaire ne doit pas dépasser 1 000 caractères.'),
+});
+
+export type ReponsePermutation = z.infer<typeof reponsePermutationSchema>;
+
 /** Décision du service sur une demande (`admin\...\ReaffectationController::traiter`). */
 export function traitementReaffectationSchema(permutation: boolean) {
     return z

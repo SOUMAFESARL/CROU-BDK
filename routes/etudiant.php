@@ -21,6 +21,7 @@ Route::middleware(['etudiants'])->group(function () {
         ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])
         ->controller(\App\Http\Controllers\etudiant\ReaffectationController::class)->group(function () {
             Route::post('/', 'store')->name('store');
+            Route::post('/{reaffectation}/reponse', 'repondre')->name('repondre');
             Route::post('/{reaffectation}/annulation', 'annuler')->name('annuler');
         });
     Route::get('/mon-contrat/approbation', [\App\Http\Controllers\etudiant\ContractApprovalController::class, 'show'])->name('contract.approval');

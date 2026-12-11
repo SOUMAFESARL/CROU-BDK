@@ -134,6 +134,9 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
                         <TabsTrigger value="reaffectation">
                             <ArrowLeftRight {...ICON} />
                             Réaffectation / permutation
+                            {reaffectation.recues.length > 0 && (
+                                <span className="rounded-sm bg-accent px-1.5 text-xs font-medium text-gray-900 tabular-nums">{reaffectation.recues.length}</span>
+                            )}
                         </TabsTrigger>
                     </TabsList>
 

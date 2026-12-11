@@ -119,10 +119,10 @@ export function Vide({ icone: Icone, children }: { icone: LucideIcon; children: 
 }
 
 /** Encadré d'information vert pâle (#EBF8DE). */
-export function Notice({ icone: Icone, children, className }: { icone: LucideIcon; children: ReactNode; className?: string }) {
+export function Notice({ icone: Icone, children, className }: { icone?: LucideIcon; children: ReactNode; className?: string }) {
     return (
         <div className={cn('flex items-start gap-2.5 rounded-brand bg-soft p-3 text-sm text-primary', className)}>
-            <Icone {...ICON} className="mt-0.5 shrink-0" />
+            {Icone && <Icone {...ICON} className="mt-0.5 shrink-0" />}
             <div>{children}</div>
         </div>
     );

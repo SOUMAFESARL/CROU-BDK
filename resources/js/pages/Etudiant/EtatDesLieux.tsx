@@ -197,7 +197,7 @@ function ListeConstats({ historique, aRemplir, remplir, ouvrir }: { historique: 
         <Panneau surtitre="Historique" titre="Mes états des lieux">
             <div className="flex flex-col gap-3">
                 {aRemplir && (
-                    <Notice icone={Info} className="bg-amber-50 text-amber-800">
+                    <Notice className="bg-amber-50 text-amber-800">
                         <span className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                             <span>Votre état des lieux d’entrée n’est pas encore rempli. Faites-le dès votre arrivée dans la chambre.</span>
                             <Button size="sm" onClick={remplir} className="shrink-0 font-medium">

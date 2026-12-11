@@ -49,6 +49,7 @@ La migration `2026_12_10_000002_add_reaffectations_permissions.php` ajoute le mo
 | Route | Permission(s) |
 | --- | --- |
 | `admin.hebergement.reaffectations.index` | `hebergement.reaffectations.view` |
+| `admin.hebergement.reaffectations.comparaison` | `hebergement.reaffectations.traiter` |
 | `admin.hebergement.reaffectations.traiter` | `hebergement.reaffectations.traiter` |
 | `admin.hebergement.reaffectations.store` | `hebergement.reaffectations.create` |
 | `admin.hebergement.reaffectations.export` | `hebergement.reaffectations.export` |

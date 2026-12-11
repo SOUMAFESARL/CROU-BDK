@@ -10,8 +10,10 @@ use App\Models\AssignationChambre;
 use App\Models\Chambre;
 use App\Models\Reaffectation;
 use App\Services\AdminAccess;
+use App\Services\ComparaisonChambres;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -45,7 +47,7 @@ class ReaffectationController extends Controller
         $liste = (clone $base)->when($filtres['onglet'] !== '', fn ($q) => $q->whereIn('statut', self::ONGLETS[$filtres['onglet']]))
             ->with(['etudiant.genre', 'tiers', 'etapes', 'chambreOrigine.batiment', 'chambreOrigine.cite', 'chambreTiers.batiment', 'chambreTiers.cite',
                 'chambreDestination.batiment', 'chambreDestination.cite', 'litOrigine', 'litDestination'])
-            ->orderByRaw("case when statut = 'en_attente' then 0 else 1 end")
+            ->orderByRaw("case when statut = 'en_attente' then 0 when statut = 'attente_accord' then 1 else 2 end")
             ->orderByDesc('created_at')
             ->paginate(10)->withQueryString();
         $traiter = $this->access->allows($admin, self::ROUTE.'traiter');
@@ -71,6 +73,17 @@ class ReaffectationController extends Controller
                 ] : null,
             ],
         ]);
+    }
+
+    /**
+     * Conformité des deux chambres d'une demande à traiter (JSON, fenêtre « Traiter ») : chambres des deux résidents
+     * pour une permutation, chambre actuelle et chambre choisie (`chambre_id`) pour une réaffectation.
+     */
+    public function comparaison(Request $request, Reaffectation $reaffectation, ComparaisonChambres $comparaison): JsonResponse
+    {
+        $donnees = $request->validate(['chambre_id' => ['nullable', 'string', 'max:150']]);
+
+        return response()->json($comparaison->pour($reaffectation, $donnees['chambre_id'] ?? null));
     }
 
     /** Validation (exécution) ou rejet d'une demande d'étudiant. */
@@ -262,6 +275,7 @@ class ReaffectationController extends Controller
             'traite_at' => $r->traite_at?->toDateTimeString(),
             'execute_at' => $r->execute_at?->toDateTimeString(),
             'etapes' => $this->service->etapes($r),
+            'url_comparaison' => $traiter && $r->statut === Reaffectation::EN_ATTENTE ? route(self::ROUTE.'comparaison', $r->getKey()) : null,
             'url_traiter' => $traiter && $r->statut === Reaffectation::EN_ATTENTE ? route(self::ROUTE.'traiter', $r->getKey()) : null,
         ];
     }

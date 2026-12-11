@@ -50,7 +50,28 @@ class ReaffectationController extends Controller
 
         $reaffectation = $this->service->demander($request->user('etudiant'), $donnees);
 
-        return $this->retour("Demande {$reaffectation->numero} enregistrée : elle sera étudiée par le service Accueil et Logements.");
+        return $this->retour($reaffectation->type === Reaffectation::PERMUTATION
+            ? "Demande {$reaffectation->numero} enregistrée : l’autre étudiant doit maintenant l’accepter depuis son espace."
+            : "Demande {$reaffectation->numero} enregistrée : elle sera étudiée par le service Accueil et Logements.");
+    }
+
+    /** Réponse du second étudiant à une demande de permutation. */
+    public function repondre(Request $request, Reaffectation $reaffectation): RedirectResponse
+    {
+        $donnees = $request->validate([
+            'decision' => ['required', Rule::in(['accepter', 'refuser'])],
+            'commentaire' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'decision.required' => 'Choisissez votre réponse.',
+            'decision.in' => 'La réponse choisie n’est pas valide.',
+            'commentaire.max' => 'Le commentaire ne doit pas dépasser 1 000 caractères.',
+        ]);
+        $accepte = $donnees['decision'] === 'accepter';
+        $this->service->repondre($reaffectation, $request->user('etudiant'), $accepte, $donnees['commentaire'] ?? null);
+
+        return $this->retour($accepte
+            ? 'Vous avez accepté la permutation : la demande est transmise au service Accueil et Logements.'
+            : 'Vous avez refusé la permutation.');
     }
 
     public function annuler(Request $request, Reaffectation $reaffectation): RedirectResponse

@@ -31,8 +31,8 @@ class ReaffectationService
     // -------------------------------------------------------------------------
 
     /**
-     * Demande déposée par un résident. Elle part directement au service Accueil et Logements ;
-     * pour une permutation, le second étudiant est retrouvé par son matricule (aucun accord préalable n'est demandé).
+     * Demande déposée par un résident. Une permutation attend ensuite l'accord du second étudiant,
+     * retrouvé par son matricule ; une réaffectation part directement au service Accueil et Logements.
      *
      * @param  array{type: string, motif: string, details: string, matricule_tiers?: ?string}  $donnees
      */
@@ -73,11 +73,37 @@ class ReaffectationService
                 'details' => trim((string) $donnees['details']),
                 'prise_en_charge' => $donnees['prise_en_charge'] ?? 'immediate',
                 'date_souhaitee' => ($donnees['prise_en_charge'] ?? null) === 'date' ? ($donnees['date_souhaitee'] ?? null) : null,
-                'statut' => Reaffectation::EN_ATTENTE,
+                'statut' => $tiers ? Reaffectation::ATTENTE_ACCORD : Reaffectation::EN_ATTENTE,
                 ...$this->origine($assignation),
                 ...($tiers ? $this->tiers($tiers, $assignationTiers) : []),
             ]);
             $this->etape($reaffectation, 'depot', $tiers ? 'Demande de permutation déposée' : 'Demande de réaffectation déposée', 'etudiant', $etudiant);
+
+            return $reaffectation;
+        });
+    }
+
+    /**
+     * Réponse du second étudiant à une demande de permutation : l'accord la transmet au service Accueil et Logements,
+     * le refus la clôt. Le service ne peut traiter une permutation qu'après cet accord.
+     */
+    public function repondre(Reaffectation $reaffectation, Etudiant $tiers, bool $accepte, ?string $commentaire = null): Reaffectation
+    {
+        return DB::transaction(function () use ($reaffectation, $tiers, $accepte, $commentaire) {
+            $reaffectation = Reaffectation::whereKey($reaffectation->getKey())->lockForUpdate()->firstOrFail();
+            if ($reaffectation->etudiant_tiers_id !== $tiers->getKey()) {
+                abort(404);
+            }
+            if ($reaffectation->statut !== Reaffectation::ATTENTE_ACCORD) {
+                throw ValidationException::withMessages(['decision' => 'Cette demande de permutation n’attend plus votre réponse.']);
+            }
+            $commentaire = filled($commentaire) ? trim($commentaire) : null;
+            $reaffectation->update([
+                'statut' => $accepte ? Reaffectation::EN_ATTENTE : Reaffectation::REFUS_TIERS,
+                'reponse_tiers_at' => now(),
+            ]);
+            $this->etape($reaffectation, $reaffectation->statut, $accepte ? 'Permutation acceptée par l’autre étudiant' : 'Permutation refusée par l’autre étudiant',
+                'tiers', $tiers, $commentaire);
 
             return $reaffectation;
         });
@@ -116,7 +142,9 @@ class ReaffectationService
         return DB::transaction(function () use ($reaffectation, $donnees, $admin) {
             $reaffectation = Reaffectation::whereKey($reaffectation->getKey())->lockForUpdate()->firstOrFail();
             if ($reaffectation->statut !== Reaffectation::EN_ATTENTE) {
-                throw ValidationException::withMessages(['decision' => 'Cette demande est déjà traitée.']);
+                throw ValidationException::withMessages(['decision' => $reaffectation->statut === Reaffectation::ATTENTE_ACCORD
+                    ? 'L’autre étudiant n’a pas encore accepté la permutation.'
+                    : 'Cette demande est déjà traitée.']);
             }
             $commentaire = filled($donnees['commentaire'] ?? null) ? trim((string) $donnees['commentaire']) : null;
 
@@ -273,35 +301,85 @@ class ReaffectationService
 
     private function erreursArrivee(Etudiant $etudiant, Chambre $chambre, AssignationChambre $sortante): array
     {
-        $erreurs = [];
+        return array_values(array_filter(array_column($this->controlesArrivee($etudiant, $chambre, $sortante), 'erreur')));
+    }
+
+    /**
+     * Contrôles d'entrée d'un résident dans une chambre (erreur nulle = conforme), affichés au service avant sa décision.
+     * `$sortante` : séjour qui libère sa place (permutation) ; null pour une réaffectation, qui exige une chambre
+     * « disponible » avec une place libre (comme AttributionRules::erreurs).
+     *
+     * @return list<array{critere: string, detail: string, erreur: ?string}>
+     */
+    public function controlesArrivee(Etudiant $etudiant, Chambre $chambre, ?AssignationChambre $sortante = null): array
+    {
         $nom = $etudiant->name ?: 'Le résident';
-        $catalogue = app(CatalogueSanctions::class);
-        if ($catalogue->estBloquant(app(DisciplinaryImpactService::class)->statut($etudiant->getKey()))) {
-            $erreurs[] = "{$nom} : changement de chambre bloqué par une sanction disciplinaire active.";
-        }
-        if (! $chambre->estActivePourAttribution()) {
-            $erreurs[] = "Chambre {$chambre->numero_chambre} : la chambre, son bâtiment ou sa cité est désactivé, supprimé ou incohérent.";
-        }
-        if (! in_array($chambre->etat, ['disponible', 'occupee'], true)) {
-            $erreurs[] = "Chambre {$chambre->numero_chambre} indisponible : {$chambre->getLabelEtat()}.";
-        }
-        if ($chambre->pmr && ! $etudiant->pmr_confirme) {
-            $erreurs[] = "Chambre {$chambre->numero_chambre} : elle nécessite un statut PMR confirmé, que {$nom} n’a pas.";
-        }
+        $numero = $chambre->numero_chambre;
         $sexe = $this->regles->sexeEtudiant($etudiant);
         $requis = $this->regles->sexeRequis($chambre);
-        if ($requis === 'incomplet' || $requis === 'conflit') {
-            $erreurs[] = "Chambre {$chambre->numero_chambre} : le type d'occupation du parc doit être renseigné et cohérent (hommes, femmes ou mixte).";
-        } elseif ($requis !== 'mixte' && $requis !== $sexe) {
-            $erreurs[] = "Le sexe de {$nom} ne correspond pas aux règles de la chambre {$chambre->numero_chambre}, de son bâtiment ou de sa cité.";
-        }
-        $restants = $chambre->assignations()->mobilisantPlace()->where('id_assignation', '!=', $sortante->getKey())->get();
+        $restants = $chambre->assignations()->mobilisantPlace()
+            ->when($sortante, fn ($q) => $q->where('id_assignation', '!=', $sortante->getKey()))->get();
         $sexeOccupants = $restants->isEmpty() ? null : $this->regles->sexeOccupants($restants);
-        if ($sexeOccupants !== null && $sexeOccupants !== $sexe) {
-            $erreurs[] = "Chambre {$chambre->numero_chambre} : elle est occupée par un étudiant de l’autre sexe que {$nom}.";
-        }
+        $catalogue = app(CatalogueSanctions::class);
+        $sanction = $catalogue->estBloquant(app(DisciplinaryImpactService::class)->statut($etudiant->getKey()));
+        $active = $chambre->estActivePourAttribution();
+        $enService = in_array($chambre->etat, $sortante ? ['disponible', 'occupee'] : ['disponible'], true);
+        $libelleSexe = ['m' => 'homme', 'f' => 'femme', 'mixte' => 'hommes et femmes'];
 
-        return $erreurs;
+        $controles = [
+            [
+                'critere' => 'Genre',
+                'detail' => ucfirst($libelleSexe[$sexe] ?? 'genre non renseigné').' · chambre : '.mb_strtolower(self::libellePublic($requis)),
+                'erreur' => match (true) {
+                    in_array($requis, ['incomplet', 'conflit'], true) => "Chambre {$numero} : le type d'occupation du parc doit être renseigné et cohérent (hommes, femmes ou mixte).",
+                    $requis !== 'mixte' && $requis !== $sexe => "Le sexe de {$nom} ne correspond pas aux règles de la chambre {$numero}, de son bâtiment ou de sa cité.",
+                    default => null,
+                },
+            ],
+            [
+                'critere' => 'Colocataires',
+                'detail' => $restants->isEmpty() ? 'Aucun autre occupant'
+                    : $restants->count().' autre'.($restants->count() > 1 ? 's' : '').' occupant'.($restants->count() > 1 ? 's' : '')
+                        .' ('.($libelleSexe[$sexeOccupants] ?? 'genre non renseigné').')',
+                'erreur' => $sexeOccupants !== null && $sexeOccupants !== $sexe
+                    ? "Chambre {$numero} : elle est occupée par un étudiant de l’autre sexe que {$nom}." : null,
+            ],
+            [
+                'critere' => 'PMR',
+                'detail' => $chambre->pmr ? 'Chambre PMR · statut '.($etudiant->pmr_confirme ? 'confirmé' : 'non confirmé') : 'Chambre sans exigence PMR',
+                'erreur' => $chambre->pmr && ! $etudiant->pmr_confirme ? "Chambre {$numero} : elle nécessite un statut PMR confirmé, que {$nom} n’a pas." : null,
+            ],
+            [
+                'critere' => 'État de la chambre',
+                'detail' => ! $active ? 'Chambre, bâtiment ou cité hors service' : $chambre->getLabelEtat(),
+                'erreur' => match (true) {
+                    ! $active => "Chambre {$numero} : la chambre, son bâtiment ou sa cité est désactivé, supprimé ou incohérent.",
+                    ! $enService => "Chambre {$numero} indisponible : {$chambre->getLabelEtat()}.",
+                    default => null,
+                },
+            ],
+        ];
+        if (! $sortante) {
+            $libres = max(0, (int) $chambre->capacite_max - $restants->count());
+            $controles[] = [
+                'critere' => 'Place libre',
+                'detail' => $libres.' place'.($libres > 1 ? 's' : '').' libre'.($libres > 1 ? 's' : '').' sur '.(int) $chambre->capacite_max,
+                'erreur' => $libres === 0 ? "Chambre {$numero} : toutes les places sont occupées ou réservées." : null,
+            ];
+        }
+        $controles[] = [
+            'critere' => 'Discipline',
+            'detail' => $sanction ? 'Sanction disciplinaire active' : 'Aucune sanction bloquante',
+            'erreur' => $sanction ? "{$nom} : changement de chambre bloqué par une sanction disciplinaire active." : null,
+        ];
+
+        return $controles;
+    }
+
+    /** Public accepté par une chambre (AttributionRules::sexeRequis). */
+    public static function libellePublic(string $requis): string
+    {
+        return ['m' => 'Hommes', 'f' => 'Femmes', 'mixte' => 'Mixte', 'conflit' => 'Incohérent'][$requis] ?? 'Non renseigné';
     }
 
     // -------------------------------------------------------------------------
@@ -357,6 +435,7 @@ class ReaffectationService
                 Reaffectation::VALIDEE => 'success',
                 Reaffectation::REJETEE, Reaffectation::REFUS_TIERS => 'danger',
                 Reaffectation::ANNULEE => 'neutral',
+                Reaffectation::ATTENTE_ACCORD => 'info',
                 default => 'warning',
             },
         ];
@@ -388,7 +467,8 @@ class ReaffectationService
     /** Étapes de l'historique ; `$moi` : identifiant de l'étudiant connecté (ses étapes sont signées « Vous »). */
     public function etapes(Reaffectation $reaffectation, ?string $moi = null): array
     {
-        return $reaffectation->etapes->map(fn (ReaffectationEtape $etape) => [
+        // Les étapes techniques (reprise de données par une migration) ne concernent ni l'étudiant ni le service.
+        return $reaffectation->etapes->where('acteur_type', '!=', 'systeme')->map(fn (ReaffectationEtape $etape) => [
             'id' => $etape->getKey(),
             'libelle' => $etape->libelle,
             'date' => $etape->created_at?->format('d/m/Y à H:i'),

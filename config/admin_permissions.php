@@ -109,6 +109,7 @@ return [
         'admin.hebergement.reaffectations.index' => 'hebergement.reaffectations.view',
         'admin.hebergement.reaffectations.export' => 'hebergement.reaffectations.export',
         'admin.hebergement.reaffectations.store' => 'hebergement.reaffectations.create',
+        'admin.hebergement.reaffectations.comparaison' => 'hebergement.reaffectations.traiter',
         'admin.hebergement.reaffectations.traiter' => 'hebergement.reaffectations.traiter',
         'admin.hebergement.index' => [...AdmissionPermissions::slugs('view'), 'hebergement.resultats.view', 'hebergement.proces_verbaux.view', 'hebergement.reclamations.view', 'hebergement.reclamations.configure', 'hebergement.reaffectations.view', 'hebergement.admissions.view', 'hebergement.annonces.view', 'hebergement.departs.view', 'hebergement.discipline.view', 'hebergement.equipements.view', 'hebergement.maintenance.view', 'hebergement.paiements.view', 'hebergement.parametrage.view', 'hebergement.parc.view', 'hebergement.reporting.view', 'hebergement.residents.view', 'hebergement.types-paiement.view', 'hebergement.vie-residentielle.view', 'hebergement.view'],
         'admin.hebergement.maintenance.annuler' => 'hebergement.maintenance.update',

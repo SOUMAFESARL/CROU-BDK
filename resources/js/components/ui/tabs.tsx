@@ -41,7 +41,13 @@ function TabsList({ className, indicator = true, children, ...props }: TabsListP
         <TabsPrimitive.List
             ref={listRef}
             data-slot="tabs-list"
-            className={cn('relative flex w-full items-center gap-1 overflow-x-auto overflow-y-hidden border-b', className)}
+            className={cn(
+                'relative flex w-full items-center gap-1 overflow-x-auto overflow-y-hidden border-b',
+                // Petits écrans : défilement horizontal conservé, barre de défilement masquée
+                // (« ! » nécessaire pour passer devant la règle globale « * { scrollbar-width: thin } » d'admin.css).
+                'max-md:[scrollbar-width:none]! max-md:[&::-webkit-scrollbar]:hidden!',
+                className,
+            )}
             {...props}
         >
             {children}

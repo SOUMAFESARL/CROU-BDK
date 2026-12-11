@@ -120,23 +120,55 @@ class ReaffectationsTest extends DossierTestCase
         $this->assertSame('room', AssignationChambre::where('etudiant_id', 'student')->value('chambre_id'));
     }
 
-    public function test_permutation_goes_straight_to_the_service_then_swaps_rooms_and_beds(): void
+    public function test_permutation_needs_the_other_student_agreement_then_swaps_rooms_and_beds(): void
     {
         $a = $this->loger('student', 'room');
         $b = $this->loger('third', 'room-b');
         [$litA, $litB] = [$a->lit_id, $b->lit_id];
 
         $demande = $this->demande('student', ['type' => 'permutation', 'motif' => 'conflit', 'matricule_tiers' => ' mat003 ']);
-        // Aucun accord de l'autre étudiant : la permutation est directement à traiter par le service.
-        $this->assertSame(Reaffectation::EN_ATTENTE, $demande->statut);
+        $this->assertSame(Reaffectation::ATTENTE_ACCORD, $demande->statut);
         $this->assertSame('third', $demande->etudiant_tiers_id);
+
+        try {
+            $this->reaffectations->traiter($demande, ['decision' => 'valider'], auth('admin')->user());
+            $this->fail('Le service ne traite pas une permutation sans l’accord de l’autre étudiant.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('pas encore accepté', $e->getMessage());
+        }
+
+        $this->reaffectations->repondre($demande, Etudiant::findOrFail('third'), true);
+        $this->assertSame(Reaffectation::EN_ATTENTE, $demande->fresh()->statut);
+        $this->assertNotNull($demande->fresh()->reponse_tiers_at);
 
         $traitee = $this->reaffectations->traiter($demande->fresh(), ['decision' => 'valider', 'commentaire' => 'Médiation sans succès.'], auth('admin')->user());
 
         $this->assertSame(Reaffectation::VALIDEE, $traitee->statut);
         $this->assertSame(['room-b', $litB], [$a->fresh()->chambre_id, $a->fresh()->lit_id]);
         $this->assertSame(['room', $litA], [$b->fresh()->chambre_id, $b->fresh()->lit_id]);
-        $this->assertSame(['depot', 'decision', 'validee'], $traitee->etapes()->pluck('statut')->all());
+        $this->assertSame(['depot', 'en_attente', 'decision', 'validee'], $traitee->etapes()->pluck('statut')->all());
+    }
+
+    public function test_permutation_refused_by_the_other_student_is_closed(): void
+    {
+        $this->loger('student', 'room');
+        $this->loger('third', 'room-b');
+        $demande = $this->demande('student', ['type' => 'permutation', 'matricule_tiers' => 'MAT003']);
+
+        $this->reaffectations->repondre($demande, Etudiant::findOrFail('third'), false, 'Je préfère rester.');
+
+        $this->assertSame(Reaffectation::REFUS_TIERS, $demande->fresh()->statut);
+        $this->assertSame('Je préfère rester.', $demande->etapes()->get()->last()->commentaire);
+        $this->assertSame('room', AssignationChambre::where('etudiant_id', 'student')->value('chambre_id'));
+
+        // La réponse n'est possible qu'une fois ; une nouvelle demande est de nouveau possible.
+        try {
+            $this->reaffectations->repondre($demande, Etudiant::findOrFail('third'), true);
+            $this->fail('La permutation n’attend plus de réponse.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('n’attend plus votre réponse', $e->getMessage());
+        }
+        $this->assertSame(Reaffectation::EN_ATTENTE, $this->demande('student', [])->statut);
     }
 
     public function test_permutation_breaking_gender_rules_is_refused_at_request(): void
@@ -216,7 +248,7 @@ class ReaffectationsTest extends DossierTestCase
         $this->assertSame(0, $this->reaffectations->bilan((int) now()->format('Y') - 1)['total']);
     }
 
-    public function test_student_tab_shows_form_permutation_and_history(): void
+    public function test_student_tab_shows_form_received_permutation_and_history(): void
     {
         $this->loger('student', 'room');
         $this->loger('third', 'room-b');
@@ -232,18 +264,29 @@ class ReaffectationsTest extends DossierTestCase
         $demandeur = $props->props(Etudiant::findOrFail('student'));
         $this->assertNull($demandeur['formulaire']);
         $this->assertCount(1, $demandeur['demandes']);
-        $this->assertSame(['code' => 'en_attente', 'libelle' => 'En attente', 'ton' => 'warning', 'detail' => null], $demandeur['demandes'][0]['statut']);
+        $this->assertSame(['code' => 'attente_accord', 'libelle' => 'En attente', 'ton' => 'warning', 'detail' => 'Accord de l’autre étudiant attendu.'], $demandeur['demandes'][0]['statut']);
         $this->assertNotNull($demandeur['demandes'][0]['urls']['annuler']);
         $this->assertStringContainsString('déjà une demande en attente', $demandeur['blocage']);
 
-        // Le second étudiant voit la permutation en cours (sans les précisions du demandeur), sans rien à répondre.
+        // Le second étudiant reçoit la permutation à accepter ou refuser (sans les précisions du demandeur).
         $tiers = $props->props(Etudiant::findOrFail('third'));
         $this->assertNull($tiers['formulaire']);
-        $this->assertArrayNotHasKey('recues', $tiers);
+        $this->assertStringContainsString('Répondez d’abord', $tiers['blocage']);
+        $this->assertCount(1, $tiers['recues']);
+        $this->assertNull($tiers['recues'][0]['details']);
+        $this->assertSame('KOUAME Yao', $tiers['recues'][0]['autreEtudiant']['nom']);
+        $this->assertNotNull($tiers['recues'][0]['urls']['repondre']);
+        $this->assertNull($tiers['recues'][0]['urls']['annuler']);
+        $this->assertSame([], $tiers['demandes']);
+        $this->assertNull($demandeur['demandes'][0]['urls']['repondre']);
+
+        // Accord donné : la permutation passe dans l'historique du second étudiant, en attente du service.
+        $this->reaffectations->repondre(Reaffectation::firstOrFail(), Etudiant::findOrFail('third'), true);
+        $tiers = $props->props(Etudiant::findOrFail('third'));
+        $this->assertSame([], $tiers['recues']);
         $this->assertCount(1, $tiers['demandes']);
-        $this->assertNull($tiers['demandes'][0]['details']);
-        $this->assertSame('KOUAME Yao', $tiers['demandes'][0]['autreEtudiant']['nom']);
-        $this->assertNull($tiers['demandes'][0]['urls']['annuler']);
+        $this->assertSame('en_attente', $tiers['demandes'][0]['statut']['code']);
+        $this->assertNull($tiers['demandes'][0]['urls']['repondre']);
 
         // Rejetée par le service : rejetée dans l'historique des deux étudiants, nouvelle demande possible.
         $this->reaffectations->traiter(Reaffectation::firstOrFail(), ['decision' => 'rejeter', 'commentaire' => 'Pas de motif suffisant.'], auth('admin')->user());
@@ -284,6 +327,27 @@ class ReaffectationsTest extends DossierTestCase
 
         $this->actingAs($etudiant, 'etudiant')->post(route('etudiants.reaffectations.annuler', $demande->getKey()))->assertRedirect();
         $this->assertSame(Reaffectation::ANNULEE, $demande->fresh()->statut);
+    }
+
+    public function test_only_the_other_student_can_answer_a_permutation_from_his_space(): void
+    {
+        $this->loger('student', 'room');
+        $this->loger('third', 'room-b');
+        $demande = $this->demande('student', ['type' => 'permutation', 'matricule_tiers' => 'MAT003']);
+
+        // Le demandeur ne répond pas à sa propre demande.
+        $this->actingAs(Etudiant::findOrFail('student'), 'etudiant')
+            ->post(route('etudiants.reaffectations.repondre', $demande->getKey()), ['decision' => 'accepter'])->assertNotFound();
+
+        $this->actingAs(Etudiant::findOrFail('third'), 'etudiant')
+            ->post(route('etudiants.reaffectations.repondre', $demande->getKey()), ['decision' => 'peut-etre'])
+            ->assertSessionHasErrors(['decision']);
+
+        $this->actingAs(Etudiant::findOrFail('third'), 'etudiant')
+            ->post(route('etudiants.reaffectations.repondre', $demande->getKey()), ['decision' => 'accepter', 'commentaire' => 'D’accord.'])
+            ->assertRedirect(route('etudiants.dashboard', ['section' => 'demandes', 'onglet' => 'reaffectation']))
+            ->assertSessionHas('success');
+        $this->assertSame(Reaffectation::EN_ATTENTE, $demande->fresh()->statut);
     }
 
     private function agent(array $permissions): void
@@ -363,17 +427,81 @@ class ReaffectationsTest extends DossierTestCase
         $this->get(route('admin.hebergement.reaffectations.index'))->assertForbidden();
     }
 
-    public function test_pending_agreements_are_sent_to_the_service(): void
+    public function test_admin_sees_the_conformity_of_both_rooms_before_deciding(): void
+    {
+        Schema::table('chambre', function (Blueprint $t) {
+            $t->integer('prix')->nullable();
+            $t->text('equipements')->nullable();
+        });
+        DB::table('chambre')->where('id_chambre', 'room')->update(['prix' => 8000, 'equipements' => '[{"name":"Table","quantity":1}]']);
+        DB::table('chambre')->where('id_chambre', 'room-b')->update(['prix' => 10000, 'equipements' => '{"Table":"Table","Climatiseur":"Climatiseur"}']);
+        $this->loger('student', 'room');
+        $this->loger('third', 'room-b');
+        $demande = $this->demande('student', ['type' => 'permutation', 'matricule_tiers' => 'MAT003']);
+        $url = route('admin.hebergement.reaffectations.comparaison', $demande->getKey());
+
+        $this->agent(['hebergement.reaffectations.view']);
+        $this->getJson($url)->assertForbidden();
+
+        // Pas de comparaison tant que l'autre étudiant n'a pas donné son accord.
+        $this->agent(['hebergement.reaffectations.traiter']);
+        $this->getJson($url)->assertStatus(422);
+        $demande->update(['statut' => Reaffectation::EN_ATTENTE]);
+
+        // Différences (loyer, capacité, cité, équipements) signalées, sans blocage.
+        $json = $this->getJson($url)->assertOk()->assertJson(['conforme' => true, 'blocages' => []])->json();
+        $criteres = array_column($json['criteres'], null, 'libelle');
+        $this->assertFalse($criteres['Loyer mensuel']['identique']);
+        $this->assertFalse($criteres['Cité']['identique']);
+        $this->assertTrue($criteres['Public accepté']['identique']);
+        $this->assertSame(['1 équipement', '2 équipements · en plus : Climatiseur'], $criteres['Équipements']['valeurs']);
+        $this->assertSame([['KOUAME Yao', true], ['TRAORE Ali', false]], array_map(fn ($l) => [$l['resident'], $l['hausse']], $json['loyers']));
+        $this->assertSame([['KOUAME Yao', 'room-b'], ['TRAORE Ali', 'room']], array_map(fn ($c) => [$c['resident'], $c['chambre']], $json['controles']));
+
+        // Chambre devenue réservée aux femmes : non conforme, et la validation est refusée pour la même raison.
+        DB::table('chambre')->where('id_chambre', 'room-b')->update(['type_occupation_id' => 'femmes']);
+        $json = $this->getJson($url)->assertOk()->assertJson(['conforme' => false])->json();
+        $this->assertNotNull($json['controles'][0]['lignes'][0]['erreur']);
+        $this->assertNull($json['controles'][1]['lignes'][0]['erreur']);
+        try {
+            $this->reaffectations->traiter($demande->fresh(), ['decision' => 'valider'], auth('admin')->user());
+            $this->fail('La permutation ne doit pas être validée.');
+        } catch (ValidationException $e) {
+            $this->assertSame($json['blocages'], $e->errors()['decision']);
+        }
+    }
+
+    public function test_conformity_of_a_reaffectation_uses_the_chosen_room(): void
+    {
+        $this->loger('student', 'room');
+        $this->loger('third', 'room-b');
+        $demande = $this->demande('student', []);
+        $this->agent(['hebergement.reaffectations.traiter']);
+        $url = fn (array $query = []) => route('admin.hebergement.reaffectations.comparaison', [$demande->getKey()] + $query);
+
+        $this->getJson($url())->assertStatus(422);
+        $json = $this->getJson($url(['chambre_id' => 'room-c']))->assertOk()->assertJson(['conforme' => true])->json();
+        $this->assertCount(1, $json['controles']);
+        $this->assertSame([], $json['loyers']);
+        // Chambre pleine.
+        $this->getJson($url(['chambre_id' => 'room-b']))->assertOk()->assertJson(['conforme' => false]);
+    }
+
+    public function test_permutations_sent_without_agreement_wait_again_for_it(): void
     {
         $this->loger('student', 'room');
         $this->loger('third', 'room-b');
         $demande = $this->demande('student', ['type' => 'permutation', 'matricule_tiers' => 'MAT003']);
-        $demande->update(['statut' => 'attente_accord']);
+        $demande->update(['statut' => Reaffectation::EN_ATTENTE]);
 
-        (require database_path('migrations/2026_12_10_000004_supprimer_accord_permutation_reaffectations.php'))->up();
+        (require database_path('migrations/2026_12_11_000001_retablir_accord_permutation_reaffectations.php'))->up();
 
-        $this->assertSame(Reaffectation::EN_ATTENTE, $demande->fresh()->statut);
-        $this->assertSame(['depot', 'en_attente'], $demande->etapes()->pluck('statut')->all());
+        $this->assertSame(Reaffectation::ATTENTE_ACCORD, $demande->fresh()->statut);
+        $this->assertSame(['depot', 'attente_accord'], $demande->etapes()->pluck('statut')->all());
+        $recue = app(EtudiantReaffectations::class)->props(Etudiant::findOrFail('third'))['recues'][0];
+        $this->assertNotNull($recue['urls']['repondre']);
+        // L'étape technique de la migration n'est pas montrée.
+        $this->assertSame(['Demande de permutation déposée'], array_column($recue['etapes'], 'libelle'));
     }
 
     public function test_permissions_migration_is_idempotent(): void
