@@ -33,6 +33,7 @@ import {
 } from "@/components/etudiant/signalement-equipement";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -172,6 +173,7 @@ export default function Maintenance({
                         Nouvelle demande
                     </Button>
                 </header>
+                <Separator />
 
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                     <StatCard label="Mes demandes" value={compteurs.toutes} tone="blue" />

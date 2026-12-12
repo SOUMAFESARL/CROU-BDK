@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, Ban, Gavel, Loader2, LogOut, MinusCircle, Pencil, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { Ban, Gavel, Loader2, LogOut, MinusCircle, Pencil, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -9,7 +9,7 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { Bloc, ErreurGenerale, Note, PiedAssistant, Recap, useAssistant } from '@/components/parametrage-hebergement/shared';
 import { ChoiceCard, ToggleCard } from '@/components/parc-immobilier/form/inputs';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -22,7 +22,6 @@ import { repartirErreurs } from '@/components/vie-residentielle/shared';
 import { champsManquants } from '@/lib/champs-manquants';
 import { envoyer } from '@/lib/inertia-form';
 import { nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import {
     enNombre,
     ETAPES_TYPE,
@@ -57,19 +56,11 @@ type Props = {
     urls: { parametrage: string; note: string | null; store: string | null };
 };
 
-/** Effet d'un type de sanction : conséquence rappelée à l'administrateur et ton du badge. */
-const EFFETS: Record<Effet, { aide: string; variante: 'neutral' | 'warning' | 'danger'; icone: ReactNode }> = {
-    aucun: { aide: 'Seuls les points sont retirés de la note de conduite.', variante: 'neutral', icone: <MinusCircle {...ICON} aria-hidden /> },
-    suspension: {
-        aide: 'Bloque les nouvelles admissions, attributions et confirmations jusqu’à une date de fin, obligatoire à la décision.',
-        variante: 'warning',
-        icone: <Ban {...ICON} aria-hidden />,
-    },
-    expulsion: {
-        aide: 'Bloque, annule les réservations et prépare la sortie du logement. Décidée uniquement depuis un rapport disciplinaire.',
-        variante: 'danger',
-        icone: <LogOut {...ICON} aria-hidden />,
-    },
+/** Effet d'un type de sanction : ton du badge et icône du choix. */
+const EFFETS: Record<Effet, { variante: 'neutral' | 'warning' | 'danger'; icone: ReactNode }> = {
+    aucun: { variante: 'neutral', icone: <MinusCircle {...ICON} aria-hidden /> },
+    suspension: { variante: 'warning', icone: <Ban {...ICON} aria-hidden /> },
+    expulsion: { variante: 'danger', icone: <LogOut {...ICON} aria-hidden /> },
 };
 
 /**
@@ -94,18 +85,14 @@ export default function ParametrageSanctions({ noteInitiale, types, effets, stat
         <AdminLayout title="Paramétrage des sanctions">
             <PageHeader
                 title="Paramétrage des sanctions"
-                description="Note de conduite attribuée à chaque étudiant et points retirés par chaque sanction. Ces sanctions sont proposées dans tout le système, notamment lors de la décision d’un incident disciplinaire."
-                actions={
-                    <>
-                        <a href={urls.parametrage} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
-                            <ArrowLeft className="size-4" aria-hidden /> Paramétrage
-                        </a>
-                        {urls.store && (
-                            <Button size="sm" className="h-10" onClick={() => setEdition('nouveau')}>
-                                <Plus className="size-4" aria-hidden /> Ajouter une sanction
-                            </Button>
-                        )}
-                    </>
+                separator
+                // Bouton sur la ligne du titre, séparateur conservé sous l'en-tête.
+                aside={
+                    urls.store && (
+                        <Button size="sm" className="h-10 px-4" onClick={() => setEdition('nouveau')}>
+                            <Plus className="size-4" aria-hidden /> Ajouter une sanction
+                        </Button>
+                    )
                 }
             />
 
@@ -331,7 +318,14 @@ function FormulaireType({
                                 invalid={!!errors.points_retires}
                                 trailing={<span className="pointer-events-none px-3 text-xs text-muted">points</span>}
                                 className="pr-20"
-                                {...register('points_retires')}
+                                // Les points retirés sont toujours positifs : le signe moins n'est pas saisissable.
+                                onKeyDown={(event) => event.key === '-' && event.preventDefault()}
+                                {...register('points_retires', {
+                                    onChange: (event) => {
+                                        const saisie: string = event.target.value;
+                                        if (saisie.includes('-')) setValue('points_retires', saisie.replace(/-/g, ''), { shouldValidate: true });
+                                    },
+                                })}
                             />
                         </Field>
                         <Field id="ts-description" label="Description" error={errors.description?.message} hint="Facultative : faits visés, conditions d’application…">
@@ -351,7 +345,6 @@ function FormulaireType({
                                         selected={v.effet === effet.value}
                                         onSelect={() => !effetFige && setValue('effet', effet.value, { shouldDirty: true, shouldValidate: true })}
                                         title={effet.label}
-                                        description={EFFETS[effet.value].aide}
                                         icon={EFFETS[effet.value].icone}
                                     />
                                 ))}

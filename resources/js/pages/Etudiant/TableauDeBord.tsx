@@ -29,6 +29,7 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { cn } from '@/lib/utils';
 
@@ -40,6 +41,8 @@ type Resident = {
     loyer: string;
     resteAPayer: string;
     nbImpayes: number;
+    /** Note de conduite (paramétrage des sanctions), null sans module de sanctions. */
+    conduite: { note: string; retires: string | null; ton: KpiTone } | null;
     prochainPaiement: string | null;
     activites: Activite[];
     infos: {
@@ -128,23 +131,26 @@ function EnTete({ titre, sousTitre, pastille }: { titre: string; sousTitre?: str
     const Icone = pastille.icone;
 
     return (
-        <header className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
-                    {sousTitre && <p className="mt-2 text-sm text-muted">{sousTitre}</p>}
+        <>
+            <header className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                        <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
+                        {sousTitre && <p className="mt-2 text-sm text-muted">{sousTitre}</p>}
+                    </div>
+                    <span
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium',
+                            pastille.ton === 'vert' ? 'bg-soft text-primary' : pastille.ton === 'orange' ? 'bg-accent/15 text-amber-800' : 'border bg-white text-muted',
+                        )}
+                    >
+                        <Icone {...ICON} size={16} />
+                        {pastille.libelle}
+                    </span>
                 </div>
-                <span
-                    className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium',
-                        pastille.ton === 'vert' ? 'bg-soft text-primary' : pastille.ton === 'orange' ? 'bg-accent/15 text-amber-800' : 'border bg-white text-muted',
-                    )}
-                >
-                    <Icone {...ICON} size={16} />
-                    {pastille.libelle}
-                </span>
-            </div>
-        </header>
+            </header>
+            <Separator />
+        </>
     );
 }
 
@@ -258,7 +264,7 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
     );
 }
 
-function VueResident({ resident, statut }: TableauDeBordProps & { resident: Resident }) {
+function VueResident({ resident }: TableauDeBordProps & { resident: Resident }) {
     const actions: { href: string; icone: LucideIcon; titre: string; detail: string; urgent?: boolean; nouvelOnglet?: boolean }[] = [
         {
             href: resident.urls.paiements,
@@ -287,7 +293,15 @@ function VueResident({ resident, statut }: TableauDeBordProps & { resident: Resi
                     extra={resident.nbImpayes > 0 ? `${resident.nbImpayes} ${resident.nbImpayes > 1 ? 'impayés' : 'impayé'}` : 'À jour'}
                     highlight={resident.nbImpayes > 0}
                 />
-                <StatCard compact label="État de la demande" value={statut.libelle} tone={statut.ton} />
+                {resident.conduite && (
+                    <StatCard compact
+                        label="Conduite"
+                        value={resident.conduite.note}
+                        tone={resident.conduite.ton}
+                        extra={resident.conduite.retires ?? 'Aucun retrait'}
+                        highlight={resident.conduite.ton === 'red'}
+                    />
+                )}
             </div>
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

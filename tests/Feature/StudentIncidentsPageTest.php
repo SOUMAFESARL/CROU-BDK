@@ -97,7 +97,6 @@ class StudentIncidentsPageTest extends TestCase
 
         $props = app(EtudiantIncidents::class)->props(Etudiant::findOrFail('student'));
 
-        $this->assertSame(['cle' => 'avertissement', 'libelle' => 'Avertissement', 'effet' => 'aucun'], $props['statutDisciplinaire']);
         // Sanctions qui visent l'étudiant et note de conduite (20 − 2 points de l'avertissement).
         $this->assertSame([20.0, 2.0, 18.0], [$props['conduite']['initiale'], $props['conduite']['retires'], $props['conduite']['note']]);
         $this->assertSame(['SAN-1'], array_column($props['conduite']['sanctions'], 'numero'));
@@ -135,7 +134,6 @@ class StudentIncidentsPageTest extends TestCase
     {
         $props = app(EtudiantIncidents::class)->props(Etudiant::findOrFail('student'));
 
-        $this->assertNull($props['statutDisciplinaire']);
         $this->assertNull($props['residence']);
         $this->assertSame([], $props['signalements']);
         $this->assertSame([20.0, 0.0, []], [$props['conduite']['note'], $props['conduite']['retires'], $props['conduite']['sanctions']]);

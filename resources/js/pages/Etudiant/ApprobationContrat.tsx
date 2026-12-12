@@ -5,6 +5,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Liste, Ligne, Notice, Panneau } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { Separator } from '@/components/ui/separator';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Stepper } from '@/components/ui/stepper';
@@ -37,6 +38,7 @@ export default function ApprobationContrat({ contrat, consentement, liens }: App
                 <h1 className="page-title text-xl font-medium text-gray-900">Approbation de mon contrat</h1>
                 <p className="mt-1 text-sm text-muted">Lisez votre contrat de logement, puis confirmez votre approbation pour obtenir votre rendez-vous d’entrée.</p>
             </header>
+            <Separator className="mb-5" />
 
             <div className="flex w-full flex-col gap-5">
                 {!contrat ? (

@@ -1,6 +1,7 @@
 import { Bell, CalendarCheck, CalendarClock, CalendarX, ChevronRight, Clock, FilePenLine, FileSignature, Info, KeyRound, MapPin, MessageSquare, type LucideIcon } from 'lucide-react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { Separator } from '@/components/ui/separator';
 import { IconeLigne, Liste, Ligne, Notice, PaginationSimple, Panneau, Vide, type PaginationSimpleProps } from '@/components/etudiant/panneau';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -57,6 +58,7 @@ export default function EntreeLogement({ prochainRendezVous, rendezVous, contrat
                 <h1 className="page-title text-xl font-medium text-gray-900">Mon entrée dans les lieux</h1>
                 <p className="mt-1 text-sm text-muted">Suivez votre rendez-vous d’entrée, l’approbation de votre contrat et les messages du service Logement.</p>
             </header>
+            <Separator className="mb-5" />
 
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
                 <StatCard

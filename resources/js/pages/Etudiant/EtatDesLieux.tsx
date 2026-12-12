@@ -25,6 +25,7 @@ import { VignettesEdl } from "@/components/etudiant/photos-edl";
 import { SignaturePad } from "@/components/etudiant/signature-pad";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -117,6 +118,7 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, histor
                         : "Constats de votre logement à l’entrée et à la sortie, annexés à votre contrat de location."}
                 </p>
             </header>
+            <Separator className="mb-5" />
 
             <div className="flex flex-col gap-5">
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

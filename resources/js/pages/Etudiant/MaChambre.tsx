@@ -44,6 +44,7 @@ import {
 } from "@/components/etudiant/signalement-equipement";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
@@ -152,6 +153,7 @@ function SansChambre({ urls }: { urls: MaChambreProps["urls"] }) {
                     attribuée.
                 </p>
             </header>
+            <Separator />
             <Panneau surtitre="Logement" titre="Aucune chambre attribuée">
                 <div className="flex flex-col gap-4">
                     <Vide icone={BedDouble}>
@@ -294,6 +296,7 @@ function VueChambre({
                         : "Occupée"}
                 </span>
             </header>
+            <Separator />
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard

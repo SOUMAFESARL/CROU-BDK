@@ -19,6 +19,10 @@ const decimal = (label: string, min: number, max: number) =>
                 ctx.addIssue({ code: 'custom', message: `Renseignez ${label}.` });
                 return;
             }
+            if (/^-/.test(valeur)) {
+                ctx.addIssue({ code: 'custom', message: 'Le nombre ne peut pas être négatif.' });
+                return;
+            }
             if (!/^\d+([.,]\d{1,2})?$/.test(valeur)) {
                 ctx.addIssue({ code: 'custom', message: 'Saisissez un nombre (deux décimales au plus).' });
                 return;

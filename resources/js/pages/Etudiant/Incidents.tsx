@@ -7,7 +7,6 @@ import {
     Lock,
     MapPin,
     Send,
-    ShieldAlert,
     ShieldCheck,
     Siren,
     TriangleAlert,
@@ -29,6 +28,7 @@ import {
 } from "@/components/etudiant/conduite";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -91,7 +91,6 @@ type Onglet = "conduite" | "signalements";
 type IncidentsProps = {
     /** Onglet ouvert (`?onglet=`), « conduite » par défaut. */
     onglet: Onglet;
-    statutDisciplinaire: { cle: string; libelle: string; effet: string } | null;
     /** Note de conduite et sanctions qui visent l'étudiant. */
     conduite: Conduite;
     residence: { cite: string | null; batiment: string | null; chambre: string | null } | null;
@@ -122,7 +121,6 @@ const vide = (): Incident => ({
  */
 export default function Incidents({
     onglet,
-    statutDisciplinaire,
     conduite,
     residence,
     natures,
@@ -149,25 +147,8 @@ export default function Incidents({
                     <h1 className="page-title text-xl font-medium text-gray-900">
                         Conduite et signalements
                     </h1>
-                    <p className="mt-2 text-sm text-muted">
-                        Consultez votre note de conduite et les sanctions qui vous ont été appliquées, déclarez au Service
-                        Sécurité un incident survenu dans la résidence et suivez son traitement.
-                    </p>
                 </header>
-
-                {statutDisciplinaire && (
-                    <div
-                        role="status"
-                        className="flex items-start gap-2.5 rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700"
-                    >
-                        <ShieldAlert {...ICON} className="mt-0.5 shrink-0" />
-                        <p>
-                            Votre statut disciplinaire : <strong className="font-medium">{statutDisciplinaire.libelle}</strong>.
-                            {statutDisciplinaire.effet === "expulsion" &&
-                                " Contactez le service Logement pour organiser l’état des lieux de sortie."}
-                        </p>
-                    </div>
-                )}
+                <Separator />
 
                 <Tabs value={actif} onValueChange={changerOnglet}>
                     <TabsList aria-label="Rubriques de la conduite" className="bg-white px-1">

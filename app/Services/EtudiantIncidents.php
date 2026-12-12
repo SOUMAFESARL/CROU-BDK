@@ -2,14 +2,13 @@
 
 namespace App\Services;
 
-use App\Http\Services\CatalogueSanctions;
 use App\Models\AssignationChambre;
 use App\Models\DisciplinaryReport;
 use App\Models\Etudiant;
 
 /**
  * Props de la page React « Conduite et signalements » de l'espace étudiant (Etudiant/Incidents) :
- * statut disciplinaire et note de conduite de l'étudiant, sanctions qui le visent (`EtudiantConduite`),
+ * note de conduite de l'étudiant, sanctions qui le visent (`EtudiantConduite`),
  * résidence rattachée au signalement (assignation active, comme DisciplinaryIncidentController::store)
  * et suivi des signalements qu'il a déclarés, répartis en deux onglets (`?onglet=conduite|signalements`). Pour un signalement, seul l'état du dossier est montré :
  * ni la décision ni la sanction (qui peut viser un autre résident).
@@ -61,18 +60,10 @@ class EtudiantIncidents
         $parStatut = DisciplinaryReport::query()->where('declarant_id', $id)->toBase()
             ->selectRaw('statut, count(*) as total')->groupBy('statut')->pluck('total', 'statut');
 
-        $statut = $etudiant->statut_disciplinaire;
-        $catalogue = app(CatalogueSanctions::class);
-
         $onglet = request()->query('onglet');
 
         return [
             'onglet' => in_array($onglet, self::ONGLETS, true) ? $onglet : 'conduite',
-            'statutDisciplinaire' => $statut && $statut !== CatalogueSanctions::AUCUNE ? [
-                'cle' => $statut,
-                'libelle' => $catalogue->libelle($statut),
-                'effet' => $catalogue->effet($statut),
-            ] : null,
             'conduite' => app(EtudiantConduite::class)->props($etudiant),
             'residence' => $chambre ? [
                 'cite' => $chambre->cite?->name,

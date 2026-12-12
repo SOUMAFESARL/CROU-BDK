@@ -95,7 +95,7 @@ type ChoiceCardProps = {
     selected: boolean;
     onSelect: () => void;
     title: string;
-    description: string;
+    description?: string;
     icon: ReactNode;
     name: string;
     value: string;
@@ -109,17 +109,19 @@ export function ChoiceCard({ selected, onSelect, title, description, icon, name,
         <label
             htmlFor={id}
             className={cn(
-                'flex cursor-pointer items-start gap-3 rounded-brand border p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-secondary',
+                'flex cursor-pointer gap-3 rounded-brand border transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-secondary',
+                // Sans description : carte compacte, titre centré sur l'icône.
+                description ? 'items-start p-4' : 'items-center px-3 py-2',
                 selected ? 'border-primary bg-soft' : 'border-gray-200 bg-white hover:border-gray-300',
             )}
         >
             <input id={id} type="radio" name={name} value={value} checked={selected} onChange={onSelect} className="sr-only" />
-            <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-brand', selected ? 'bg-primary text-white' : 'bg-gray-100 text-muted')}>
+            <span className={cn('flex shrink-0 items-center justify-center rounded-brand', description ? 'size-10' : 'size-8', selected ? 'bg-primary text-white' : 'bg-gray-100 text-muted')}>
                 {icon}
             </span>
             <span className="min-w-0">
                 <span className={cn('block text-sm font-medium', selected ? 'text-primary' : 'text-gray-900')}>{title}</span>
-                <span className="block text-xs text-muted">{description}</span>
+                {description && <span className="block text-xs text-muted">{description}</span>}
             </span>
         </label>
     );

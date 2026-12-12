@@ -23,6 +23,7 @@ import {
 } from "@/components/etudiant/panneau";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -138,6 +139,7 @@ export default function Annonces({
                         Restez informé des dernières annonces de la résidence.
                     </p>
                 </header>
+                <Separator />
 
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                     <StatCard label="Annonces en cours" value={compteurs.toutes} tone="blue" />

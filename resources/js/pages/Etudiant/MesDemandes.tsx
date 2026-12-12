@@ -8,6 +8,7 @@ import { Liste, Ligne, Notice, Panneau, Vide } from '@/components/etudiant/panne
 import { ReponseProposition, type Proposition } from '@/components/etudiant/reponse-proposition';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -97,6 +98,7 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
                 <h1 className="page-title text-xl font-medium text-gray-900">Mes demandes</h1>
                 <p className="mt-1 text-sm text-muted">Suivez votre dossier d’hébergement, répondez à la proposition de chambre, demandez votre sortie ou un changement de chambre.</p>
             </header>
+            <Separator className="mb-5" />
 
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Services\CatalogueSanctions;
 use App\Http\Services\ReadmissionService;
 use App\Models\AssignationChambre;
 use App\Models\Campagne;
@@ -12,6 +13,7 @@ use App\Models\Etudiant;
 use App\Support\Telephone;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -162,6 +164,7 @@ class EtudiantDashboard
             'loyer' => formatSystemAmount($chambre?->typeChambre?->montant ?? 0),
             'resteAPayer' => formatSystemAmount((float) ($stats['total_impayes'] ?? 0) + $nonFactures['montant']),
             'nbImpayes' => $nbImpayes,
+            'conduite' => $this->conduite($etudiant),
             'prochainPaiement' => $paiementData['prochainPaiement']['libelle'] ?? null,
             'activites' => $this->activites($paiementData['paiements'] ?? [], $ordres, $demandes, $assignations),
             'infos' => $this->informationsPratiques($logement->chambre),
@@ -171,6 +174,27 @@ class EtudiantDashboard
                 'contrat' => route('etudiants.pdfContrat'),
                 'profil' => route('etudiants.profile'),
             ],
+        ];
+    }
+
+    /**
+     * KPI « Conduite » du résident : note de conduite (paramétrage des sanctions) sur la note initiale,
+     * points retirés et teinte de la jauge de la page « Conduite et signalements ». Null sans module de sanctions.
+     *
+     * @return array{note: string, retires: string|null, ton: string}|null
+     */
+    private function conduite(Etudiant $etudiant): ?array
+    {
+        if (! Schema::hasTable('sanctions')) {
+            return null;
+        }
+        $conduite = app(EtudiantConduite::class)->props($etudiant);
+        $format = fn (float $points) => CatalogueSanctions::formatPoints($points);
+
+        return [
+            'note' => $format($conduite['note']).'/'.$format($conduite['initiale']),
+            'retires' => $conduite['retires'] > 0 ? '−'.$format($conduite['retires']).' pt'.($conduite['retires'] > 1 ? 's' : '') : null,
+            'ton' => ['success' => 'green', 'warning' => 'amber', 'danger' => 'red'][$conduite['ton']] ?? 'neutral',
         ];
     }
 

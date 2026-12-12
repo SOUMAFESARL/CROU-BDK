@@ -16,6 +16,7 @@ import {
 } from "@/components/etudiant/paiement-loyer";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -143,6 +144,7 @@ export default function MesPaiements({
                         </Button>
                     )}
                 </header>
+                <Separator />
 
                 <Tabs value={actif} onValueChange={changerOnglet}>
                     <TabsList aria-label="Mes loyers">

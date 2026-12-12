@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, ArrowRight, Loader2, Save, Send } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Loader2, Send } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
@@ -61,11 +61,11 @@ const initiales = (): Valeurs => ({
     temoins: '',
 });
 
-/** Rédiger un rapport disciplinaire : brouillon ou transmission directe au Service Sécurité (action `incidents.store`). */
+/** Rédiger un rapport disciplinaire et le transmettre au Service Sécurité (action `incidents.store`). */
 export function RapportDialog({ open, onClose, url, structure }: { open: boolean; onClose: () => void; url: string; structure: Structure }) {
     const [etape, setEtape] = useState(0);
     const [erreurServeur, setErreurServeur] = useState<string | null>(null);
-    const [envoi, setEnvoi] = useState<'brouillon' | 'transmettre' | null>(null);
+    const [enCours, setEnCours] = useState(false);
     const {
         control,
         register,
@@ -93,16 +93,16 @@ export function RapportDialog({ open, onClose, url, structure }: { open: boolean
     // Navigation libre entre les étapes ; l'enregistrement exige les champs obligatoires (`manquants`).
     const allerA = (cible: number) => setEtape(cible);
 
-    const soumettre = (action: 'brouillon' | 'transmettre') =>
+    const soumettre = () =>
         handleSubmit(
             async (valeurs) => {
                 setErreurServeur(null);
-                setEnvoi(action);
-                await envoyer(url, { ...valeurs, submit_action: action }, {
+                setEnCours(true);
+                await envoyer(url, { ...valeurs, submit_action: 'transmettre' }, {
                     onSuccess: onClose,
                     onError: (erreurs) => setErreurServeur(repartirErreurs(erreurs, CHAMPS_ETAPES, setError, setEtape)),
                 });
-                setEnvoi(null);
+                setEnCours(false);
             },
             (fautes) => setEtape(Math.max(0, CHAMPS_ETAPES.findIndex((champs) => champs.some((champ) => fautes[champ])))),
         )();
@@ -110,7 +110,6 @@ export function RapportDialog({ open, onClose, url, structure }: { open: boolean
     const v = getValues();
     const manquants = champsManquants(schema, useWatch({ control }), CHAMPS_ETAPES, LIBELLES);
     const resident = residents.find((r) => r.id === v.etudiant_id);
-    const enCours = envoi !== null;
 
     return (
         <Dialog open={open} onOpenChange={(ouvert) => !ouvert && !enCours && onClose()}>
@@ -265,7 +264,6 @@ export function RapportDialog({ open, onClose, url, structure }: { open: boolean
                                         ['Témoins', v.temoins],
                                     ]}
                                 />
-                                <Encadre>« Transmettre » place le rapport dans la file du Service Sécurité. Un brouillon reste modifiable et pourra être transmis plus tard.</Encadre>
                             </>
                         )}
                     </DialogBody>
@@ -284,16 +282,10 @@ export function RapportDialog({ open, onClose, url, structure }: { open: boolean
                                     Suivant <ArrowRight className="size-4" aria-hidden />
                                 </Button>
                             ) : (
-                                <>
-                                    <Button variant="secondary" size="sm" className="h-10" onClick={() => soumettre('brouillon')} disabled={enCours || manquants.length > 0}>
-                                        {envoi === 'brouillon' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Save className="size-4" aria-hidden />}
-                                        Enregistrer le brouillon
-                                    </Button>
-                                    <Button size="sm" className="h-10" onClick={() => soumettre('transmettre')} disabled={enCours || manquants.length > 0}>
-                                        {envoi === 'transmettre' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
-                                        Transmettre au Service Sécurité
-                                    </Button>
-                                </>
+                                <Button size="sm" className="h-10" onClick={soumettre} disabled={enCours || manquants.length > 0}>
+                                    {enCours ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
+                                    Transmettre
+                                </Button>
                             )}
                         </div>
                     </DialogFooter>

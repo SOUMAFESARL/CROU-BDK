@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Notice, Panneau, Vide } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +37,7 @@ export default function DocumentsResidence({ documents }: { documents: DocumentR
                 <h1 className="page-title text-xl font-medium text-gray-900">Documents de la résidence</h1>
                 <p className="mt-1 text-sm text-muted">Règlements et documents officiels validés par l’administration.</p>
             </header>
+            <Separator className="mb-5" />
 
             <div className="flex w-full flex-col gap-5">
                 <Panneau surtitre="Résidence" titre="Documents publiés" badge={documents.length}>

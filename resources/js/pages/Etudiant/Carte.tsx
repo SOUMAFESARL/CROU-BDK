@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { Separator } from '@/components/ui/separator';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
@@ -315,6 +316,7 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
                     <h1 className="page-title text-xl font-medium text-gray-900">Carte interactive</h1>
                     <p className="mt-2 text-sm text-muted">Repérez les campus, les cités universitaires et leurs bâtiments, et trouvez votre chemin jusqu'à votre résidence.</p>
                 </header>
+                <Separator />
 
                 {residence && (maCite || monBatiment) && (
                     <section aria-label="Ma résidence" className="flex flex-col gap-3 rounded-brand border border-secondary/60 bg-soft p-4 sm:flex-row sm:items-center">

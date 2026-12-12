@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Notice, Panneau } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { Separator } from '@/components/ui/separator';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/ui/combobox';
@@ -43,6 +44,7 @@ export default function Readmission(props: ReadmissionProps) {
                 <h1 className="page-title text-xl font-medium text-gray-900">Demande de réadmission</h1>
                 <p className="mt-1 text-sm text-muted">Votre compte et vos documents sont conservés. Votre demande sera examinée selon les règles de la campagne.</p>
             </header>
+            <Separator className="mb-5" />
 
             <div className="flex w-full flex-col gap-5">
                 {campagnes.length ? (

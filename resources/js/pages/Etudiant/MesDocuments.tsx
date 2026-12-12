@@ -13,6 +13,7 @@ import {
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { cn } from "@/lib/utils";
@@ -143,6 +144,7 @@ export default function MesDocuments({
                     justificatifs.
                 </p>
             </header>
+            <Separator className="mb-5" />
 
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <a
