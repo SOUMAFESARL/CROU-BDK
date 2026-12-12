@@ -121,6 +121,49 @@ class EtudiantPaiements
         ];
     }
 
+    /**
+     * Mois du séjour non payés et sans loyer facturé, tels que « Mes loyers » les affiche. Les loyers mensuels ne sont
+     * pas générés d'office : ces mois n'existent pas dans la table `loyers` et s'ajoutent aux soldes des loyers facturés
+     * pour obtenir le reste à payer réel (montant du mois = loyer mensuel de la chambre).
+     * Avec `$campagneId`, seul un séjour de cette campagne est pris en compte.
+     *
+     * @return array{montant: float, nombre: int, enRetard: int}
+     */
+    public function moisNonFactures(string $etudiantId, ?string $campagneId = null): array
+    {
+        $releve = $this->releve($etudiantId);
+        if (! $releve['sejour'] || ($campagneId && (string) $releve['sejour']->campagne_id !== $campagneId)) {
+            return ['montant' => 0.0, 'nombre' => 0, 'enRetard' => 0];
+        }
+        $mois = $releve['mois']->filter(fn (array $m) => ! $m['paye'] && ! $m['loyer']);
+
+        return [
+            'montant' => (float) $mois->sum(fn (array $m) => $m['montant'] ?? 0),
+            'nombre' => $mois->count(),
+            'enRetard' => $mois->where('enRetard', true)->count(),
+        ];
+    }
+
+    /**
+     * Total de `moisNonFactures` pour les résidents dont le séjour confirmé a commencé (d'une campagne, ou de toutes).
+     *
+     * @return array{montant: float, nombre: int, enRetard: int}
+     */
+    public function moisNonFacturesDesResidents(?string $campagneId = null): array
+    {
+        $total = ['montant' => 0.0, 'nombre' => 0, 'enRetard' => 0];
+        AssignationChambre::where('statut', 'confirmee')->where('date_assignation', '<=', now())
+            ->when($campagneId, fn ($q, $id) => $q->where('campagne_id', $id))
+            ->distinct()->pluck('etudiant_id')
+            ->each(function ($id) use (&$total, $campagneId) {
+                foreach ($this->moisNonFactures((string) $id, $campagneId) as $cle => $valeur) {
+                    $total[$cle] += $valeur;
+                }
+            });
+
+        return $total;
+    }
+
     /** Réseaux réellement utilisables par l'étudiant (identifiants complets) : code et nom seulement, jamais les clés. */
     public function reseaux(): array
     {

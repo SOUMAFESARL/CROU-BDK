@@ -60,6 +60,7 @@ class ReaffectationController extends Controller
             'filters' => $filtres,
             'types' => Reaffectation::TYPES,
             'motifs' => Reaffectation::MOTIFS,
+            'statuts' => Reaffectation::STATUTS,
             // Données des fenêtres « Traiter » et « Nouvelle réaffectation » (pré-contrôle à l'écran ; le serveur revérifie tout).
             'chambres' => $traiter || $creer ? $this->chambresLibres() : [],
             'residents' => $creer ? $this->residents() : [],
@@ -91,7 +92,7 @@ class ReaffectationController extends Controller
     {
         $donnees = $request->validate([
             'decision' => ['required', Rule::in(['valider', 'rejeter'])],
-            'commentaire' => ['nullable', 'required_if:decision,rejeter', 'string', 'max:2000'],
+            'commentaire' => ['nullable', 'required_if:decision,rejeter', 'string'],
             'chambre_id' => ['nullable', 'string', 'max:150'],
             'numero_lit' => ['nullable', 'integer', 'min:1'],
         ], [
@@ -115,7 +116,7 @@ class ReaffectationController extends Controller
             'type' => ['required', Rule::in(array_keys(Reaffectation::TYPES))],
             'motif' => ['required', Rule::in(array_keys(Reaffectation::MOTIFS))],
             'motif_precision' => ['nullable', 'required_if:motif,autre', 'string', 'max:150'],
-            'details' => ['required', 'string', 'min:10', 'max:2000'],
+            'details' => ['required', 'string'],
             'etudiant_id' => ['required', 'string', 'max:150'],
             'etudiant_tiers_id' => ['nullable', 'required_if:type,'.Reaffectation::PERMUTATION, 'string', 'max:150'],
             'chambre_id' => ['nullable', 'required_if:type,'.Reaffectation::REAFFECTATION, 'string', 'max:150'],
@@ -200,6 +201,7 @@ class ReaffectationController extends Controller
             'precisions' => implode(' · ', array_filter([
                 ['a_traiter' => 'À traiter', 'acceptees' => 'Demandes acceptées', 'refusees' => 'Demandes refusées'][$filtres['onglet']] ?? null,
                 $filtres['type'] !== '' ? Reaffectation::TYPES[$filtres['type']] : null,
+                $filtres['statut'] !== '' ? Reaffectation::STATUTS[$filtres['statut']] : null,
                 $filtres['q'] !== '' ? 'Recherche « '.$filtres['q'].' »' : null,
             ])),
             'entetes' => $entetes,
@@ -210,17 +212,19 @@ class ReaffectationController extends Controller
         ])->setPaper('a4', 'landscape')->stream('reaffectations-'.now()->format('Y-m-d').'.pdf');
     }
 
-    /** @return array{onglet: string, type: string, motif: string, cite: string, annee: int|null, q: string} */
+    /** @return array{onglet: string, type: string, statut: string, motif: string, cite: string, annee: int|null, q: string} */
     private function filtres(Request $request): array
     {
         $onglet = (string) $request->query('onglet', '');
         $type = (string) $request->query('type', '');
+        $statut = (string) $request->query('statut', '');
         $motif = (string) $request->query('motif', '');
         $annee = (int) $request->query('annee', 0);
 
         return [
             'onglet' => array_key_exists($onglet, self::ONGLETS) ? $onglet : '',
             'type' => array_key_exists($type, Reaffectation::TYPES) ? $type : '',
+            'statut' => array_key_exists($statut, Reaffectation::STATUTS) ? $statut : '',
             'motif' => array_key_exists($motif, Reaffectation::MOTIFS) ? $motif : '',
             'cite' => (string) $request->query('cite', ''),
             'annee' => $annee >= 2000 && $annee <= 2100 ? $annee : null,
@@ -232,6 +236,7 @@ class ReaffectationController extends Controller
     {
         return Reaffectation::query()
             ->when($filtres['type'] !== '', fn ($q) => $q->where('type', $filtres['type']))
+            ->when($filtres['statut'] !== '', fn ($q) => $q->where('statut', $filtres['statut']))
             ->when($filtres['motif'] !== '', fn ($q) => $q->where('motif', $filtres['motif']))
             ->when($filtres['cite'] !== '', fn ($q) => $q->where('cite_origine_id', $filtres['cite']))
             ->when($filtres['annee'], fn ($q, $annee) => $q->whereBetween('created_at', [now()->setDate($annee, 1, 1)->startOfDay(), now()->setDate($annee, 12, 31)->endOfDay()]))

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-export const MAX_OBSERVATIONS = 2000;
 export const MAX_MOTIF_TRANSITION = 5000;
 
 /**
@@ -14,7 +13,7 @@ export function sortieSchema(dateMin: string, motifs: readonly string[]) {
             .min(1, 'Choisissez la date de sortie souhaitée.')
             .refine((valeur) => valeur >= dateMin, 'La date de sortie doit être prévue au moins 15 jours à l’avance.'),
         motif: z.string().refine((valeur) => motifs.includes(valeur), 'Choisissez le motif de la sortie.'),
-        observations: z.string().trim().max(MAX_OBSERVATIONS, `Ce champ ne doit pas dépasser ${MAX_OBSERVATIONS} caractères.`),
+        observations: z.string().trim(),
         conditions_acceptees: z.boolean().refine((valeur) => valeur, 'Vous devez accepter les conditions de sortie.'),
     });
 }

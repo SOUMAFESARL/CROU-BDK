@@ -150,7 +150,9 @@ class EtudiantDashboard
     {
         $chambre = $assignation->chambre;
         $stats = $paiementData['stats'] ?? [];
-        $nbImpayes = (int) ($stats['nb_impayes'] ?? 0);
+        // Soldes des loyers facturés + mois écoulés non payés et jamais facturés (relevé « Mes loyers »).
+        $nonFactures = app(EtudiantPaiements::class)->moisNonFactures((string) $etudiant->getKey());
+        $nbImpayes = (int) ($stats['nb_impayes'] ?? 0) + $nonFactures['nombre'];
 
         $logement = $etudiant->assignationActive ?? $assignation;
 
@@ -158,7 +160,7 @@ class EtudiantDashboard
             'chambre' => $chambre?->numero_chambre,
             'batiment' => $chambre?->batiment?->name,
             'loyer' => formatSystemAmount($chambre?->typeChambre?->montant ?? 0),
-            'resteAPayer' => formatSystemAmount((float) ($stats['total_impayes'] ?? 0)),
+            'resteAPayer' => formatSystemAmount((float) ($stats['total_impayes'] ?? 0) + $nonFactures['montant']),
             'nbImpayes' => $nbImpayes,
             'prochainPaiement' => $paiementData['prochainPaiement']['libelle'] ?? null,
             'activites' => $this->activites($paiementData['paiements'] ?? [], $ordres, $demandes, $assignations),

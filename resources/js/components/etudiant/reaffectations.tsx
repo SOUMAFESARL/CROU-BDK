@@ -327,7 +327,7 @@ function ReponseDialog({ reponse, fermer }: { reponse: { demande: Reaffectation;
                     </DialogHeader>
                     <DialogBody>
                         <Field id="reponse-commentaire" label="Commentaire" error={errors.commentaire?.message} hint="Facultatif · 1 000 caractères au plus">
-                            <Textarea id="reponse-commentaire" rows={3} maxLength={1000} invalid={!!errors.commentaire} {...register('commentaire')} />
+                            <Textarea id="reponse-commentaire" rows={3} invalid={!!errors.commentaire} {...register('commentaire')} />
                         </Field>
                     </DialogBody>
                     <DialogFooter>

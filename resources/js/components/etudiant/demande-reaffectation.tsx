@@ -16,13 +16,7 @@ import { champsManquants } from '@/lib/champs-manquants';
 import { envoyer } from '@/lib/inertia-form';
 import { dateFr } from '@/lib/text';
 import { cn } from '@/lib/utils';
-import {
-    CHAMPS_ETAPE_REAFFECTATION,
-    demandeReaffectationSchema,
-    MAX_DETAILS_REAFFECTATION,
-    MAX_PRECISION_MOTIF,
-    type DemandeReaffectation as Demande,
-} from '@/schemas/reaffectation';
+import { CHAMPS_ETAPE_REAFFECTATION, demandeReaffectationSchema, MAX_PRECISION_MOTIF, type DemandeReaffectation as Demande } from '@/schemas/reaffectation';
 
 export type FormulaireReaffectation = {
     url: string;
@@ -133,7 +127,6 @@ export function DemandeReaffectation({ formulaire, dansModale = false, onEnvoyee
             : valeurs.prise_en_charge === 'date' && valeurs.date_souhaitee
               ? `À partir du ${dateFr(valeurs.date_souhaitee)}`
               : null;
-    const longueur = (valeurs.details ?? '').length;
 
     return (
         <form onSubmit={soumettre} noValidate className={cn(dansModale ? 'flex min-h-0 flex-col' : 'rounded-brand border')}>
@@ -144,7 +137,7 @@ export function DemandeReaffectation({ formulaire, dansModale = false, onEnvoyee
                     <>
                         <dl className="grid gap-x-6 gap-y-2 rounded-brand bg-surface p-3 text-sm sm:grid-cols-2">
                             <Info libelle="Nom complet" valeur={formulaire.nom} />
-                            <Info libelle="Numéro étudiant" valeur={formulaire.matricule} />
+                            <Info libelle="Matricule étudiant" valeur={formulaire.matricule} />
                             <Info libelle="Chambre actuelle" valeur={formulaire.chambre ? `Chambre ${formulaire.chambre}${formulaire.lit ? ` · lit ${formulaire.lit}` : ''}` : null} />
                             <Info libelle="Résidence" valeur={formulaire.residence} />
                         </dl>
@@ -238,16 +231,10 @@ export function DemandeReaffectation({ formulaire, dansModale = false, onEnvoyee
                             label="Expliquez votre situation"
                             required
                             error={errors.details?.message}
-                            hint={
-                                <span className={cn(longueur > MAX_DETAILS_REAFFECTATION - 100 && 'text-red-700')}>
-                                    {longueur} / {MAX_DETAILS_REAFFECTATION}
-                                </span>
-                            }
                         >
                             <Textarea
                                 id="reaffectation-details"
                                 rows={5}
-                                maxLength={MAX_DETAILS_REAFFECTATION}
                                 placeholder={
                                     valeurs.motif === 'sante'
                                         ? 'Décrivez votre besoin (accessibilité, étage, chambre individuelle…) et les justificatifs dont vous disposez.'

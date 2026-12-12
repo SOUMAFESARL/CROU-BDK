@@ -154,7 +154,7 @@ class dashboardController extends Controller
         $data = $request->validate([
             'date_sortie_prevue' => ['required', 'date', 'after_or_equal:'.$minimumDate],
             'motif' => ['required', 'in:fin_etudes,demenagement,stage,raison_personnelle,autre'],
-            'observations' => ['nullable', 'string', 'max:2000'],
+            'observations' => ['nullable', 'string'],
             'conditions_acceptees' => ['accepted'],
         ], [
             'date_sortie_prevue.after_or_equal' => 'La date de sortie doit être prévue au moins 15 jours à l’avance.',

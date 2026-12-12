@@ -211,7 +211,7 @@ class DepartEtatDesLieuxController extends Controller
 
     public function storeDepartureRequest(Request $request)
     {
-        $data=$request->validate(['etudiant_id'=>'required|exists:etudiants,id_etudiant','date_sortie_prevue'=>'required|date|after_or_equal:today','motif'=>'required|in:fin_etudes,demenagement,stage,raison_personnelle,autre','observations'=>'nullable|string|max:2000']);
+        $data=$request->validate(['etudiant_id'=>'required|exists:etudiants,id_etudiant','date_sortie_prevue'=>'required|date|after_or_equal:today','motif'=>'required|in:fin_etudes,demenagement,stage,raison_personnelle,autre','observations'=>'nullable|string']);
         $assignment=AssignationChambre::actives()->where('etudiant_id',$data['etudiant_id'])->first();
         if (!$assignment) {
             throw ValidationException::withMessages(['etudiant_id' => "Ce résident n'a pas de séjour en cours."]);

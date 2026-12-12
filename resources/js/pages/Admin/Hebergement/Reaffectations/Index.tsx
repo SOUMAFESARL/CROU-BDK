@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Onglet = '' | 'a_traiter' | 'acceptees' | 'refusees';
-type Filtres = { onglet: Onglet; type: string; motif: string; cite: string; annee: number | null; q: string };
+type Filtres = { onglet: Onglet; type: string; statut: string; motif: string; cite: string; annee: number | null; q: string };
 
 type Props = {
     reaffectations: Paginated<ReaffectationLigne>;
@@ -26,6 +26,7 @@ type Props = {
     filters: Filtres;
     types: Record<string, string>;
     motifs: Record<string, string>;
+    statuts: Record<string, string>;
     chambres: ChambreLibre[];
     residents: Resident[];
     urls: { index: string; store: string | null; export: { csv: string; pdf: string } | null };
@@ -42,7 +43,7 @@ const INDICATEURS: { cle: Onglet; label: string; tone: 'blue' | 'amber' | 'green
 ];
 
 /** Réaffectations dans une nouvelle chambre et permutations : demandes à traiter, décisions du service et historique. */
-export default function ReaffectationsIndex({ reaffectations, compteurs, filters, motifs, chambres, residents, urls }: Props) {
+export default function ReaffectationsIndex({ reaffectations, compteurs, filters, motifs, statuts, chambres, residents, urls }: Props) {
     const [aTraiter, setATraiter] = useState<ReaffectationLigne | null>(null);
     const [details, setDetails] = useState<ReaffectationLigne | null>(null);
     const [nouvelle, setNouvelle] = useState(false);
@@ -61,7 +62,7 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
             onFinish: () => setChargement(false),
         });
     };
-    const filtreActif = Boolean(filters.type || filters.q);
+    const filtreActif = Boolean(filters.type || filters.statut || filters.q);
 
     // Recherche lancée 350 ms après la dernière frappe.
     useEffect(() => {
@@ -198,17 +199,27 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
                     rowKey={(r) => r.id}
                     toolbar={
                         <>
-                            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_14rem] lg:max-w-2xl">
-                                <Input
-                                    type="search"
-                                    aria-label="Rechercher"
-                                    placeholder="Nom, matricule ou n° de demande"
-                                    icon={<Search />}
-                                    value={recherche}
-                                    onChange={(event) => setRecherche(event.target.value)}
-                                    className="h-10"
+                            <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+                                <div className="w-full sm:w-64">
+                                    <Input
+                                        type="search"
+                                        aria-label="Rechercher"
+                                        placeholder="Nom, matricule ou n° de demande"
+                                        icon={<Search />}
+                                        value={recherche}
+                                        onChange={(event) => setRecherche(event.target.value)}
+                                        className="h-10"
+                                    />
+                                </div>
+                                <Filtre libelle="Tous les types" aria="Filtrer par type" valeur={filters.type} options={TYPES} onChange={(type) => filtrer({ type })} className="w-full sm:w-44" />
+                                <Filtre
+                                    libelle="Tous les statuts"
+                                    aria="Filtrer par statut"
+                                    valeur={filters.statut}
+                                    options={statuts}
+                                    onChange={(statut) => filtrer({ statut })}
+                                    className="w-full sm:w-64"
                                 />
-                                <Filtre libelle="Tous les types" aria="Filtrer par type" valeur={filters.type} options={TYPES} onChange={(type) => filtrer({ type })} />
                             </div>
                             {filtreActif && (
                                 <Button
@@ -217,7 +228,7 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
                                     className="h-10"
                                     onClick={() => {
                                         setRecherche('');
-                                        filtrer({ type: '', q: '' });
+                                        filtrer({ type: '', statut: '', q: '' });
                                     }}
                                 >
                                     <X className="size-4" aria-hidden /> Réinitialiser
@@ -262,10 +273,24 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
     );
 }
 
-function Filtre({ libelle, aria, valeur, options, onChange }: { libelle: string; aria: string; valeur: string; options: Record<string, string>; onChange: (valeur: string) => void }) {
+function Filtre({
+    libelle,
+    aria,
+    valeur,
+    options,
+    onChange,
+    className,
+}: {
+    libelle: string;
+    aria: string;
+    valeur: string;
+    options: Record<string, string>;
+    onChange: (valeur: string) => void;
+    className?: string;
+}) {
     return (
         <Select value={valeur || TOUS} onValueChange={(v) => onChange(v === TOUS ? '' : v)}>
-            <SelectTrigger className="h-10" aria-label={aria}>
+            <SelectTrigger className={cn('h-10', className)} aria-label={aria}>
                 <SelectValue />
             </SelectTrigger>
             <SelectContent>

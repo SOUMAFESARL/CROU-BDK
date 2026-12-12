@@ -18,7 +18,6 @@ import { envoyer } from '@/lib/inertia-form';
 import { dateFr } from '@/lib/text';
 import {
     CHAMPS_ETAPE_NOUVELLE,
-    MAX_DETAILS_REAFFECTATION,
     MAX_PRECISION_MOTIF,
     nouvelleReaffectationSchema,
     traitementReaffectationSchema,
@@ -370,7 +369,7 @@ export function TraiterDialog({ ligne, chambres, motifs, onClose }: { ligne: Rea
                                 <Controller
                                     control={control}
                                     name="commentaire"
-                                    render={({ field }) => <Textarea id="traitement-commentaire" rows={3} maxLength={2000} invalid={!!errors.commentaire} {...field} />}
+                                    render={({ field }) => <Textarea id="traitement-commentaire" rows={3} invalid={!!errors.commentaire} {...field} />}
                                 />
                             </Field>
                         )}
@@ -461,7 +460,6 @@ export function NouvelleDialog({
     };
     const enErreur = (fautes: Partial<Record<keyof NouvelleReaffectation, unknown>>) =>
         setEtape(Math.max(0, CHAMPS_ETAPE_NOUVELLE.findIndex((champs) => champs.some((champ) => fautes[champ]))));
-    const longueur = (valeurs.details ?? '').length;
 
     return (
         <Dialog open={ouvert} onOpenChange={(valeur) => !valeur && !isSubmitting && onClose()}>
@@ -626,7 +624,7 @@ export function NouvelleDialog({
                                         />
                                     )}
                                 </dl>
-                                <Field id="nouvelle-details" label="Description de la situation" required error={errors.details?.message} hint={`${longueur} / ${MAX_DETAILS_REAFFECTATION}`}>
+                                <Field id="nouvelle-details" label="Description de la situation" required error={errors.details?.message}>
                                     <Controller
                                         control={control}
                                         name="details"
@@ -634,7 +632,6 @@ export function NouvelleDialog({
                                             <Textarea
                                                 id="nouvelle-details"
                                                 rows={4}
-                                                maxLength={MAX_DETAILS_REAFFECTATION}
                                                 placeholder="Ex. : conflit signalé le…, avis médical du…, mesures déjà prises."
                                                 invalid={!!errors.details}
                                                 {...field}

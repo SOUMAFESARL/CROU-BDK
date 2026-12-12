@@ -15,7 +15,7 @@ import { champsManquants } from '@/lib/champs-manquants';
 import { envoyer } from '@/lib/inertia-form';
 import { dateFr } from '@/lib/text';
 import { cn } from '@/lib/utils';
-import { CHAMPS_ETAPE_SORTIE, MAX_OBSERVATIONS, sortieSchema, type Sortie } from '@/schemas/demandes';
+import { CHAMPS_ETAPE_SORTIE, sortieSchema, type Sortie } from '@/schemas/demandes';
 
 export type FormulaireSortie = {
     url: string;
@@ -87,7 +87,6 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
     }, (fautes) => setEtape(Math.max(0, CHAMPS_ETAPE_SORTIE.findIndex((champs) => champs.some((champ) => fautes[champ])))));
 
     const motif = formulaire.motifs.find((m) => m.code === valeurs.motif)?.libelle;
-    const longueur = (valeurs.observations ?? '').length;
 
     return (
         <form onSubmit={soumettre} noValidate className="rounded-brand border">
@@ -104,7 +103,7 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
                     <>
                         <dl className="grid gap-x-6 gap-y-2 rounded-brand bg-surface p-3 text-sm sm:grid-cols-2">
                             <Info libelle="Nom complet" valeur={formulaire.nom} />
-                            <Info libelle="Numéro étudiant" valeur={formulaire.matricule} />
+                            <Info libelle="Matricule étudiant" valeur={formulaire.matricule} />
                             <Info libelle="Chambre actuelle" valeur={formulaire.chambre ? `Chambre ${formulaire.chambre}` : null} />
                             <Info libelle="Résidence" valeur={formulaire.residence} />
                         </dl>
@@ -153,16 +152,11 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
                         id="sortie-observations"
                         label="Informations complémentaires"
                         error={errors.observations?.message}
-                        hint={
-                            <span className={cn(longueur > MAX_OBSERVATIONS - 100 && 'text-red-700')}>
-                                Facultatif · {longueur} / {MAX_OBSERVATIONS}
-                            </span>
-                        }
+                        hint="Facultatif"
                     >
                         <Textarea
                             id="sortie-observations"
                             rows={4}
-                            maxLength={MAX_OBSERVATIONS}
                             placeholder="Ajoutez toute information utile (nouvelle adresse, disponibilités pour l’état des lieux…)."
                             invalid={!!errors.observations}
                             {...register('observations')}

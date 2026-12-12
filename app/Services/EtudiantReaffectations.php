@@ -75,7 +75,7 @@ class EtudiantReaffectations
             Reaffectation::ATTENTE_ACCORD => ['En attente', 'warning', 'Accord de l’autre étudiant attendu.'],
             Reaffectation::EN_ATTENTE => ['En attente', 'warning', null],
             Reaffectation::VALIDEE => ['Acceptée', 'success', null],
-            Reaffectation::REJETEE => ['Rejetée', 'danger', 'Rejetée par le service Accueil et Logements.'],
+            Reaffectation::REJETEE => ['Rejetée', 'danger', null],
             Reaffectation::REFUS_TIERS => ['Rejetée', 'danger', 'Refusée par l’autre étudiant.'],
             default => ['Annulée', 'neutral', null],
         };

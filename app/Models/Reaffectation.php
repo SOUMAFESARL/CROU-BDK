@@ -52,7 +52,7 @@ class Reaffectation extends Model
     public const STATUTS = [
         self::ATTENTE_ACCORD => 'Accord de l’autre étudiant attendu',
         self::EN_ATTENTE => 'En attente de traitement',
-        self::VALIDEE => 'Exécutée',
+        self::VALIDEE => 'Acceptée',
         self::REJETEE => 'Rejetée',
         self::REFUS_TIERS => 'Refusée par l’autre étudiant',
         self::ANNULEE => 'Annulée',

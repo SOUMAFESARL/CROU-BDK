@@ -97,8 +97,9 @@ export default function AnnoncesIndex({ annonces, stats, filters, audiences, cib
         <AdminLayout title="Annonces">
             <PageHeader
                 title="Annonces aux résidents"
-                description="Rédiger, cibler et diffuser une information sur le site, par SMS ou par e-mail. Les envois sont journalisés : acceptés, en attente ou en échec."
-                actions={
+                separator
+                // Bouton sur la ligne du titre, séparateur conservé sous l'en-tête.
+                aside={
                     urls.store && (
                         <Button size="sm" className="h-10 px-4" onClick={() => setEdition({ annonce: null })}>
                             <Plus {...ICON} aria-hidden /> Nouvelle annonce

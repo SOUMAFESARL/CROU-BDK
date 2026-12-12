@@ -303,7 +303,7 @@ class ReaffectationsTest extends DossierTestCase
 
         $this->actingAs($etudiant, 'etudiant')
             ->from('/etudiant/dashboard?section=demandes&onglet=reaffectation')
-            ->post(route('etudiants.reaffectations.store'), ['type' => 'permutation', 'motif' => 'autre', 'details' => 'court', 'prise_en_charge' => 'date', 'date_souhaitee' => today()->toDateString()])
+            ->post(route('etudiants.reaffectations.store'), ['type' => 'permutation', 'motif' => 'autre', 'details' => '', 'prise_en_charge' => 'date', 'date_souhaitee' => today()->toDateString()])
             ->assertSessionHasErrors(['details', 'matricule_tiers', 'engagement', 'motif_precision', 'date_souhaitee']);
 
         $this->actingAs($etudiant, 'etudiant')
@@ -414,6 +414,13 @@ class ReaffectationsTest extends DossierTestCase
         // Clic sur un indicateur : le tableau ne montre que ses demandes.
         $this->assertCount(1, $this->page(route('admin.hebergement.reaffectations.index', ['onglet' => 'acceptees']))['props']['reaffectations']['data']);
         $this->assertCount(0, $this->page(route('admin.hebergement.reaffectations.index', ['onglet' => 'refusees']))['props']['reaffectations']['data']);
+        // Filtre par statut détaillé (liste déroulante « Statut ») ; un statut inconnu est ignoré.
+        $page = $this->page(route('admin.hebergement.reaffectations.index', ['statut' => Reaffectation::VALIDEE]));
+        $this->assertSame(Reaffectation::VALIDEE, $page['props']['filters']['statut']);
+        $this->assertArrayHasKey(Reaffectation::ATTENTE_ACCORD, $page['props']['statuts']);
+        $this->assertCount(1, $page['props']['reaffectations']['data']);
+        $this->assertCount(0, $this->page(route('admin.hebergement.reaffectations.index', ['statut' => Reaffectation::EN_ATTENTE]))['props']['reaffectations']['data']);
+        $this->assertSame('', $this->page(route('admin.hebergement.reaffectations.index', ['statut' => 'inconnu']))['props']['filters']['statut']);
 
         $this->agent(['hebergement.reaffectations.export']);
         $csv = $this->get(route('admin.hebergement.reaffectations.export'))->assertOk()->streamedContent();

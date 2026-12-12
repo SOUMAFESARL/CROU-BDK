@@ -932,6 +932,48 @@ class PaiementsPageTest extends TestCase
         $this->assertSame(['2026-10'], $props['calendrier']['mois_payes']);
     }
 
+    public function test_impayes_comptent_les_mois_ecoules_non_factures(): void
+    {
+        // Aucun loyer mensuel facturé : octobre à décembre 2026 sont dus (relevé « Mes loyers »), échéances passées.
+        $this->travelTo('2026-12-12 10:00:00');
+        DB::table('campagne')->where('id_campagne', 'k1')->update(['calendrier_loyer' => json_encode($this->calendrierSaisi())]);
+        Schema::table('assignation_chambres', function (Blueprint $t) {
+            foreach (['etudiant_id', 'statut', 'chambre_id'] as $champ) $t->string($champ)->nullable();
+            $t->dateTime('date_assignation')->nullable();
+            $t->dateTime('date_fin')->nullable();
+        });
+        Schema::table('loyers', function (Blueprint $t) {
+            foreach (['etudiant_id', 'statut'] as $champ) $t->string($champ)->nullable();
+            $t->decimal('montant_total', 12, 2)->default(0);
+        });
+        Schema::table('chambre', fn (Blueprint $t) => $t->string('type_chambre_id')->nullable());
+        Schema::create('type_chambre', function (Blueprint $t) {
+            $t->string('id_type_chambre')->primary();
+            $t->decimal('montant', 12, 2)->default(0);
+            $t->timestamps();
+        });
+        DB::table('type_chambre')->insert(['id_type_chambre' => 't1', 'montant' => 12000]);
+        DB::table('chambre')->where('id_chambre', 'ch1')->update(['type_chambre_id' => 't1']);
+        DB::table('assignation_chambres')->where('id_assignation', 'a1')
+            ->update(['etudiant_id' => 'e1', 'statut' => 'confirmee', 'chambre_id' => 'ch1', 'date_assignation' => '2026-10-01']);
+
+        $releve = app(\App\Services\EtudiantPaiements::class);
+        $this->assertSame(['montant' => 36000.0, 'nombre' => 3, 'enRetard' => 3], $releve->moisNonFactures('e1'));
+        // Séjour d'une autre campagne : rien n'est compté pour k0.
+        $this->assertSame(0, $releve->moisNonFactures('e1', 'k0')['nombre']);
+
+        // Admin : soldes des loyers facturés (60 000, 2 en retard) + les 3 mois non facturés ; taux sur le total dû.
+        $kpis = $this->page('index', 'Admin/Hebergement/Paiements/Index')['kpis'];
+        $this->assertEquals([96000, 5, 29.41], [$kpis['impayes'], $kpis['nombre_retard'], $kpis['taux_recouvrement']]);
+
+        // Octobre facturé (compté par la table `loyers`) et novembre payé : seul décembre reste un mois non facturé.
+        DB::table('paiements')->insert(['id_paiement' => 'p-nov', 'resident_id' => 'e1', 'montant' => 12000, 'type_paiement' => 'loyer',
+            'statut_paiement' => 'valide', 'mois' => json_encode(['11-2026']), 'created_at' => now()]);
+        DB::table('loyers')->insert(['id_loyer' => 'l-oct', 'etudiant_id' => 'e1', 'assignation_id' => 'a1', 'statut' => 'actif',
+            'mois_facturation' => 10, 'annee_facturation' => 2026, 'montant_total' => 12000, 'solde_restant' => 12000]);
+        $this->assertSame(['montant' => 12000.0, 'nombre' => 1, 'enRetard' => 1], $releve->moisNonFactures('e1'));
+    }
+
     public function test_recherche_propose_les_mois_restants_du_calendrier(): void
     {
         $this->enregistrer([['type_paiement' => 'caution', 'mois' => 1]], calendrier: false);

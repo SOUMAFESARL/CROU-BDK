@@ -23,7 +23,7 @@ class ReaffectationController extends Controller
             'type' => ['required', Rule::in(array_keys(Reaffectation::TYPES))],
             'motif' => ['required', Rule::in(array_keys(Reaffectation::MOTIFS))],
             'motif_precision' => ['nullable', 'required_if:motif,autre', 'string', 'max:150'],
-            'details' => ['required', 'string', 'min:10', 'max:2000'],
+            'details' => ['required', 'string'],
             'prise_en_charge' => ['required', Rule::in(array_keys(Reaffectation::PRISES_EN_CHARGE))],
             'date_souhaitee' => ['nullable', 'required_if:prise_en_charge,date', 'date_format:Y-m-d', 'after:today'],
             'matricule_tiers' => ['nullable', 'required_if:type,'.Reaffectation::PERMUTATION, 'string', 'max:50'],
@@ -60,7 +60,7 @@ class ReaffectationController extends Controller
     {
         $donnees = $request->validate([
             'decision' => ['required', Rule::in(['accepter', 'refuser'])],
-            'commentaire' => ['nullable', 'string', 'max:1000'],
+            'commentaire' => ['nullable', 'string'],
         ], [
             'decision.required' => 'Choisissez votre réponse.',
             'decision.in' => 'La réponse choisie n’est pas valide.',

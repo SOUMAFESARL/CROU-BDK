@@ -67,9 +67,13 @@ class PaiementController extends Controller
     
     // Utiliser les bonnes valeurs
     $totalDu = $statsLoyers['total_montant'];
-    $impayes = $statsLoyers['total_solde_restant'];
-    $tauxRecouvrement = $statsLoyers['taux_recouvrement'];
-    $nombreRetard = $statsLoyers['nombre_en_retard'];
+    // Les loyers mensuels ne sont pas tous facturés : les mois écoulés non payés sans loyer facturé (relevé « Mes loyers »
+    // des résidents) s'ajoutent aux soldes de la table `loyers`.
+    $nonFactures = app(\App\Services\EtudiantPaiements::class)->moisNonFacturesDesResidents($filters['campagne']);
+    $impayes = $statsLoyers['total_solde_restant'] + $nonFactures['montant'];
+    $totalDu += $nonFactures['montant'];
+    $tauxRecouvrement = $totalDu > 0 ? round(min(100, max(0, $statsLoyers['total_paye']) / $totalDu * 100), 2) : $statsLoyers['taux_recouvrement'];
+    $nombreRetard = $statsLoyers['nombre_en_retard'] + $nonFactures['enRetard'];
     // Calendrier des loyers de la campagne choisie (onglet « Calendrier des loyers ») ; aucune pénalité de retard ne s'applique.
     $calendrier = $campagne ? $this->calendrierCampagne($campagne) : null;
     

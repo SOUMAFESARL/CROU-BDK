@@ -1,15 +1,9 @@
 import { z } from 'zod';
 
-export const MAX_DETAILS_REAFFECTATION = 2000;
-export const MIN_DETAILS_REAFFECTATION = 10;
 export const MAX_PRECISION_MOTIF = 150;
 
-const details = z
-    .string()
-    .trim()
-    .min(1, 'Expliquez votre situation.')
-    .min(MIN_DETAILS_REAFFECTATION, `Expliquez votre situation en au moins ${MIN_DETAILS_REAFFECTATION} caractères.`)
-    .max(MAX_DETAILS_REAFFECTATION, `L’explication ne doit pas dépasser ${MAX_DETAILS_REAFFECTATION} caractères.`);
+// Zones de texte libres : pas de longueur minimale ni maximale imposée.
+const details = z.string().trim().min(1, 'Expliquez votre situation.');
 
 /**
  * Demande de réaffectation ou de permutation depuis l'espace étudiant (`etudiant\ReaffectationController::store`).
@@ -53,7 +47,7 @@ export const CHAMPS_ETAPE_REAFFECTATION: (keyof DemandeReaffectation)[][] = [
 
 /** Réponse du second étudiant à une demande de permutation (`etudiant\ReaffectationController::repondre`). */
 export const reponsePermutationSchema = z.object({
-    commentaire: z.string().trim().max(1000, 'Le commentaire ne doit pas dépasser 1 000 caractères.'),
+    commentaire: z.string().trim(),
 });
 
 export type ReponsePermutation = z.infer<typeof reponsePermutationSchema>;
@@ -63,7 +57,7 @@ export function traitementReaffectationSchema(permutation: boolean) {
     return z
         .object({
             decision: z.enum(['valider', 'rejeter'], { error: 'Choisissez la décision.' }),
-            commentaire: z.string().trim().max(2000, 'Le commentaire ne doit pas dépasser 2 000 caractères.'),
+            commentaire: z.string().trim(),
             chambre_id: z.string(),
             numero_lit: z.string(),
         })
@@ -85,12 +79,7 @@ export const nouvelleReaffectationSchema = z
         type: z.enum(['reaffectation', 'permutation'], { error: 'Choisissez le type d’opération.' }),
         motif: z.enum(['sante', 'conflit', 'autre'], { error: 'Choisissez le motif.' }),
         motif_precision: z.string().trim().max(MAX_PRECISION_MOTIF, `La précision du motif ne doit pas dépasser ${MAX_PRECISION_MOTIF} caractères.`),
-        details: z
-            .string()
-            .trim()
-            .min(1, 'Décrivez la situation : elle sera gardée dans l’historique.')
-            .min(MIN_DETAILS_REAFFECTATION, `Décrivez la situation en au moins ${MIN_DETAILS_REAFFECTATION} caractères.`)
-            .max(MAX_DETAILS_REAFFECTATION, `La description ne doit pas dépasser ${MAX_DETAILS_REAFFECTATION} caractères.`),
+        details: z.string().trim().min(1, 'Décrivez la situation : elle sera gardée dans l’historique.'),
         etudiant_id: z.string().min(1, 'Choisissez le résident.'),
         etudiant_tiers_id: z.string(),
         chambre_id: z.string(),
