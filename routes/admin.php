@@ -430,6 +430,18 @@ Route::middleware(['admin'])->group(function () {
             Route::patch('/{report}/transition', 'transition')->name('transition');
         });
 
+    // Paiements › « Remboursement de caution » : de l'état des lieux de sortie au versement (docs/notes/remboursement-caution.md).
+    Route::prefix('gestion-hebergement/paiements/remboursements-caution')
+        ->name('hebergement.paiements.remboursements.')
+        ->controller(\App\Http\Controllers\admin\immobilier\vie_residentielle\RemboursementCautionController::class)
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/{id}/valider', 'valider')->name('valider');
+            Route::post('/{id}/rejeter', 'rejeter')->name('rejeter');
+            Route::post('/{id}/versement', 'verser')->name('verser');
+            Route::get('/{id}/recu', 'recu')->name('recu');
+        });
+
     Route::prefix('gestion-hebergement/paiements')
         ->name('hebergement.paiements.')
         ->controller(PaiementController::class)

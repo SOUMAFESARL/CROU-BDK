@@ -1,9 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeftRight, BedDouble, ChevronRight, DoorOpen, Download, FilePen, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send } from 'lucide-react';
+import { ArrowLeftRight, BedDouble, Coins, ChevronRight, DoorOpen, Download, FilePen, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { DemandeSortie, type FormulaireSortie } from '@/components/etudiant/demande-sortie';
 import { ReaffectationsEtudiant, type ReaffectationProps } from '@/components/etudiant/reaffectations';
+import { RemboursementCautionEtudiant, type RemboursementCautionProps } from '@/components/etudiant/remboursement-caution';
 import { Liste, Ligne, Notice, Panneau, Vide } from '@/components/etudiant/panneau';
 import { ReponseProposition, type Proposition } from '@/components/etudiant/reponse-proposition';
 import { ICON } from '@/components/layout/app-sidebar';
@@ -20,7 +21,7 @@ import { envoyer } from '@/lib/inertia-form';
 import { cn } from '@/lib/utils';
 import { MAX_MOTIF_TRANSITION, transitionSchema, type Transition } from '@/schemas/demandes';
 
-type Onglet = 'dossier' | 'sortie' | 'reaffectation';
+type Onglet = 'dossier' | 'sortie' | 'caution' | 'reaffectation';
 type Ton = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 type Etat = { code: string; libelle: string; ton: Ton };
 type Action = { etat: 'soumis'; libelle: string };
@@ -60,6 +61,8 @@ type MesDemandesProps = {
     sortie: Sortie;
     /** Onglet « Réaffectation / permutation » (App\Services\EtudiantReaffectations). */
     reaffectation: ReaffectationProps;
+    /** Onglet « Remboursement de caution » (App\Services\EtudiantRemboursementCaution). */
+    caution: RemboursementCautionProps;
     focusSortie: boolean;
     /** Déjà logé par le CROU : une nouvelle demande passe par la réadmission ; sinon par le formulaire public de la campagne ouverte. */
     dejaResident: boolean;
@@ -67,8 +70,8 @@ type MesDemandesProps = {
     liens: { readmission: string | null; entree: string };
 };
 
-/** Page « Mes demandes » : onglets « Mon dossier » (suivi + demandes précédentes), « Sortie de chambre » et « Réaffectation / permutation ». */
-export default function MesDemandes({ dossier, autres, sortie, reaffectation, focusSortie, dejaResident, liens }: MesDemandesProps) {
+/** Page « Mes demandes » : onglets « Mon dossier » (suivi + demandes précédentes), « Sortie de chambre », « Remboursement de caution » et « Réaffectation / permutation ». */
+export default function MesDemandes({ dossier, autres, sortie, reaffectation, caution, focusSortie, dejaResident, liens }: MesDemandesProps) {
     // Non résident : une demande par campagne ouverte, même avec un dossier en cours sur une autre campagne.
     const nouvelleDemande =
         !!dossier &&
@@ -78,7 +81,7 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
     const [actif, setActif] = useState<Onglet>(() => {
         const onglet = typeof window !== 'undefined' ? new URL(window.location.href).searchParams.get('onglet') : null;
         if (focusSortie || onglet === 'sortie') return 'sortie';
-        return onglet === 'reaffectation' ? 'reaffectation' : 'dossier';
+        return onglet === 'reaffectation' || onglet === 'caution' ? onglet : 'dossier';
     });
 
     // L'onglet ouvert reste dans l'URL (?onglet=…) pour le partage et le retour arrière.
@@ -96,7 +99,7 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
         <EtudiantLayout title="Demandes">
             <header className="mb-5">
                 <h1 className="page-title text-xl font-medium text-gray-900">Mes demandes</h1>
-                <p className="mt-1 text-sm text-muted">Suivez votre dossier d’hébergement, répondez à la proposition de chambre, demandez votre sortie ou un changement de chambre.</p>
+                <p className="mt-1 text-sm text-muted">Suivez votre dossier d’hébergement, répondez à la proposition de chambre, demandez votre sortie, le remboursement de votre caution ou un changement de chambre.</p>
             </header>
             <Separator className="mb-5" />
 
@@ -124,7 +127,7 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
 
             <div className="flex w-full flex-col gap-5">
                 <Tabs value={actif} onValueChange={changerOnglet}>
-                    <TabsList aria-label="Rubriques des demandes" className="bg-white px-1">
+                    <TabsList aria-label="Rubriques des demandes" mobileGrid className="bg-white px-1">
                         <TabsTrigger value="dossier">
                             <FolderOpen {...ICON} />
                             Mon dossier
@@ -132,6 +135,10 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
                         <TabsTrigger value="sortie">
                             <DoorOpen {...ICON} />
                             Sortie de chambre
+                        </TabsTrigger>
+                        <TabsTrigger value="caution">
+                            <Coins {...ICON} />
+                            Remboursement de caution
                         </TabsTrigger>
                         <TabsTrigger value="reaffectation">
                             <ArrowLeftRight {...ICON} />
@@ -208,6 +215,12 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, fo
                     <TabsContent value="sortie">
                         <Panneau surtitre="Départ" titre="Sortie de chambre">
                             <SortieChambre sortie={sortie} />
+                        </Panneau>
+                    </TabsContent>
+
+                    <TabsContent value="caution">
+                        <Panneau surtitre="Départ" titre="Remboursement de caution">
+                            <RemboursementCautionEtudiant caution={caution} />
                         </Panneau>
                     </TabsContent>
 

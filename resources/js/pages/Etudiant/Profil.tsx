@@ -84,7 +84,7 @@ export default function Profil({ onglet, etudiant, conduite, coordonnees, regles
                 </header>
 
                 <Tabs value={actif} onValueChange={changerOnglet}>
-                    <TabsList aria-label="Rubriques du profil" className="bg-white px-1">
+                    <TabsList mobileGrid aria-label="Rubriques du profil" className="bg-white px-1">
                         {ONGLETS.map(({ cle, libelle, icone: Icone }) => (
                             <TabsTrigger key={cle} value={cle}>
                                 <Icone {...ICON} />

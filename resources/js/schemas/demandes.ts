@@ -6,13 +6,14 @@ export const MAX_MOTIF_TRANSITION = 5000;
  * Demande de sortie de chambre (`dashboardController::storeDepartureRequest`).
  * Confort de saisie uniquement : le serveur revérifie le préavis, le motif et la chambre active.
  */
-export function sortieSchema(dateMin: string, motifs: readonly string[]) {
+export function sortieSchema(dateMin: string) {
     return z.object({
         date_sortie_prevue: z
             .string()
             .min(1, 'Choisissez la date de sortie souhaitée.')
             .refine((valeur) => valeur >= dateMin, 'La date de sortie doit être prévue au moins 15 jours à l’avance.'),
-        motif: z.string().refine((valeur) => motifs.includes(valeur), 'Choisissez le motif de la sortie.'),
+        // Motif proposé ou saisi librement.
+        motif: z.string().trim().min(1, 'Choisissez ou saisissez le motif de la sortie.').max(100, 'Le motif ne doit pas dépasser 100 caractères.'),
         observations: z.string().trim(),
         conditions_acceptees: z.boolean().refine((valeur) => valeur, 'Vous devez accepter les conditions de sortie.'),
     });

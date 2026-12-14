@@ -26,8 +26,17 @@ class ReaffectationsTest extends DossierTestCase
         Schema::table('etudiants', fn (Blueprint $t) => $t->string('matricule')->nullable());
         Schema::table('cite', fn (Blueprint $t) => $t->string('name')->nullable()->change());
         (require database_path('migrations/2026_08_10_000005_create_departure_requests_and_settlements.php'))->up();
+        (require database_path('migrations/2026_08_31_000010_complete_departure_workflow.php'))->up();
         (require database_path('migrations/2026_12_10_000001_create_reaffectations_tables.php'))->up();
         (require database_path('migrations/2026_12_10_000003_add_precisions_to_reaffectations.php'))->up();
+        // Onglet « Remboursement de caution » de Mes demandes (EtudiantRemboursementCaution).
+        (require database_path('migrations/2026_12_14_000001_create_remboursements_caution_table.php'))->up();
+        if (! Schema::hasTable('paiements')) {
+            Schema::create('paiements', function (Blueprint $t) {
+                $t->string('id_paiement')->primary(); $t->string('resident_id'); $t->string('type_paiement'); $t->string('statut_paiement');
+                $t->decimal('montant', 12, 2); $t->softDeletes(); $t->timestamps();
+            });
+        }
         Schema::create('loyers', function (Blueprint $t) {
             $t->string('id_loyer')->primary();
             foreach (['etudiant_id', 'chambre_id', 'cite_id', 'assignation_id', 'statut'] as $colonne) {

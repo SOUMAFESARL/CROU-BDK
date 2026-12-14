@@ -11,4 +11,24 @@ class DepartureRequest extends Model {
     public function assignation(){return $this->belongsTo(AssignationChambre::class,'assignation_id','id_assignation');}
     public function chambre(){return $this->belongsTo(Chambre::class,'chambre_id','id_chambre');}
     public function settlement(){return $this->hasOne(DepartureSettlement::class,'demande_sortie_id','id_demande_sortie');}
+
+    /**
+     * Motif de sortie saisi librement (ou choisi parmi les propositions) : un libellé ou un code proposé est ramené
+     * à son code (statistiques des départs), sinon le texte saisi est conservé tel quel.
+     *
+     * @param  array<string, string>  $motifs  propositions code => libellé
+     */
+    public static function motifSaisi(string $saisie, array $motifs): string
+    {
+        $texte = trim((string) preg_replace('/\s+/u', ' ', $saisie));
+        $cle = fn (string $valeur) => mb_strtolower(Str::ascii(str_replace(['’', "'", '-'], ' ', $valeur)));
+
+        foreach ($motifs as $code => $libelle) {
+            if ($texte === $code || $cle($texte) === $cle($libelle)) {
+                return $code;
+            }
+        }
+
+        return $texte;
+    }
 }

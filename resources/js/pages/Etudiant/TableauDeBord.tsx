@@ -74,7 +74,7 @@ type AncienResident = {
     edlASigner: boolean;
     readmission: { campagnes: { libelle: string; dateLimite: string | null }[]; message: string | null };
     activites: Activite[];
-    urls: { readmission: string; etatDesLieux: string | null; decompte: string | null; paiements: string };
+    urls: { readmission: string; etatDesLieux: string | null; decompte: string | null; paiements: string; remboursement: string };
 };
 
 type Demande = {
@@ -257,6 +257,14 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
                         {urls.decompte && (
                             <Ligne icone={FileText} titre="Décompte de sortie" detail="Télécharger le PDF" href={urls.decompte} nouvelOnglet fin={ChevronRight} />
                         )}
+                        <Ligne
+                            icone={Coins}
+                            ton={ancien.cautionARestituer ? 'orange' : undefined}
+                            titre="Remboursement de ma caution"
+                            detail={ancien.cautionRestitueeLe ? `Remboursée le ${ancien.cautionRestitueeLe}` : 'Demander et suivre le remboursement'}
+                            href={urls.remboursement}
+                            fin={ChevronRight}
+                        />
                     </Liste>
                 </Panneau>
             </div>

@@ -6,20 +6,47 @@ import { aujourdHui, piecesSchema } from '@/schemas/etat-des-lieux';
  * Confort de saisie uniquement : le séjour actif, la demande approuvée, le seuil d'impayés et les retenues sont vérifiés par le serveur.
  */
 
-/** Nouvelle demande de sortie (`DepartEtatDesLieuxController::storeDepartureRequest`). */
-export const demandeSortieSchema = z.object({
-    etudiant_id: z.string().min(1, 'Choisissez le résident qui quitte son logement.'),
-    date_sortie_prevue: z
-        .string()
-        .min(1, 'Indiquez la date de sortie prévue.')
-        .refine((v) => v >= aujourdHui(), 'La date de sortie ne peut pas être passée.'),
-    motif: z.string().min(1, 'Choisissez le motif de la sortie.'),
-    observations: z.string().max(2000, '2 000 caractères maximum.'),
-});
+/** Portée d'une demande de sortie : un résident, ou tous les résidents en séjour d'une chambre, d'un étage, d'un bâtiment ou d'une cité. */
+export const PORTEES_SORTIE = ['etudiant', 'chambre', 'etage', 'batiment', 'cite'] as const;
+export type PorteeSortie = (typeof PORTEES_SORTIE)[number];
+
+/** Champ(s) de sélection exigé(s) par chaque portée, avec le message affiché s'il est vide. */
+const CIBLES_PORTEE: Record<PorteeSortie, [champ: 'etudiant_id' | 'chambre_id' | 'batiment_id' | 'niveau' | 'cite_id', message: string][]> = {
+    etudiant: [['etudiant_id', 'Choisissez le résident qui quitte son logement.']],
+    chambre: [['chambre_id', 'Choisissez la chambre.']],
+    etage: [
+        ['batiment_id', 'Choisissez le bâtiment.'],
+        ['niveau', 'Choisissez l’étage.'],
+    ],
+    batiment: [['batiment_id', 'Choisissez le bâtiment.']],
+    cite: [['cite_id', 'Choisissez la cité.']],
+};
+
+/** Nouvelle demande de sortie (`DepartEtatDesLieuxController::storeDepartureRequest`). Motif proposé ou saisi librement. */
+export const demandeSortieSchema = z
+    .object({
+        portee: z.enum(PORTEES_SORTIE),
+        etudiant_id: z.string(),
+        chambre_id: z.string(),
+        batiment_id: z.string(),
+        niveau: z.string(),
+        cite_id: z.string(),
+        date_sortie_prevue: z
+            .string()
+            .min(1, 'Indiquez la date de sortie prévue.')
+            .refine((v) => v >= aujourdHui(), 'La date de sortie ne peut pas être passée.'),
+        motif: z.string().trim().min(1, 'Choisissez ou saisissez le motif de la sortie.').max(100, '100 caractères maximum.'),
+        observations: z.string().max(2000, '2 000 caractères maximum.'),
+    })
+    .superRefine((v, ctx) => {
+        CIBLES_PORTEE[v.portee].forEach(([champ, message]) => {
+            if (!v[champ]) ctx.addIssue({ code: 'custom', path: [champ], message });
+        });
+    });
 
 export type DemandeSortie = z.infer<typeof demandeSortieSchema>;
 
-export const CHAMPS_DEMANDE: (keyof DemandeSortie)[][] = [['etudiant_id'], ['date_sortie_prevue', 'motif', 'observations'], []];
+export const CHAMPS_DEMANDE: (keyof DemandeSortie)[][] = [['portee', 'etudiant_id', 'chambre_id', 'batiment_id', 'niveau', 'cite_id'], ['date_sortie_prevue', 'motif', 'observations'], []];
 
 /** Refus d'une demande de sortie : motif obligatoire (`decide`). */
 export const refusSchema = z.object({

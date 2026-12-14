@@ -366,7 +366,7 @@ function CartePiece({ index, control, register, setValue, errors, retirer, urlDe
                 {restants > 0 && (
                     <Button variant="ghost" size="sm" onClick={toutEnBon} className="h-10 text-primary">
                         <CheckCheck {...ICON} size={16} />
-                        Le reste en bon état
+                        Tout en bon état
                     </Button>
                 )}
                 {retirer && (

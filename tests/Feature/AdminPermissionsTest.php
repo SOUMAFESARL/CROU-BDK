@@ -316,6 +316,17 @@ class AdminPermissionsTest extends TestCase
             (require database_path('migrations/'.$suivante))->up();
         }
         $this->assertSame(1, DB::table('role_permission')->where('role_id', 2)->count());
+        // Remboursements de caution : repris des droits des paiements (le rôle 2 consulte les paiements, il ne les valide pas).
+        $remboursements = require database_path('migrations/2026_12_14_000002_add_remboursements_caution_permissions.php');
+        $remboursements->up();
+        $remboursements->up();
+        $droitsRole2 = DB::table('role_permission')->join('permissions', 'permissions.id', '=', 'role_permission.permission_id')
+            ->where('role_id', 2)->pluck('permissions.slug')->sort()->values()->all();
+        $this->assertSame(['hebergement.paiements.remboursements.view', 'hebergement.paiements.view'], $droitsRole2);
+        $this->assertSame(3, DB::table('role_permission')->join('permissions', 'permissions.id', '=', 'role_permission.permission_id')
+            ->where('role_id', 1)->where('permissions.slug', 'like', 'hebergement.paiements.remboursements.%')->count());
+        $this->assertSame(DB::table('modules')->where('slug', 'hebergement.paiements')->value('id'),
+            DB::table('modules')->where('slug', 'hebergement.paiements.remboursements')->value('parent_id'));
         foreach (config('admin_permissions.routes') as $rule) {
             foreach ((array) $rule as $slug) {
                 $this->assertTrue(DB::table('permissions')->where('slug', $slug)->exists(), $slug);

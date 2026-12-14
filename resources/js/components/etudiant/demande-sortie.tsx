@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ChevronLeft, ChevronRight, Loader2, Send } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { ICON } from '@/components/layout/app-sidebar';
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Field } from '@/components/ui/field';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { InputSuggestions } from '@/components/ui/input-suggestions';
 import { Stepper } from '@/components/ui/stepper';
 import { Textarea } from '@/components/ui/textarea';
 import { champsManquants } from '@/lib/champs-manquants';
@@ -40,6 +40,7 @@ const CONDITIONS = [
 /** Assistant en 3 étapes de demande de sortie de chambre (route etudiants.departure-requests.store). */
 export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) {
     const [etape, setEtape] = useState(0);
+    const schema = useMemo(() => sortieSchema(formulaire.dateMin), [formulaire.dateMin]);
     const {
         register,
         control,
@@ -48,12 +49,12 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
         reset,
         formState: { errors, isSubmitting },
     } = useForm<Sortie>({
-        resolver: zodResolver(sortieSchema(formulaire.dateMin, formulaire.motifs.map((m) => m.code))),
+        resolver: zodResolver(schema),
         defaultValues: { date_sortie_prevue: formulaire.dateDefaut, motif: '', observations: '', conditions_acceptees: false },
         mode: 'onTouched',
     });
     const valeurs = useWatch({ control });
-    const manquants = champsManquants(sortieSchema(formulaire.dateMin, formulaire.motifs.map((m) => m.code)), valeurs, CHAMPS_ETAPE_SORTIE, {
+    const manquants = champsManquants(schema, valeurs, CHAMPS_ETAPE_SORTIE, {
         date_sortie_prevue: 'Date de sortie prévue',
         motif: 'Motif',
         conditions_acceptees: 'Acceptation des conditions',
@@ -86,7 +87,7 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
         );
     }, (fautes) => setEtape(Math.max(0, CHAMPS_ETAPE_SORTIE.findIndex((champs) => champs.some((champ) => fautes[champ])))));
 
-    const motif = formulaire.motifs.find((m) => m.code === valeurs.motif)?.libelle;
+    const motif = valeurs.motif?.trim();
 
     return (
         <form onSubmit={soumettre} noValidate className="rounded-brand border">
@@ -123,23 +124,27 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
                                     )}
                                 />
                             </Field>
-                            <Field id="sortie-motif" label="Motif de la sortie" required error={errors.motif?.message}>
+                            <Field id="sortie-motif" label="Motif de la sortie" required error={errors.motif?.message} hint="Choisissez une proposition ou saisissez votre motif.">
                                 <Controller
                                     control={control}
                                     name="motif"
                                     render={({ field }) => (
-                                        <Select value={field.value} onValueChange={field.onChange}>
-                                            <SelectTrigger id="sortie-motif" invalid={!!errors.motif} onBlur={field.onBlur}>
-                                                <SelectValue placeholder="Choisir un motif" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {formulaire.motifs.map((item) => (
-                                                    <SelectItem key={item.code} value={item.code}>
-                                                        {item.libelle}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
+                                        <InputSuggestions
+                                            id="sortie-motif"
+                                            name={field.name}
+                                            ref={field.ref}
+                                            value={field.value}
+                                            valeur={field.value}
+                                            maxLength={100}
+                                            placeholder="Ex. : Fin des études"
+                                            invalid={!!errors.motif}
+                                            suggestions={formulaire.motifs.map((m) => m.libelle)}
+                                            libelleListe="Motifs proposés"
+                                            icone={null}
+                                            onChange={(event) => field.onChange(event.target.value)}
+                                            onChoisir={field.onChange}
+                                            onBlur={field.onBlur}
+                                        />
                                     )}
                                 />
                             </Field>

@@ -232,7 +232,8 @@ class VieResidentielleController extends Controller
                 ],
                 'departs' => [
                     'demandes' => $departsResidence->count(),
-                    'anticipes' => $departsResidence->whereIn('motif', ['demenagement','stage','raison_personnelle','autre'])->count(),
+                    // Tout motif autre que la fin d'études (motifs saisis librement compris) est un départ anticipé.
+                    'anticipes' => $departsResidence->where('motif', '!=', 'fin_etudes')->count(),
                     'disciplinaires' => $assignationsResidence->where('statut', 'expulsion')->count(),
                     'preavis_non_respecte' => $preavisNonRespectes,
                     'archives' => $decomptesResidence->count(),

@@ -1,0 +1,127 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
+
+/**
+ * Dossier de remboursement de la caution d'un étudiant qui quitte la cité (une sortie de chambre = un dossier).
+ * Le circuit est géré par App\Http\Services\RemboursementCautionService ; les montants viennent du décompte de sortie.
+ */
+class RemboursementCaution extends Model
+{
+    protected $table = 'remboursements_caution';
+
+    protected $primaryKey = 'id_remboursement';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    protected $guarded = [];
+
+    protected $casts = [
+        'montant_verse' => 'decimal:2',
+        'date_demande' => 'datetime',
+        'date_calcul' => 'datetime',
+        'date_validation' => 'datetime',
+        'date_rejet' => 'datetime',
+        'date_versement' => 'datetime',
+        'historique' => 'array',
+    ];
+
+    /** En attente de l'état des lieux de sortie (aucun décompte). */
+    public const DEMANDE = 'demande';
+
+    /** Décompte établi : montant calculé, à vérifier par le service. */
+    public const A_VERIFIER = 'a_verifier';
+
+    /** Validé : versement ordonné. */
+    public const VALIDE = 'valide';
+
+    public const VERSE = 'verse';
+
+    public const REJETE = 'rejete';
+
+    /** Retenues égales ou supérieures à la caution : rien à rembourser. */
+    public const SANS_OBJET = 'sans_objet';
+
+    public const STATUTS = [
+        self::DEMANDE => 'En attente de l’état des lieux',
+        self::A_VERIFIER => 'À vérifier',
+        self::VALIDE => 'Validé, à verser',
+        self::VERSE => 'Remboursé',
+        self::REJETE => 'Rejeté',
+        self::SANS_OBJET => 'Aucun montant dû',
+    ];
+
+    /** Modes de versement (valeurs de `paiements.methode_paiement`, énumération MySQL). */
+    public const MODES = [
+        'orange_money' => 'Orange Money',
+        'mtn_money' => 'MTN Money',
+        'moov_money' => 'Moov Money',
+        'virement' => 'Virement bancaire',
+        'especes' => 'Espèces (caisse du CROU)',
+    ];
+
+    public const MODES_MOBILES = ['orange_money', 'mtn_money', 'moov_money'];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $remboursement) {
+            $remboursement->id_remboursement ??= (string) Str::uuid();
+            $remboursement->reference ??= self::nouvelleReference();
+        });
+    }
+
+    /** « RC-2026-4F7K2Q » : unique, lisible au guichet. */
+    public static function nouvelleReference(): string
+    {
+        do {
+            $reference = 'RC-'.now()->format('Y').'-'.Str::upper(Str::random(6));
+        } while (self::where('reference', $reference)->exists());
+
+        return $reference;
+    }
+
+    public function etudiant(): BelongsTo
+    {
+        return $this->belongsTo(Etudiant::class, 'etudiant_id', 'id_etudiant');
+    }
+
+    public function demandeSortie(): BelongsTo
+    {
+        return $this->belongsTo(DepartureRequest::class, 'demande_sortie_id', 'id_demande_sortie');
+    }
+
+    public function decompte(): BelongsTo
+    {
+        return $this->belongsTo(DepartureSettlement::class, 'decompte_id', 'id_decompte');
+    }
+
+    public function paiement(): BelongsTo
+    {
+        return $this->belongsTo(Paiement::class, 'paiement_id', 'id_paiement');
+    }
+
+    public function getStatutLabelAttribute(): string
+    {
+        return self::STATUTS[$this->statut] ?? (string) $this->statut;
+    }
+
+    /** Montant à rembourser selon le décompte de sortie (null tant que l'état des lieux n'est pas fait). */
+    public function montantDu(): ?float
+    {
+        return $this->decompte ? round((float) $this->decompte->caution_a_restituer, 2) : null;
+    }
+
+    /** Ajoute une étape au journal du dossier (sans enregistrer). */
+    public function journaliser(string $etape, ?string $auteur, ?string $commentaire = null): void
+    {
+        $historique = $this->historique ?? [];
+        $historique[] = ['etape' => $etape, 'date' => now()->toDateTimeString(), 'auteur' => $auteur, 'commentaire' => $commentaire];
+        $this->historique = $historique;
+    }
+}

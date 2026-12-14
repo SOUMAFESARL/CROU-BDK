@@ -156,7 +156,8 @@ class PaiementController extends Controller
             'recherche' => $url('admin.hebergement.paiements.recherche'),
             'relances' => $url('admin.hebergement.paiements.relances.envoyer'),
             // Le rapport s'ouvre sur la campagne affichée.
-            'rapport' => $url('admin.hebergement.paiements.rapport_financier', ['campagne' => $choixCampagne]),
+            // Bouton « Remboursement de caution » (remplace « Rapport financier », toujours accessible par son adresse).
+            'remboursements' => $url('admin.hebergement.paiements.remboursements.index'),
         ],
     ]);
 }

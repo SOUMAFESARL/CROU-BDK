@@ -153,13 +153,17 @@ class dashboardController extends Controller
 
         $data = $request->validate([
             'date_sortie_prevue' => ['required', 'date', 'after_or_equal:'.$minimumDate],
-            'motif' => ['required', 'in:fin_etudes,demenagement,stage,raison_personnelle,autre'],
+            'motif' => ['required', 'string', 'max:100'],
             'observations' => ['nullable', 'string'],
             'conditions_acceptees' => ['accepted'],
         ], [
             'date_sortie_prevue.after_or_equal' => 'La date de sortie doit être prévue au moins 15 jours à l’avance.',
             'conditions_acceptees.accepted' => 'Vous devez accepter les conditions de sortie.',
+            'motif.required' => 'Indiquez le motif de la sortie.',
+            'motif.max' => 'Le motif ne doit pas dépasser 100 caractères.',
         ]);
+        // Motif proposé ou saisi librement.
+        $data['motif'] = DepartureRequest::motifSaisi($data['motif'], \App\Services\EtudiantDemandes::MOTIFS_SORTIE);
 
         $assignment = AssignationChambre::actives()
             ->where('etudiant_id', $studentId)

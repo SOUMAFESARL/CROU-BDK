@@ -1,5 +1,5 @@
 import { History, X } from 'lucide-react';
-import { useState, type ComponentProps, type KeyboardEvent } from 'react';
+import { useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { normaliserSaisie } from '@/hooks/use-saisies-memorisees';
 import { cn } from '@/lib/utils';
@@ -12,11 +12,17 @@ type InputSuggestionsProps = ComponentProps<typeof Input> & {
     /** Nom de la liste pour les lecteurs d'écran. */
     libelleListe: string;
     onChoisir: (valeur: string) => void;
-    onOublier: (valeur: string) => void;
+    /** Retrait d'une proposition (saisies mémorisées) ; sans lui, les propositions sont fixes et ne peuvent pas être retirées. */
+    onOublier?: (valeur: string) => void;
+    /** Icône devant chaque proposition (par défaut : historique ; `null` pour aucune). */
+    icone?: ReactNode;
 };
 
-/** Champ texte proposant les saisies précédentes : clic ou flèches + Entrée pour choisir, croix ou Maj + Suppr pour retirer. */
-export function InputSuggestions({ id, valeur, suggestions, libelleListe, onChoisir, onOublier, onFocus, onBlur, onChange, ...props }: InputSuggestionsProps) {
+/**
+ * Champ texte proposant des valeurs (saisies précédentes ou propositions fixes) tout en laissant la saisie libre :
+ * clic ou flèches + Entrée pour choisir, croix ou Maj + Suppr pour retirer (si `onOublier`).
+ */
+export function InputSuggestions({ id, valeur, suggestions, libelleListe, onChoisir, onOublier, icone, onFocus, onBlur, onChange, ...props }: InputSuggestionsProps) {
     const [ouvert, setOuvert] = useState(false);
     const [actif, setActif] = useState(-1);
 
@@ -35,6 +41,7 @@ export function InputSuggestions({ id, valeur, suggestions, libelleListe, onChoi
         setOuvert(false);
     };
     const oublier = (suggestion: string) => {
+        if (!onOublier) return;
         onOublier(suggestion);
         setActif(-1);
     };
@@ -62,7 +69,7 @@ export function InputSuggestions({ id, valeur, suggestions, libelleListe, onChoi
             } else {
                 setOuvert(false);
             }
-        } else if (event.key === 'Delete' && event.shiftKey && courante) {
+        } else if (event.key === 'Delete' && event.shiftKey && courante && onOublier) {
             event.preventDefault();
             oublier(courante);
         }
@@ -114,19 +121,21 @@ export function InputSuggestions({ id, valeur, suggestions, libelleListe, onChoi
                                 onClick={() => choisir(suggestion)}
                                 className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 px-2 text-sm text-gray-900"
                             >
-                                <History size={18} strokeWidth={1.25} className="shrink-0 text-muted" aria-hidden />
+                                {icone === undefined ? <History size={18} strokeWidth={1.25} className="shrink-0 text-muted" aria-hidden /> : icone}
                                 <span className="truncate">{suggestion}</span>
                             </div>
-                            <button
-                                type="button"
-                                tabIndex={-1}
-                                aria-label={`Retirer ${suggestion} des propositions`}
-                                title="Retirer"
-                                onClick={() => oublier(suggestion)}
-                                className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-brand text-muted hover:text-red-700"
-                            >
-                                <X size={18} strokeWidth={1.25} aria-hidden />
-                            </button>
+                            {onOublier && (
+                                <button
+                                    type="button"
+                                    tabIndex={-1}
+                                    aria-label={`Retirer ${suggestion} des propositions`}
+                                    title="Retirer"
+                                    onClick={() => oublier(suggestion)}
+                                    className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-brand text-muted hover:text-red-700"
+                                >
+                                    <X size={18} strokeWidth={1.25} aria-hidden />
+                                </button>
+                            )}
                         </li>
                     ))}
                 </ul>

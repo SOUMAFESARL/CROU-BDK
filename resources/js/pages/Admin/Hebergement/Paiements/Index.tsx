@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { BarChart3, CalendarDays, Check, CirclePlay, Download, Eye, Plus, Printer, Send, Wallet, X } from 'lucide-react';
+import { CalendarDays, Check, CirclePlay, Download, Eye, Plus, Printer, Send, Undo2, Wallet, X } from 'lucide-react';
 import { useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -60,7 +60,7 @@ type Props = {
     onglet: 'paiements' | 'calendrier';
     /** Calendrier des loyers de la campagne affichée (null pour « Toutes les campagnes »). */
     calendrier: CalendrierLoyers | null;
-    urls: { index: string; export: string | null; store: string | null; recherche: string | null; relances: string | null; rapport: string | null; calendrier: string | null };
+    urls: { index: string; export: string | null; store: string | null; recherche: string | null; relances: string | null; remboursements: string | null; calendrier: string | null };
 };
 
 const TOUS = 'tous';
@@ -181,7 +181,7 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                     )
                 }
                 actions={
-                    (urls.rapport || urls.relances || campagnes.length > 0) && (
+                    (urls.remboursements || urls.relances || campagnes.length > 0) && (
                         <>
                             {/* Les indicateurs et la liste des paiements portent sur la campagne choisie : en haut à gauche des KPI. */}
                             {campagnes.length > 0 && (
@@ -202,9 +202,9 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                                     </SelectContent>
                                 </Select>
                             )}
-                            {urls.rapport && (
-                                <Link href={urls.rapport} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
-                                    <BarChart3 {...ICON} aria-hidden /> Rapport financier
+                            {urls.remboursements && (
+                                <Link href={urls.remboursements} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
+                                    <Undo2 {...ICON} aria-hidden /> Remboursement de caution
                                 </Link>
                             )}
                             {urls.relances && (

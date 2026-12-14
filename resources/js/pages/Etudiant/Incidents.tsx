@@ -151,7 +151,7 @@ export default function Incidents({
                 <Separator />
 
                 <Tabs value={actif} onValueChange={changerOnglet}>
-                    <TabsList aria-label="Rubriques de la conduite" className="bg-white px-1">
+                    <TabsList mobileGrid aria-label="Rubriques de la conduite" className="bg-white px-1">
                         <TabsTrigger value="conduite">
                             <ShieldCheck {...ICON} />
                             Conduite

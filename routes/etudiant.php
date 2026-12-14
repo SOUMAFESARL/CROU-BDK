@@ -34,6 +34,10 @@ Route::middleware(['etudiants'])->group(function () {
     Route::get('/mes-documents/etat-des-lieux/{id}', [\App\Http\Controllers\etudiant\DocumentController::class, 'inventory'])->name('documents.inventory');
     Route::get('/mes-documents/justificatif/{id}', [\App\Http\Controllers\etudiant\DocumentController::class, 'attachment'])->name('documents.attachment');
     Route::get('/mes-documents/decompte/{id}', [\App\Http\Controllers\etudiant\DocumentController::class, 'settlement'])->name('documents.settlement');
+    // Remboursement de la caution au départ (onglet « Remboursement de caution » de Mes demandes).
+    Route::post('/remboursement-caution', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'store'])
+        ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])->name('remboursement-caution.store');
+    Route::get('/remboursement-caution/{id}/recu', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'recu'])->name('remboursement-caution.recu');
     Route::get('/documents/{document}/pdf', [\App\Http\Controllers\etudiant\DocumentController::class, 'pdf'])->name('documents.pdf');
     Route::get('/mes-paiements/quittance/{mois}', [\App\Http\Controllers\etudiant\QuittanceLoyerController::class, 'show'])
         ->where('mois', '\d{4}-(0[1-9]|1[0-2])')->name('quittances.show');

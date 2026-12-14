@@ -27,7 +27,7 @@ use Inertia\Inertia;
 
 class DepartEtatDesLieuxController extends Controller
 {
-    /** Motifs d'une demande de sortie (validation de `storeDepartureRequest`). */
+    /** Motifs proposés pour une demande de sortie (saisie libre possible, voir `DepartureRequest::motifSaisi`). */
     private const MOTIFS = [
         'fin_etudes' => 'Fin d’études',
         'demenagement' => 'Déménagement',
@@ -158,8 +158,15 @@ class DepartEtatDesLieuxController extends Controller
                 'pdf' => $url('admin.hebergement.depart_etat_des_lieux.edl.pdf', $edl->etat_des_lieux_id),
             ])->values();
 
+        // Résidents en séjour, avec leur logement complet : la demande peut viser un étudiant, une chambre, un étage, un bâtiment ou une cité.
         $residents = AssignationChambre::actives()
-            ->with(['etudiant:id_etudiant,name,matricule', 'chambre:id_chambre,numero_chambre'])
+            ->with([
+                'etudiant:id_etudiant,name,matricule',
+                'chambre:id_chambre,numero_chambre,cite_id,batiment_id,niveau_aile_code',
+                'chambre.niveau_aile:niveau_aile_code,niveau_numero',
+                'chambre.batiment:id_batiment,name',
+                'chambre.cite:id_cite,name',
+            ])
             ->get(['id_assignation', 'etudiant_id', 'chambre_id'])
             ->filter(fn ($stay) => $stay->etudiant && $stay->chambre)
             ->map(fn ($stay) => [
@@ -167,6 +174,12 @@ class DepartEtatDesLieuxController extends Controller
                 'name' => $stay->etudiant->name,
                 'matricule' => $stay->etudiant->matricule,
                 'chambre' => $stay->chambre->numero_chambre,
+                'chambre_id' => $stay->chambre->id_chambre,
+                'batiment' => $stay->chambre->batiment?->name,
+                'batiment_id' => $stay->chambre->batiment_id,
+                'niveau' => $stay->chambre->niveau_aile ? (int) $stay->chambre->niveau_aile->niveau_numero : null,
+                'cite' => $stay->chambre->cite?->name,
+                'cite_id' => $stay->chambre->cite_id,
                 'preavis' => in_array($stay->etudiant_id, $pending, true),
             ])->unique('id')->sortBy('name')->values();
 
@@ -209,17 +222,80 @@ class DepartEtatDesLieuxController extends Controller
             : 'La décision a été enregistrée.');
     }
 
+    /**
+     * Nouvelle demande de sortie (préavis) : pour un étudiant, ou pour tous les résidents en séjour d'une chambre,
+     * d'un étage (niveau) d'un bâtiment, d'un bâtiment ou d'une cité. Une demande est créée par résident ;
+     * sa demande en attente éventuelle est remplacée (une seule demande ouverte par étudiant).
+     */
     public function storeDepartureRequest(Request $request)
     {
-        $data=$request->validate(['etudiant_id'=>'required|exists:etudiants,id_etudiant','date_sortie_prevue'=>'required|date|after_or_equal:today','motif'=>'required|in:fin_etudes,demenagement,stage,raison_personnelle,autre','observations'=>'nullable|string']);
-        $assignment=AssignationChambre::actives()->where('etudiant_id',$data['etudiant_id'])->first();
-        if (!$assignment) {
-            throw ValidationException::withMessages(['etudiant_id' => "Ce résident n'a pas de séjour en cours."]);
-        }
-        DepartureRequest::updateOrCreate(['etudiant_id'=>$data['etudiant_id'],'statut'=>'en_attente'],['assignation_id'=>$assignment->id_assignation,'chambre_id'=>$assignment->chambre_id,'date_demande'=>today(),'date_sortie_prevue'=>$data['date_sortie_prevue'],'motif'=>$data['motif'],'observations'=>$data['observations']??null,'created_by'=>getInfoAdmin()->users->id_user??null]);
-        $message = 'Demande de sortie et préavis enregistrés.';
+        $portee = $request->input('portee') ?: 'etudiant';
+        $data = $request->merge(['portee' => $portee])->validate([
+            'portee' => 'required|in:etudiant,chambre,batiment,etage,cite',
+            'etudiant_id' => 'exclude_unless:portee,etudiant|required|exists:etudiants,id_etudiant',
+            'chambre_id' => 'exclude_unless:portee,chambre|required|string',
+            'batiment_id' => 'exclude_unless:portee,batiment,etage|required|string',
+            'niveau' => 'exclude_unless:portee,etage|required|integer|min:0',
+            'cite_id' => 'exclude_unless:portee,cite|required|string',
+            'date_sortie_prevue' => 'required|date|after_or_equal:today',
+            'motif' => 'required|string|max:100',
+            'observations' => 'nullable|string|max:2000',
+        ], [
+            'etudiant_id.required' => 'Choisissez le résident qui quitte son logement.',
+            'chambre_id.required' => 'Choisissez la chambre.',
+            'batiment_id.required' => 'Choisissez le bâtiment.',
+            'niveau.required' => 'Choisissez l’étage.',
+            'cite_id.required' => 'Choisissez la cité.',
+            'motif.required' => 'Indiquez le motif de la sortie.',
+            'motif.max' => 'Le motif ne doit pas dépasser 100 caractères.',
+        ]);
+        $data['motif'] = DepartureRequest::motifSaisi($data['motif'], self::MOTIFS);
 
-        return $request->wantsJson() ? response()->json(['success'=>true,'message'=>$message]) : back()->with('success', $message);
+        $sejours = AssignationChambre::actives();
+        match ($portee) {
+            'etudiant' => $sejours->where('etudiant_id', $data['etudiant_id']),
+            'chambre' => $sejours->where('chambre_id', $data['chambre_id']),
+            'batiment' => $sejours->whereHas('chambre', fn ($q) => $q->where('batiment_id', $data['batiment_id'])),
+            'etage' => $sejours->whereHas('chambre', fn ($q) => $q->where('batiment_id', $data['batiment_id'])
+                ->whereHas('niveau_aile', fn ($n) => $n->where('niveau_numero', (int) $data['niveau']))),
+            'cite' => $sejours->whereHas('chambre', fn ($q) => $q->where('cite_id', $data['cite_id'])),
+        };
+        $sejours = $sejours->orderByDesc('date_assignation')->get()->unique('etudiant_id')->values();
+
+        if ($sejours->isEmpty()) {
+            [$champ, $message] = match ($portee) {
+                'etudiant' => ['etudiant_id', "Ce résident n'a pas de séjour en cours."],
+                'chambre' => ['chambre_id', 'Aucun résident en séjour dans cette chambre.'],
+                'batiment' => ['batiment_id', 'Aucun résident en séjour dans ce bâtiment.'],
+                'etage' => ['niveau', 'Aucun résident en séjour à cet étage.'],
+                'cite' => ['cite_id', 'Aucun résident en séjour dans cette cité.'],
+            };
+            throw ValidationException::withMessages([$champ => $message]);
+        }
+
+        $auteur = getInfoAdmin()->users->id_user ?? null;
+        DB::transaction(function () use ($sejours, $data, $auteur) {
+            foreach ($sejours as $sejour) {
+                DepartureRequest::updateOrCreate(['etudiant_id' => $sejour->etudiant_id, 'statut' => 'en_attente'], [
+                    'assignation_id' => $sejour->id_assignation,
+                    'chambre_id' => $sejour->chambre_id,
+                    'date_demande' => today(),
+                    'date_sortie_prevue' => $data['date_sortie_prevue'],
+                    'motif' => $data['motif'],
+                    'observations' => $data['observations'] ?? null,
+                    'created_by' => $auteur,
+                ]);
+            }
+        });
+
+        $nombre = $sejours->count();
+        $message = $nombre > 1
+            ? "{$nombre} demandes de sortie et préavis enregistrés."
+            : 'Demande de sortie et préavis enregistrés.';
+
+        return $request->wantsJson()
+            ? response()->json(['success' => true, 'message' => $message, 'nombre' => $nombre])
+            : back()->with('success', $message);
     }
 
     /** Constat d'entrée ou de sortie envoyé à la page React (seuls les champs affichés). */
@@ -429,22 +505,10 @@ class DepartEtatDesLieuxController extends Controller
     public function restituerCaution(Request $request, string $id): RedirectResponse
     {
         $data = $request->validate(['methode_paiement'=>'required|in:orange_money,mtn_money,moov_money,carte_bancaire,virement,especes,autre']);
-        DB::transaction(function () use ($id, $data) {
-            $settlement = DepartureSettlement::whereNull('date_restitution')->lockForUpdate()->findOrFail($id);
-            $amount = (float) $settlement->caution_a_restituer;
-            if ($amount <= 0) throw ValidationException::withMessages(['caution'=>'Aucun montant de caution ne reste à restituer.']);
-            $departure = DepartureRequest::with('assignation')->where('id_demande_sortie', $settlement->demande_sortie_id)->first();
-            $payment = Paiement::create([
-                'resident_id'=>$settlement->etudiant_id,'contrat_id'=>$departure?->assignation_id,'chambre_id'=>$settlement->chambre_id,
-                'type_paiement'=>'caution','montant'=>$amount,'montant_du'=>$amount,'devise'=>'XOF','methode_paiement'=>$data['methode_paiement'],
-                'statut_paiement'=>'rembourse','date_paiement'=>now(),'notes'=>'Restitution de caution après clôture du séjour',
-            ]);
-            $caution = Caution::where('resident_id',$settlement->etudiant_id)->lockForUpdate()->latest('date_encaissement')->first();
-            $caution?->update([
-                'montant_restitue'=>(float)$caution->montant_restitue+$amount,'statut'=>'restitue','date_restitution'=>today(),'paiement_restitution_id'=>$payment->id_paiement,
-            ]);
-            $settlement->update(['caution_restituee'=>$amount,'mode_restitution'=>$data['methode_paiement'],'paiement_restitution_id'=>$payment->id_paiement,'date_restitution'=>now()]);
-        });
+        $settlement = DepartureSettlement::whereNull('date_restitution')->findOrFail($id);
+        // Même circuit que Paiements › « Remboursement de caution » : le dossier de remboursement passe à « Remboursé ».
+        app(\App\Http\Services\RemboursementCautionService::class)
+            ->verserDecompte($settlement, $data['methode_paiement'], $request->user('admin')?->name ?? 'Administration');
         return back()->with('success', 'La restitution de caution a été enregistrée.');
     }
 

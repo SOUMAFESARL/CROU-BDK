@@ -23,6 +23,17 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
             $t->string('motif_decision')->nullable(); $t->date('date_demande')->nullable(); $t->date('date_sortie_prevue')->nullable();
             $t->timestamp('date_decision')->nullable(); $t->timestamps();
         });
+        // Onglet « Remboursement de caution » (EtudiantRemboursementCaution) : décomptes, cautions versées et dossiers.
+        Schema::create('departure_settlements', function (Blueprint $t) {
+            $t->string('id_decompte')->primary(); $t->string('demande_sortie_id')->nullable(); $t->string('etudiant_id');
+            $t->decimal('caution_disponible', 12, 2)->default(0); $t->decimal('caution_a_restituer', 12, 2)->default(0);
+            $t->timestamp('date_restitution')->nullable(); $t->timestamps();
+        });
+        Schema::create('paiements', function (Blueprint $t) {
+            $t->string('id_paiement')->primary(); $t->string('resident_id'); $t->string('type_paiement'); $t->string('statut_paiement');
+            $t->decimal('montant', 12, 2); $t->softDeletes(); $t->timestamps();
+        });
+        (require database_path('migrations/2026_12_14_000001_create_remboursements_caution_table.php'))->up();
         Schema::create('student_contract_approvals', function (Blueprint $t) {
             $t->string('id')->primary(); $t->string('assignment_id'); $t->string('student_id'); $t->string('student_name')->nullable();
             $t->longText('document_html')->nullable(); $t->string('document_hash')->nullable(); $t->text('consent_text')->nullable();

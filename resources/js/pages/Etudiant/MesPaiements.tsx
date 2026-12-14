@@ -147,7 +147,7 @@ export default function MesPaiements({
                 <Separator />
 
                 <Tabs value={actif} onValueChange={changerOnglet}>
-                    <TabsList aria-label="Mes loyers">
+                    <TabsList mobileGrid aria-label="Mes loyers">
                         <TabsTrigger value="loyers">
                             <Wallet {...ICON} aria-hidden /> Loyers
                             {impayes.length > 0 && (

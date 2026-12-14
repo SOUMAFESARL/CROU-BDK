@@ -41,8 +41,15 @@ class DepartsPagesTest extends TestCase
             $t->string('cite_id');
             $t->string('batiment_id');
             $t->string('numero_chambre');
+            $t->string('niveau_aile_code')->nullable();
             $t->timestamps();
             $t->softDeletes();
+        });
+        Schema::create('niveau_aile_batiment', function (Blueprint $t) {
+            $t->increments('id_niveau_aile');
+            $t->string('niveau_aile_code');
+            $t->integer('niveau_numero');
+            $t->timestamps();
         });
         Schema::create('etudiants', function (Blueprint $t) {
             $t->string('nom')->nullable();
@@ -112,10 +119,19 @@ class DepartsPagesTest extends TestCase
         Schema::table('departure_requests', fn (Blueprint $t) => $t->string('sanction_id', 150)->nullable());
 
         DB::table('cite')->insert(['id_cite' => 'c1', 'name' => 'Cité Bondoukou']);
-        DB::table('batiment')->insert(['id_batiment' => 'b1', 'cite_id' => 'c1', 'name' => 'Bâtiment A']);
+        DB::table('cite')->insert(['id_cite' => 'c2', 'name' => 'Cité Est']);
+        DB::table('batiment')->insert([
+            ['id_batiment' => 'b1', 'cite_id' => 'c1', 'name' => 'Bâtiment A'],
+            ['id_batiment' => 'b2', 'cite_id' => 'c2', 'name' => 'Bâtiment B'],
+        ]);
+        DB::table('niveau_aile_batiment')->insert([
+            ['niveau_aile_code' => 'n0', 'niveau_numero' => 0],
+            ['niveau_aile_code' => 'n1', 'niveau_numero' => 1],
+        ]);
         DB::table('chambre')->insert([
-            ['id_chambre' => 'ch1', 'cite_id' => 'c1', 'batiment_id' => 'b1', 'numero_chambre' => 'A-12'],
-            ['id_chambre' => 'ch2', 'cite_id' => 'c1', 'batiment_id' => 'b1', 'numero_chambre' => 'A-14'],
+            ['id_chambre' => 'ch1', 'cite_id' => 'c1', 'batiment_id' => 'b1', 'numero_chambre' => 'A-12', 'niveau_aile_code' => 'n0'],
+            ['id_chambre' => 'ch2', 'cite_id' => 'c1', 'batiment_id' => 'b1', 'numero_chambre' => 'A-14', 'niveau_aile_code' => 'n1'],
+            ['id_chambre' => 'ch3', 'cite_id' => 'c2', 'batiment_id' => 'b2', 'numero_chambre' => 'B-01', 'niveau_aile_code' => null],
         ]);
         DB::table('etudiants')->insert([
             ['id_etudiant' => 'e1', 'name' => 'Awa Koné', 'matricule' => 'M001', 'email1' => 'awa@example.ci'],
@@ -196,6 +212,11 @@ class DepartsPagesTest extends TestCase
         $residents = collect($props['residents'])->keyBy('id');
         $this->assertTrue($residents['e1']['preavis']);
         $this->assertSame('A-14', $residents['e2']['chambre']);
+        // Logement complet pour viser une chambre, un étage, un bâtiment ou une cité.
+        $this->assertSame(['ch2', 'b1', 'Bâtiment A', 1, 'c1', 'Cité Bondoukou'], [
+            $residents['e2']['chambre_id'], $residents['e2']['batiment_id'], $residents['e2']['batiment'], $residents['e2']['niveau'], $residents['e2']['cite_id'], $residents['e2']['cite'],
+        ]);
+        $this->assertSame(0, $residents['e1']['niveau']);
         $this->assertSame('entree', $props['inspections'][0]['type']);
         $this->assertStringEndsWith('/etat-des-lieux/edl-e/pdf', $props['inspections'][0]['pdf']);
         $this->assertNotNull($props['urls']['store']);
@@ -256,6 +277,107 @@ class DepartsPagesTest extends TestCase
         // La demande en attente de l'étudiant est remplacée (une seule demande ouverte).
         $this->assertSame(1, DepartureRequest::where('etudiant_id', 'e2')->where('statut', 'en_attente')->count());
         $this->assertSame('stage', DepartureRequest::where('etudiant_id', 'e2')->value('motif'));
+    }
+
+    /** Ajoute un résident en séjour (e4) dans la chambre ch1 : deux occupants. */
+    private function ajouterColocataire(): void
+    {
+        DB::table('etudiants')->insert(['id_etudiant' => 'e4', 'name' => 'Koffi Yao', 'matricule' => 'M004']);
+        DB::table('assignation_chambres')->insert(['id_assignation' => 'a4', 'etudiant_id' => 'e4', 'chambre_id' => 'ch1', 'statut' => 'confirmee', 'date_assignation' => now()->subMonth()]);
+    }
+
+    private function demandesEnAttente(): array
+    {
+        return DepartureRequest::where('statut', 'en_attente')->orderBy('etudiant_id')->pluck('date_sortie_prevue', 'etudiant_id')
+            ->map(fn ($date) => $date->toDateString())->all();
+    }
+
+    public function test_demande_pour_une_chambre_vise_tous_ses_occupants(): void
+    {
+        $this->ajouterColocataire();
+        $date = now()->addDays(30)->toDateString();
+
+        $this->action('storeDepartureRequest', ['portee' => 'chambre', 'chambre_id' => 'ch1', 'date_sortie_prevue' => $date, 'motif' => 'autre']);
+
+        $this->assertSame('2 demandes de sortie et préavis enregistrés.', session('success'));
+        // e1 avait déjà une demande en attente : elle est remplacée ; e2 (autre chambre) n'est pas concerné.
+        $this->assertSame($date, $this->demandesEnAttente()['e1']);
+        $this->assertSame($date, $this->demandesEnAttente()['e4']);
+        $this->assertSame(1, DepartureRequest::where('etudiant_id', 'e1')->where('statut', 'en_attente')->count());
+        $this->assertSame('ch1', DepartureRequest::where('etudiant_id', 'e4')->value('chambre_id'));
+        $this->assertSame('2026-11-15', $this->demandesEnAttente()['e2']);
+    }
+
+    public function test_demande_pour_un_etage_d_un_batiment(): void
+    {
+        $this->ajouterColocataire();
+        $date = now()->addDays(20)->toDateString();
+
+        $this->action('storeDepartureRequest', ['portee' => 'etage', 'batiment_id' => 'b1', 'niveau' => '1', 'date_sortie_prevue' => $date, 'motif' => 'autre']);
+
+        $this->assertSame('Demande de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame($date, $this->demandesEnAttente()['e2']);
+        $this->assertSame('2026-11-15', $this->demandesEnAttente()['e1']);
+        $this->assertArrayNotHasKey('e4', $this->demandesEnAttente());
+    }
+
+    public function test_demande_pour_un_batiment_ou_une_cite(): void
+    {
+        $this->ajouterColocataire();
+        $date = now()->addDays(15)->toDateString();
+
+        $this->action('storeDepartureRequest', ['portee' => 'batiment', 'batiment_id' => 'b1', 'date_sortie_prevue' => $date, 'motif' => 'fin_etudes']);
+        $this->assertSame('3 demandes de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame(['e1' => $date, 'e2' => $date, 'e4' => $date], $this->demandesEnAttente());
+
+        DB::table('etudiants')->insert(['id_etudiant' => 'e5', 'name' => 'Aya N’Guessan']);
+        DB::table('assignation_chambres')->insert(['id_assignation' => 'a5', 'etudiant_id' => 'e5', 'chambre_id' => 'ch3', 'statut' => 'confirmee', 'date_assignation' => now()->subMonth()]);
+        $this->action('storeDepartureRequest', ['portee' => 'cite', 'cite_id' => 'c2', 'date_sortie_prevue' => $date, 'motif' => 'autre']);
+        $this->assertSame('Demande de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame('ch3', DepartureRequest::where('etudiant_id', 'e5')->value('chambre_id'));
+    }
+
+    public function test_portee_sans_resident_ou_sans_cible_est_refusee(): void
+    {
+        $date = now()->addDays(10)->toDateString();
+        $cas = [
+            [['portee' => 'chambre', 'chambre_id' => 'inconnue'], 'chambre_id', 'Aucun résident en séjour dans cette chambre.'],
+            [['portee' => 'etage', 'batiment_id' => 'b1', 'niveau' => '5'], 'niveau', 'Aucun résident en séjour à cet étage.'],
+            [['portee' => 'cite', 'cite_id' => 'c2'], 'cite_id', 'Aucun résident en séjour dans cette cité.'],
+            [['portee' => 'etage', 'batiment_id' => 'b1'], 'niveau', 'Choisissez l’étage.'],
+            [['portee' => 'batiment'], 'batiment_id', 'Choisissez le bâtiment.'],
+        ];
+        foreach ($cas as [$donnees, $champ, $message]) {
+            try {
+                $this->action('storeDepartureRequest', [...$donnees, 'date_sortie_prevue' => $date, 'motif' => 'autre']);
+                $this->fail("La demande doit être refusée : {$message}");
+            } catch (ValidationException $e) {
+                $this->assertSame([$message], $e->errors()[$champ]);
+            }
+        }
+        $this->assertSame(2, DepartureRequest::where('statut', 'en_attente')->count());
+    }
+
+    public function test_motif_propose_ou_saisi_librement(): void
+    {
+        $date = now()->addDays(30)->toDateString();
+
+        // Un libellé proposé (casse et apostrophe indifférentes) est ramené à son code.
+        $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => $date, 'motif' => "  fin d'études "]);
+        $this->assertSame('fin_etudes', DepartureRequest::where('etudiant_id', 'e2')->where('statut', 'en_attente')->value('motif'));
+
+        // Un motif libre est conservé tel quel et affiché sur la page.
+        $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => $date, 'motif' => 'Travaux de rénovation du bâtiment']);
+        $this->assertSame('Travaux de rénovation du bâtiment', DepartureRequest::where('etudiant_id', 'e2')->where('statut', 'en_attente')->value('motif'));
+        $props = $this->page(DepartEtatDesLieuxController::class, 'depart', 'Admin/Hebergement/Departs/Index');
+        $this->assertSame('Travaux de rénovation du bâtiment', collect($props['demandes'])->firstWhere('etudiant_id', 'e2')['motif']);
+
+        try {
+            $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => $date, 'motif' => str_repeat('a', 101)]);
+            $this->fail('Un motif de plus de 100 caractères doit être refusé.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Le motif ne doit pas dépasser 100 caractères.'], $e->errors()['motif']);
+        }
     }
 
     public function test_demande_refusee_sans_sejour_en_cours(): void

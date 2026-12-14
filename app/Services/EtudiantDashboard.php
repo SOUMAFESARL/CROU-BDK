@@ -112,6 +112,8 @@ class EtudiantDashboard
                 'etatDesLieux' => $edl ? route('etudiants.dashboard', ['section' => 'etat-lieux']) : null,
                 'decompte' => $decompte ? route('etudiants.documents.settlement', $depart->getKey()) : null,
                 'paiements' => route('etudiants.dashboard', ['section' => 'paiements']),
+                // Demande et suivi du remboursement de la caution (Mes demandes › Remboursement de caution).
+                'remboursement' => route('etudiants.dashboard', ['section' => 'demandes', 'onglet' => 'caution']),
             ],
         ];
     }

@@ -16,7 +16,7 @@ use Carbon\Carbon;
 /**
  * Props de la page React « Mes demandes » de l'espace étudiant (Etudiant/MesDemandes) :
  * suivi du dossier d'hébergement en cours, demandes précédentes, demande de sortie de chambre et
- * réaffectation / permutation de chambre (EtudiantReaffectations).
+ * réaffectation / permutation de chambre (EtudiantReaffectations) et remboursement de la caution (EtudiantRemboursementCaution).
  * Les actions restent celles des contrôleurs existants (DossierController::student,
  * dashboardController::AcceptOrRefuseDemande et storeDepartureRequest), qui revérifient tout.
  */
@@ -59,6 +59,8 @@ class EtudiantDemandes
             ])->values()->all(),
             'sortie' => $this->sortie($etudiant),
             'reaffectation' => app(EtudiantReaffectations::class)->props($etudiant),
+            // Onglet « Remboursement de caution » : demande au départ, calcul, avancement et reçu.
+            'caution' => app(EtudiantRemboursementCaution::class)->props($etudiant),
             'focusSortie' => $focusSortie,
             // Déjà résident : réadmission ; sinon formulaire public d'une campagne ouverte où il n'a pas encore déposé
             // (une seule demande par campagne), null sinon.
