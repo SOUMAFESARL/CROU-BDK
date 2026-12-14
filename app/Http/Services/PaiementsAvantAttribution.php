@@ -83,12 +83,15 @@ class PaiementsAvantAttribution
             ->get();
     }
 
-    /** Exigé, versé et restant dû par type, pour un loyer mensuel donné ; en réadmission, la caution n'est jamais exigée. */
+    /**
+     * Exigé, versé et restant dû par type, pour un loyer mensuel donné ; en réadmission, la caution n'est exigée que
+     * de l'étudiant qui a récupéré la sienne (CautionResident::moisExiges, mois du volet réadmission).
+     */
     private function soldes(string $etudiantId, Campagne $campagne, string $volet, float $loyer): array
     {
         $conditions = $this->criteres->conditionsFinancieres($campagne, $volet);
         $exiges = array_filter([
-            'caution' => $volet === 'readmission' ? 0.0 : $conditions['caution_mois'] * $loyer,
+            'caution' => app(CautionResident::class)->moisExiges($volet, $conditions['caution_mois'], $etudiantId) * $loyer,
             PaiementService::TYPE_AVANCE => $conditions['avance_mois'] * $loyer,
         ], fn (float $montant) => $montant > 0);
         if ($exiges === []) {

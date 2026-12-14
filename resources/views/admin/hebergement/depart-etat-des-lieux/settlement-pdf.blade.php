@@ -8,7 +8,6 @@
 <div class="header"><img class="logo" src="{{ $logo }}"><h1>Décompte final de sortie</h1><div>{{ systemConfig('app_name', config('app.name')) }}</div><div>Référence : {{ $departure->id_demande_sortie }}</div><div class="clear"></div></div>
 <table class="grid"><tr><td><strong>Étudiant :</strong> {{ $departure->etudiant->name ?? 'N/A' }}<br><strong>Matricule :</strong> {{ $departure->etudiant->matricule ?? 'N/A' }}</td><td><strong>Chambre :</strong> {{ $departure->chambre->numero_chambre ?? 'N/A' }}<br><strong>Cité :</strong> {{ $departure->chambre?->cite?->name ?? 'N/A' }}</td></tr><tr><td><strong>Demande :</strong> {{ $departure->date_demande?->format('d/m/Y') }}</td><td><strong>Sortie prévue :</strong> {{ $departure->date_sortie_prevue?->format('d/m/Y') }}</td></tr></table>
 <table class="amounts"><thead><tr><th>Désignation</th><th class="right">Montant</th></tr></thead><tbody>
-<tr><td>Pénalité de préavis ({{ $settlement->preavis_effectif_jours }}/{{ $settlement->preavis_requis_jours }} jours)</td><td class="right">{{ number_format((float)$settlement->penalite_preavis,0,',',' ') }} FCFA</td></tr>
 <tr><td>Dégradations constatées</td><td class="right">{{ number_format((float)$settlement->total_degradations,0,',',' ') }} FCFA</td></tr>
 <tr class="total"><td>Total des retenues</td><td class="right">{{ number_format((float)$settlement->total_retenues,0,',',' ') }} FCFA</td></tr>
 <tr><td>Montant imputé sur la caution</td><td class="right">{{ number_format((float)$settlement->impute_caution,0,',',' ') }} FCFA</td></tr>

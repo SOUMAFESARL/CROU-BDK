@@ -59,9 +59,7 @@ class RemboursementCautionController extends Controller
             'kpis' => $this->kpis($onglet),
             'filters' => $filtres,
             'statuts' => collect($statuts)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
-            'modes' => collect(RemboursementCaution::MODES)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
             'cites' => Cite::orderBy('name')->get(['id_cite', 'name'])->map(fn ($c) => ['id' => $c->id_cite, 'name' => $c->name])->values(),
-            'delaiJours' => $this->remboursements->delaiJours(),
             'urls' => [
                 'index' => route('admin.hebergement.paiements.remboursements.index'),
                 'paiements' => $url('admin.hebergement.paiements.index'),
@@ -160,7 +158,7 @@ class RemboursementCautionController extends Controller
             ->when(
                 $rembourses,
                 fn ($q) => $q->latest('date_versement'),
-                fn ($q) => $q->orderByRaw("CASE statut WHEN 'a_verifier' THEN 0 WHEN 'valide' THEN 1 WHEN 'demande' THEN 2 ELSE 3 END")->latest('date_demande'),
+                fn ($q) => $q->orderByRaw("CASE statut WHEN 'a_verifier' THEN 0 WHEN 'valide' THEN 1 WHEN 'a_confirmer' THEN 2 WHEN 'demande' THEN 3 ELSE 4 END")->latest('date_demande'),
             )
             ->paginate(15)->withQueryString()
             ->through(fn (RemboursementCaution $r) => $this->ligne($r, $url));
@@ -171,7 +169,7 @@ class RemboursementCautionController extends Controller
         $data = $request->validate(['commentaire' => 'nullable|string|max:1000']);
         $this->remboursements->valider(RemboursementCaution::findOrFail($id), $this->auteur($request), $this->auteurId($request), $data['commentaire'] ?? null);
 
-        return back()->with('success', 'Le remboursement est validé : le versement peut être effectué.');
+        return back()->with('success', 'Le remboursement est validé : l’étudiant doit maintenant le valider depuis son espace avant le versement.');
     }
 
     public function rejeter(Request $request, string $id): RedirectResponse
@@ -187,13 +185,11 @@ class RemboursementCautionController extends Controller
 
     public function verser(Request $request, string $id): RedirectResponse
     {
+        // Versement toujours en espèces (RemboursementCaution::MODE_VERSEMENT) : seuls le n° de bordereau et la date sont saisis.
         $data = $request->validate([
-            'mode_reglement' => 'required|in:'.implode(',', array_keys(RemboursementCaution::MODES)),
-            'reference_versement' => 'nullable|required_unless:mode_reglement,especes|string|max:100',
+            'reference_versement' => 'nullable|string|max:100',
             'date_versement' => 'required|date|before_or_equal:today',
         ], [
-            'mode_reglement.required' => 'Choisissez le mode de versement.',
-            'reference_versement.required_unless' => 'Indiquez la référence de la transaction ou du virement.',
             'date_versement.required' => 'Indiquez la date du versement.',
             'date_versement.before_or_equal' => 'La date du versement ne peut pas être dans le futur.',
         ]);
@@ -237,7 +233,7 @@ class RemboursementCautionController extends Controller
     {
         $residents = $this->cautionsVersees()->select('resident_id');
         $ouverts = RemboursementCaution::with('decompte')->whereIn('etudiant_id', $residents)
-            ->whereIn('statut', [RemboursementCaution::DEMANDE, RemboursementCaution::A_VERIFIER, RemboursementCaution::VALIDE])->get();
+            ->whereIn('statut', [RemboursementCaution::DEMANDE, ...RemboursementCaution::OUVERTS])->get();
         $verses = RemboursementCaution::whereIn('etudiant_id', $residents)->where('statut', RemboursementCaution::VERSE);
 
         return [
@@ -255,7 +251,7 @@ class RemboursementCautionController extends Controller
      * Onglet « Cautions remboursées » : montant versé (total et mois en cours), retenues déduites des cautions
      * et délai moyen entre le calcul du montant et le versement.
      *
-     * @return array{verse: float, nombre: int, verse_mois: float, nombre_mois: int, retenues: float, cautions: float, delai_moyen: float|null, hors_delai: int}
+     * @return array{verse: float, nombre: int, verse_mois: float, nombre_mois: int, retenues: float, cautions: float, delai_moyen: float|null}
      */
     private function kpisRembourses(): array
     {
@@ -272,26 +268,25 @@ class RemboursementCautionController extends Controller
             'retenues' => round($verses->sum(fn ($r) => (float) ($r->decompte?->impute_caution ?? 0)), 2),
             'cautions' => round($verses->sum(fn ($r) => (float) ($r->decompte?->caution_disponible ?? 0)), 2),
             'delai_moyen' => $delais->isNotEmpty() ? round((float) $delais->avg(), 1) : null,
-            'hors_delai' => $delais->filter(fn ($jours) => $jours > $this->remboursements->delaiJours())->count(),
         ];
     }
 
     /**
      * Onglet « Demandes des étudiants » (dossiers où l'étudiant a déposé sa demande) : dossiers en attente de
-     * l'état des lieux, à vérifier, à verser, montant restant dû et demandes hors délai.
+     * l'état des lieux, à vérifier, en attente de l'étudiant, à verser et montant restant dû.
      *
-     * @return array{en_attente_edl: int, a_traiter: int, a_verser: int, en_retard: int, montant_du: float}
+     * @return array{en_attente_edl: int, a_traiter: int, a_confirmer: int, a_verser: int, montant_du: float}
      */
     private function kpisDemandes(): array
     {
         $demandes = RemboursementCaution::whereNotNull('date_demande');
-        $ouverts = (clone $demandes)->with('decompte')->whereIn('statut', [RemboursementCaution::A_VERIFIER, RemboursementCaution::VALIDE])->get();
+        $ouverts = (clone $demandes)->with('decompte')->whereIn('statut', RemboursementCaution::OUVERTS)->get();
 
         return [
             'en_attente_edl' => (clone $demandes)->where('statut', RemboursementCaution::DEMANDE)->count(),
             'a_traiter' => $ouverts->where('statut', RemboursementCaution::A_VERIFIER)->count(),
+            'a_confirmer' => $ouverts->where('statut', RemboursementCaution::A_CONFIRMER)->count(),
             'a_verser' => $ouverts->where('statut', RemboursementCaution::VALIDE)->count(),
-            'en_retard' => $ouverts->filter(fn ($r) => $this->remboursements->echeance($r)?->isPast())->count(),
             'montant_du' => round($ouverts->sum(fn ($r) => (float) ($r->montantDu() ?? 0)), 2),
         ];
     }
@@ -300,8 +295,6 @@ class RemboursementCautionController extends Controller
     {
         $etudiant = $r->etudiant;
         $chambre = $r->demandeSortie?->chambre;
-        $echeance = $this->remboursements->echeance($r);
-        $ouvert = in_array($r->statut, [RemboursementCaution::A_VERIFIER, RemboursementCaution::VALIDE], true);
 
         return [
             'id' => $r->id_remboursement,
@@ -318,20 +311,11 @@ class RemboursementCautionController extends Controller
             'statut_label' => $r->statut_label,
             'date_sortie' => $r->demandeSortie?->date_sortie_prevue?->format('Y-m-d'),
             'date_demande' => ($r->date_demande ?? $r->created_at)?->format('Y-m-d H:i'),
-            'echeance' => $echeance?->format('Y-m-d'),
-            'en_retard' => $ouvert && $echeance?->isPast(),
             'montant' => $r->montantDu(),
             'montant_verse' => $r->montant_verse !== null ? (float) $r->montant_verse : null,
             'calcul' => $this->remboursements->calcul($r),
-            'coordonnees' => [
-                'mode' => $r->mode_versement,
-                'mode_label' => RemboursementCaution::MODES[$r->mode_versement] ?? null,
-                'telephone' => $r->telephone_versement,
-                'titulaire' => $r->titulaire,
-                'banque' => $r->banque,
-                'rib' => $r->rib,
-                'observations' => $r->observations,
-            ],
+            // Remarques de l'étudiant (le versement se fait en espèces : aucune coordonnée n'est demandée).
+            'observations' => $r->observations,
             'versement' => $r->statut === RemboursementCaution::VERSE ? [
                 'mode' => RemboursementCaution::MODES[$r->mode_reglement] ?? $r->mode_reglement,
                 'reference' => $r->reference_versement,
@@ -348,7 +332,7 @@ class RemboursementCautionController extends Controller
             ])->all(),
             'urls' => [
                 'valider' => $r->statut === RemboursementCaution::A_VERIFIER ? $url('admin.hebergement.paiements.remboursements.valider', $r->getKey()) : null,
-                'rejeter' => in_array($r->statut, [RemboursementCaution::DEMANDE, RemboursementCaution::A_VERIFIER, RemboursementCaution::VALIDE], true)
+                'rejeter' => in_array($r->statut, [RemboursementCaution::DEMANDE, ...RemboursementCaution::OUVERTS], true)
                     ? $url('admin.hebergement.paiements.remboursements.rejeter', $r->getKey()) : null,
                 'verser' => $r->statut === RemboursementCaution::VALIDE ? $url('admin.hebergement.paiements.remboursements.verser', $r->getKey()) : null,
                 'recu' => $r->statut === RemboursementCaution::VERSE ? $url('admin.hebergement.paiements.remboursements.recu', $r->getKey()) : null,

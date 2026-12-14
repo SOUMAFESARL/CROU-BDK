@@ -10,29 +10,29 @@ use App\Models\RemboursementCaution;
 
 /**
  * Onglet « Remboursement de caution » de la page React « Mes demandes » (Etudiant/MesDemandes) : formulaire de demande
- * au départ, calcul (caution, retenues, montant à rembourser), avancement du dossier et reçu de remboursement.
- * Seules les valeurs affichées sont envoyées ; l'action `store` revérifie tout (RemboursementCautionService::demander).
+ * au départ, validation du remboursement par l'étudiant après celle du service, calcul (caution, retenues, montant à
+ * rembourser), avancement du dossier et reçu de remboursement. Seules les valeurs affichées sont envoyées ; les actions
+ * `store` et `valider` revérifient tout (RemboursementCautionService::demander / confirmer).
  */
 class EtudiantRemboursementCaution
 {
-    /** Teinte du badge de chaque étape du dossier. */
+    /** Teinte du badge (statut affiché « Remboursé » / « Non remboursé », l'étape étant détaillée par le message). */
     private const TONS = [
-        RemboursementCaution::DEMANDE => 'info',
-        RemboursementCaution::A_VERIFIER => 'warning',
-        RemboursementCaution::VALIDE => 'info',
         RemboursementCaution::VERSE => 'success',
         RemboursementCaution::REJETE => 'danger',
         RemboursementCaution::SANS_OBJET => 'neutral',
+        RemboursementCaution::REPORTE => 'neutral',
     ];
 
     /** Message affiché à l'étudiant pour chaque étape. */
     private const MESSAGES = [
         RemboursementCaution::DEMANDE => 'Votre demande est enregistrée. Le montant sera calculé après l’état des lieux de sortie de votre chambre.',
-        RemboursementCaution::A_VERIFIER => 'Le montant de votre remboursement est calculé. Le service de l’hébergement le vérifie avant de lancer le versement.',
-        RemboursementCaution::VALIDE => 'Votre remboursement est validé : le versement va être effectué selon le mode choisi.',
+        RemboursementCaution::A_CONFIRMER => 'Le service de l’hébergement a validé le montant de votre remboursement. Validez-le à votre tour : il ne sera versé qu’après votre validation.',
+        RemboursementCaution::VALIDE => 'Votre remboursement est validé : il vous sera remis en espèces, sur présentation de votre pièce d’identité et de la référence du dossier.',
         RemboursementCaution::VERSE => 'Votre caution vous a été remboursée. Téléchargez votre reçu ci-dessous.',
         RemboursementCaution::REJETE => 'Votre demande a été rejetée. Corrigez vos informations et déposez une nouvelle demande.',
         RemboursementCaution::SANS_OBJET => 'Les retenues de votre décompte de sortie couvrent la totalité de la caution : aucun montant ne vous est dû.',
+        RemboursementCaution::REPORTE => 'Vous avez été réadmis sans récupérer votre caution : elle est conservée pour votre nouveau séjour (aucune nouvelle caution ne vous a été demandée) et vous sera remboursée à votre prochain départ.',
     ];
 
     public function __construct(private RemboursementCautionService $remboursements) {}
@@ -50,12 +50,15 @@ class EtudiantRemboursementCaution
         return [
             'dossier' => $affiche ? $this->dossier($affiche) : null,
             'formulaire' => $raison === null && $sortie ? $this->formulaire($etudiant, $sortie, $courant) : null,
+            // Remboursement validé par le service : l'étudiant le valide à son tour (assistant prérempli).
+            'validation' => $affiche?->statut === RemboursementCaution::A_CONFIRMER ? $this->validation($etudiant, $affiche) : null,
             // Pourquoi le formulaire n'est pas proposé (aucune sortie, aucune caution…), quand aucun dossier ne l'explique.
             'message' => $raison !== null && ! $affiche ? $raison : null,
             'precedents' => $dossiers->reject(fn ($d) => $d->is($affiche))->map(fn (RemboursementCaution $d) => [
                 'id' => $d->id_remboursement,
                 'reference' => $d->reference,
-                'statut' => ['libelle' => $d->statut_label, 'ton' => self::TONS[$d->statut] ?? 'neutral'],
+                'chambre' => $d->demandeSortie?->chambre?->numero_chambre,
+                'statut' => ['libelle' => $this->libelle($d), 'ton' => self::TONS[$d->statut] ?? 'warning'],
                 'montant' => $d->montant_verse !== null ? formatSystemAmount((float) $d->montant_verse) : ($d->montantDu() !== null ? formatSystemAmount($d->montantDu()) : null),
                 'date' => ($d->date_versement ?? $d->date_demande ?? $d->created_at)?->format('d/m/Y'),
                 'recuUrl' => $d->statut === RemboursementCaution::VERSE ? route('etudiants.remboursement-caution.recu', $d->getKey()) : null,
@@ -67,16 +70,15 @@ class EtudiantRemboursementCaution
     {
         $calcul = $this->remboursements->calcul($d);
         $chambre = $d->demandeSortie?->chambre;
-        $echeance = $this->remboursements->echeance($d);
-        $ouvert = in_array($d->statut, [RemboursementCaution::A_VERIFIER, RemboursementCaution::VALIDE], true);
         $f = fn (?float $montant) => $montant !== null ? formatSystemAmount($montant) : null;
 
         return [
             'id' => $d->id_remboursement,
             'reference' => $d->reference,
-            'statut' => ['code' => $d->statut, 'libelle' => $d->statut_label, 'ton' => self::TONS[$d->statut] ?? 'neutral'],
+            'statut' => ['code' => $d->statut, 'libelle' => $this->libelle($d), 'ton' => self::TONS[$d->statut] ?? 'warning'],
             'message' => self::MESSAGES[$d->statut] ?? null,
             'origine' => $d->origine,
+            'deposeeLe' => ($d->date_demande ?? $d->created_at)?->format('d/m/Y'),
             'sortie' => [
                 'chambre' => $chambre?->numero_chambre,
                 'residence' => $chambre?->cite?->name ?? $chambre?->batiment?->name,
@@ -85,28 +87,10 @@ class EtudiantRemboursementCaution
             'calcul' => [
                 'estimation' => $calcul['estimation'],
                 'caution' => $f($calcul['caution']),
-                'preavis' => $calcul['preavis'] ? [
-                    'requis' => $calcul['preavis']['requis'],
-                    'effectif' => $calcul['preavis']['effectif'],
-                    'penalite' => $f($calcul['preavis']['penalite']),
-                    'applique' => $calcul['preavis']['penalite'] > 0,
-                ] : null,
                 'degradations' => array_map(fn ($r) => ['libelle' => $r['libelle'], 'montant' => $f($r['montant'])], $calcul['degradations']),
                 'totalRetenues' => $f($calcul['total_retenues']),
                 'aRembourser' => $f($calcul['a_rembourser']),
                 'soldeDebiteur' => $calcul['solde_debiteur'] > 0 ? $f($calcul['solde_debiteur']) : null,
-            ],
-            // « Quand » : versé le…, ou au plus tard le… (décompte + délai de restitution du contrat).
-            'echeance' => $ouvert && $echeance ? $echeance->format('d/m/Y') : null,
-            'enRetard' => $ouvert && $echeance?->isPast(),
-            'delaiJours' => $this->remboursements->delaiJours(),
-            'coordonnees' => [
-                'mode' => RemboursementCaution::MODES[$d->mode_versement] ?? null,
-                'telephone' => $d->telephone_versement,
-                'titulaire' => $d->titulaire,
-                'banque' => $d->banque,
-                // RIB masqué : seuls les 4 derniers caractères sont affichés.
-                'rib' => $d->rib ? str_repeat('•', max(0, strlen($d->rib) - 4)).substr($d->rib, -4) : null,
             ],
             'versement' => $d->statut === RemboursementCaution::VERSE ? [
                 'montant' => $f((float) $d->montant_verse),
@@ -118,8 +102,35 @@ class EtudiantRemboursementCaution
             'etapes' => $this->remboursements->etapes($d),
             'urls' => [
                 'recu' => $d->statut === RemboursementCaution::VERSE ? route('etudiants.remboursement-caution.recu', $d->getKey()) : null,
-                'decompte' => $d->decompte_id ? route('etudiants.documents.settlement', $d->demande_sortie_id) : null,
+                'decompte' => $d->decompte_id ? route('etudiants.remboursement-caution.decompte', $d->demande_sortie_id) : null,
             ],
+        ];
+    }
+
+    /** Dans l'espace étudiant, le statut se résume à « Remboursé » ou « Non remboursé ». */
+    private function libelle(RemboursementCaution $d): string
+    {
+        return $d->statut === RemboursementCaution::VERSE ? 'Remboursé' : 'Non remboursé';
+    }
+
+    /** Validation du remboursement par l'étudiant (versement en espèces : il n'accepte que le montant). */
+    private function validation(Etudiant $etudiant, RemboursementCaution $d): array
+    {
+        $chambre = $d->demandeSortie?->chambre;
+
+        return [
+            'url' => route('etudiants.remboursement-caution.valider', $d->getKey()),
+            'nom' => $etudiant->name,
+            'matricule' => $etudiant->matricule,
+            'sortie' => [
+                'chambre' => $chambre?->numero_chambre,
+                'residence' => $chambre?->cite?->name ?? $chambre?->batiment?->name,
+                'date' => $d->demandeSortie?->date_sortie_prevue?->format('d/m/Y'),
+                'cloturee' => $d->demandeSortie?->statut === 'cloturee',
+            ],
+            'montant' => formatSystemAmount((float) ($d->montantDu() ?? 0)),
+            'montantDefinitif' => true,
+            'observations' => $d->observations,
         ];
     }
 
@@ -132,11 +143,8 @@ class EtudiantRemboursementCaution
         return [
             'url' => route('etudiants.remboursement-caution.store'),
             'apresRejet' => $dossier?->statut === RemboursementCaution::REJETE,
-            // Dossier ouvert par le service sans coordonnées : l'étudiant indique seulement où recevoir le versement.
-            'completer' => $this->remboursements->aCompleter($dossier),
             'nom' => $etudiant->name,
             'matricule' => $etudiant->matricule,
-            'telephone' => $etudiant->telephone1,
             'sortie' => [
                 'chambre' => $sortie->chambre?->numero_chambre,
                 'residence' => $sortie->chambre?->cite?->name ?? $sortie->chambre?->batiment?->name,
@@ -145,7 +153,7 @@ class EtudiantRemboursementCaution
             ],
             'montant' => formatSystemAmount($montant),
             'montantDefinitif' => $decompte !== null,
-            'modes' => collect(RemboursementCaution::MODES)->map(fn ($libelle, $code) => ['code' => $code, 'libelle' => $libelle])->values()->all(),
+            'observations' => null,
         ];
     }
 }

@@ -8,6 +8,7 @@ use App\Models\AssignationChambre;
 use App\Models\Campagne;
 use App\Models\DemandeEtudiant;
 use App\Models\DepartureRequest;
+use App\Models\DepartureSetting;
 use App\Models\Etudiant;
 use App\Models\HousingEntryAppointment;
 use App\Models\StudentContractApproval;
@@ -33,8 +34,14 @@ class EtudiantDemandes
         'autre' => 'Autre motif',
     ];
 
-    /** Délai minimal entre la demande de sortie et la date de sortie (dashboardController::storeDepartureRequest). */
-    public const PREAVIS_SORTIE_JOURS = 15;
+    /**
+     * Délai minimal entre la demande de sortie et la date de sortie : « Durée du préavis » des paramètres des départs
+     * (admin), aussi appliquée par dashboardController::storeDepartureRequest.
+     */
+    public static function preavisSortieJours(): int
+    {
+        return max(0, (int) DepartureSetting::current()->notice_days);
+    }
 
     public function props(Etudiant $etudiant, bool $focusSortie = false): array
     {
@@ -237,7 +244,11 @@ class EtudiantDemandes
             'historique' => $demandes->where('statut', '!=', 'en_attente')->map(fn ($demande) => [
                 'id' => (string) $demande->getKey(),
                 'chambre' => $demande->chambre?->numero_chambre,
+                'residence' => $residence($demande->chambre),
                 'date' => $demande->date_sortie_prevue?->format('d/m/Y'),
+                'motif' => self::MOTIFS_SORTIE[$demande->motif] ?? $demande->motif,
+                'deposeeLe' => $demande->date_demande?->format('d/m/Y'),
+                'decideeLe' => $demande->date_decision?->format('d/m/Y à H:i'),
                 'statut' => match (true) {
                     $demande->statut === 'cloturee' => ['libelle' => 'Clôturée', 'ton' => 'success'],
                     $demande->decision === 'refusee' => ['libelle' => 'Refusée', 'ton' => 'danger'],
@@ -252,8 +263,9 @@ class EtudiantDemandes
                 'matricule' => $etudiant->matricule,
                 'chambre' => $chambre->numero_chambre,
                 'residence' => $residence($chambre),
-                'dateMin' => today()->addDays(self::PREAVIS_SORTIE_JOURS)->toDateString(),
-                'dateDefaut' => today()->addDays(30)->toDateString(),
+                'dateMin' => today()->addDays($preavis = self::preavisSortieJours())->toDateString(),
+                'preavisJours' => $preavis,
+                'dateDefaut' => today()->addDays(max($preavis, 30))->toDateString(),
                 'motifs' => collect(self::MOTIFS_SORTIE)->map(fn ($libelle, $code) => ['code' => $code, 'libelle' => $libelle])->values()->all(),
             ] : null,
         ];

@@ -321,11 +321,12 @@ public function estEnRetard(Loyer $loyer)
     {
         $criteres = app(CriteresCampagne::class);
         $campagne = $assignation->campagne;
+        $volet = $criteres->voletEtudiant($campagne, $assignation->etudiant_id, $assignation->getKey());
+        $conditions = $criteres->conditionsFinancieres($campagne, $volet);
+        // Réadmission d'un étudiant qui n'a pas récupéré sa caution : elle est reportée, aucune n'est facturée.
+        $conditions['caution_mois'] = app(CautionResident::class)->moisExiges($volet, $conditions['caution_mois'], (string) $assignation->etudiant_id);
 
-        return $criteres->conditionsFinancieres(
-            $campagne,
-            $criteres->voletEtudiant($campagne, $assignation->etudiant_id, $assignation->getKey()),
-        );
+        return $conditions;
     }
 
     private function determinerPeriode($assignation)

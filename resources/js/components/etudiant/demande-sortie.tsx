@@ -24,6 +24,8 @@ export type FormulaireSortie = {
     chambre: string | null;
     residence: string | null;
     dateMin: string;
+    /** « Durée du préavis » paramétrée dans l'espace admin (0 : sortie possible dès aujourd'hui). */
+    preavisJours: number;
     dateDefaut: string;
     motifs: { code: string; libelle: string }[];
 };
@@ -37,10 +39,13 @@ const CONDITIONS = [
     'Toute dégradation constatée sera facturée.',
 ];
 
-/** Assistant en 3 étapes de demande de sortie de chambre (route etudiants.departure-requests.store). */
-export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) {
+/**
+ * Assistant en 3 étapes de demande de sortie de chambre (route etudiants.departure-requests.store).
+ * `dansModale` : affiché dans une fenêtre modale (sans cadre ni titre, contenu défilant) ; `onEnvoyee` : après un envoi réussi.
+ */
+export function DemandeSortie({ formulaire, dansModale = false, onEnvoyee }: { formulaire: FormulaireSortie; dansModale?: boolean; onEnvoyee?: () => void }) {
     const [etape, setEtape] = useState(0);
-    const schema = useMemo(() => sortieSchema(formulaire.dateMin), [formulaire.dateMin]);
+    const schema = useMemo(() => sortieSchema(formulaire.dateMin, formulaire.preavisJours), [formulaire.dateMin, formulaire.preavisJours]);
     const {
         register,
         control,
@@ -82,7 +87,11 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
                     });
                     if (fautive >= 0) setEtape(fautive);
                 },
-                onSuccess: () => reset(),
+                onSuccess: () => {
+                    reset();
+                    setEtape(0);
+                    onEnvoyee?.();
+                },
             },
         );
     }, (fautes) => setEtape(Math.max(0, CHAMPS_ETAPE_SORTIE.findIndex((champs) => champs.some((champ) => fautes[champ])))));
@@ -90,16 +99,18 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
     const motif = valeurs.motif?.trim();
 
     return (
-        <form onSubmit={soumettre} noValidate className="rounded-brand border">
-            <div className="px-4 pt-4">
-                <h3 className="text-sm font-medium text-gray-900">Nouvelle demande de sortie</h3>
-                <p className="mt-0.5 text-xs text-muted">
-                    Étape {etape + 1} sur {ETAPES.length} · Les champs marqués <span className="text-red-600">*</span> sont obligatoires.
-                </p>
-            </div>
-            <Stepper steps={ETAPES} current={etape} reached={ETAPES.length - 1} onStepClick={allerA} className="mt-3 px-4" />
+        <form onSubmit={soumettre} noValidate className={cn(dansModale ? 'flex min-h-0 flex-col' : 'rounded-brand border')}>
+            {!dansModale && (
+                <div className="px-4 pt-4">
+                    <h3 className="text-sm font-medium text-gray-900">Nouvelle demande de sortie</h3>
+                    <p className="mt-0.5 text-xs text-muted">
+                        Étape {etape + 1} sur {ETAPES.length} · Les champs marqués <span className="text-red-600">*</span> sont obligatoires.
+                    </p>
+                </div>
+            )}
+            <Stepper steps={ETAPES} current={etape} reached={ETAPES.length - 1} onStepClick={allerA} className={dansModale ? 'px-6' : 'mt-3 px-4'} />
 
-            <div className="flex flex-col gap-4 p-4">
+            <div className={cn('flex flex-col gap-4 p-4', dansModale && 'min-h-0 flex-1 overflow-y-auto px-6')}>
                 {etape === 0 && (
                     <>
                         <dl className="grid gap-x-6 gap-y-2 rounded-brand bg-surface p-3 text-sm sm:grid-cols-2">
@@ -108,13 +119,17 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
                             <Info libelle="Chambre actuelle" valeur={formulaire.chambre ? `Chambre ${formulaire.chambre}` : null} />
                             <Info libelle="Résidence" valeur={formulaire.residence} />
                         </dl>
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="flex flex-col gap-4">
                             <Field
                                 id="sortie-date"
                                 label="Date de sortie souhaitée"
                                 required
                                 error={errors.date_sortie_prevue?.message}
-                                hint={`Au plus tôt le ${dateFr(formulaire.dateMin)} (préavis de 15 jours).`}
+                                hint={
+                                    formulaire.preavisJours > 0
+                                        ? `Au plus tôt le ${dateFr(formulaire.dateMin)} (préavis de ${formulaire.preavisJours} jour${formulaire.preavisJours > 1 ? 's' : ''}).`
+                                        : 'Aucun préavis requis : sortie possible dès aujourd’hui.'
+                                }
                             >
                                 <Controller
                                     control={control}
@@ -171,7 +186,7 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
 
                 {etape === 2 && (
                     <>
-                        <dl className="grid gap-x-6 gap-y-2 rounded-brand bg-surface p-3 text-sm sm:grid-cols-2">
+                        <dl className="flex flex-col gap-2 rounded-brand bg-surface p-3 text-sm">
                             <Info libelle="Date de sortie" valeur={valeurs.date_sortie_prevue ? dateFr(valeurs.date_sortie_prevue) : null} />
                             <Info libelle="Motif" valeur={motif} />
                         </dl>
@@ -219,7 +234,7 @@ export function DemandeSortie({ formulaire }: { formulaire: FormulaireSortie }) 
                 )}
             </div>
 
-            <div className="flex flex-col-reverse gap-2 border-t p-4 sm:flex-row sm:justify-between">
+            <div className={cn('flex flex-col-reverse gap-2 border-t p-4 sm:flex-row sm:justify-between', dansModale && 'px-6')}>
                 {etape > 0 ? (
                     <Button variant="outline" onClick={() => setEtape(etape - 1)} disabled={isSubmitting} className="font-medium">
                         <ChevronLeft {...ICON} />

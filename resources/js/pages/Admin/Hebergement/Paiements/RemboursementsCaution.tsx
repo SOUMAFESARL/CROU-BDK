@@ -27,6 +27,7 @@ import {
     nomComplet,
 } from "@/components/etudiant/colonnes-nom";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
+import { ApercuPdfDialog } from "@/components/pdf/apercu-pdf-dialog";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { ICON } from "@/components/layout/app-sidebar";
 import { fcfa } from "@/components/paiements/shared";
@@ -55,7 +56,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
     aujourdhui,
-    Chronologie,
     Encadre,
     Lignes,
 } from "@/components/vie-residentielle/shared";
@@ -80,7 +80,6 @@ type Calcul = {
     caution: number;
     /** Avant l'état des lieux de sortie : seule la caution versée est connue. */
     estimation: boolean;
-    preavis: { requis: number; effectif: number; penalite: number } | null;
     degradations: { libelle: string; montant: number }[];
     total_retenues: number;
     a_rembourser: number | null;
@@ -103,21 +102,11 @@ type Remboursement = {
     statut_label: string;
     date_sortie: string | null;
     date_demande: string | null;
-    /** Versement attendu au plus tard (décompte + délai de restitution du contrat). */
-    echeance: string | null;
-    en_retard: boolean;
     montant: number | null;
     montant_verse: number | null;
     calcul: Calcul;
-    coordonnees: {
-        mode: string | null;
-        mode_label: string | null;
-        telephone: string | null;
-        titulaire: string | null;
-        banque: string | null;
-        rib: string | null;
-        observations: string | null;
-    };
+    /** Remarques de l'étudiant (versement en espèces : aucune coordonnée demandée). */
+    observations: string | null;
     versement: {
         mode: string;
         reference: string | null;
@@ -192,15 +181,15 @@ type KpisRembourses = {
     retenues: number;
     cautions: number;
     delai_moyen: number | null;
-    hors_delai: number;
 };
 
 /** KPI de l'onglet « Demandes des étudiants ». */
 type KpisDemandes = {
     en_attente_edl: number;
     a_traiter: number;
+    /** Validées par le service, en attente de la validation de l'étudiant. */
+    a_confirmer: number;
     a_verser: number;
-    en_retard: number;
     montant_du: number;
 };
 
@@ -215,9 +204,7 @@ type Props = {
     filters: Filtres;
     /** Statuts filtrables de l'onglet ouvert. */
     statuts: Option[];
-    modes: Option[];
     cites: { id: string; name: string }[];
-    delaiJours: number;
     urls: { index: string; paiements: string | null };
 };
 
@@ -226,19 +213,13 @@ const TOUS = "tous";
 export const VARIANTES_STATUT: Record<string, Variante> = {
     demande: "info",
     a_verifier: "warning",
+    a_confirmer: "warning",
     valide: "info",
     verse: "success",
     rejete: "danger",
     sans_objet: "neutral",
+    reporte: "neutral",
     sans_dossier: "neutral",
-};
-
-const ETAPES_JOURNAL: Record<string, string> = {
-    demande: "Demande déposée",
-    calcul: "Montant calculé (décompte de sortie)",
-    valide: "Remboursement validé",
-    verse: "Caution versée",
-    rejete: "Demande rejetée",
 };
 
 const ONGLETS: {
@@ -319,14 +300,8 @@ function KpiCautions({ kpis, statut, basculer }: KpiFiltreProps<KpisCautions>) {
     );
 }
 
-/** Onglet « Cautions remboursées » : montants versés, retenues et délai de versement. */
-function KpiRembourses({
-    kpis,
-    delaiJours,
-}: {
-    kpis: KpisRembourses;
-    delaiJours: number;
-}) {
+/** Onglet « Cautions remboursées » : montants versés, retenues et délai moyen constaté. */
+function KpiRembourses({ kpis }: { kpis: KpisRembourses }) {
     return (
         <>
             <StatCard
@@ -355,12 +330,7 @@ function KpiRembourses({
                         ? "—"
                         : `${nombre(kpis.delai_moyen, 1)} j`
                 }
-                extra={
-                    kpis.hors_delai > 0
-                        ? `${nombre(kpis.hors_delai)} au-delà de ${delaiJours} j`
-                        : `Objectif : ${delaiJours} j`
-                }
-                highlight={kpis.hors_delai > 0}
+                extra="Entre le décompte et le versement"
             />
         </>
     );
@@ -391,7 +361,11 @@ function KpiDemandes({ kpis, statut, basculer }: KpiFiltreProps<KpisDemandes>) {
                 tone="blue"
                 label="Validées, à verser"
                 value={nombre(kpis.a_verser)}
-                extra="Prêtes pour le versement"
+                extra={
+                    kpis.a_confirmer > 0
+                        ? `${nombre(kpis.a_confirmer)} en attente de l’étudiant`
+                        : "Validées par l’étudiant"
+                }
                 onClick={() => basculer("valide")}
                 selected={statut === "valide"}
             />
@@ -399,12 +373,7 @@ function KpiDemandes({ kpis, statut, basculer }: KpiFiltreProps<KpisDemandes>) {
                 tone="plum"
                 label="Montant restant dû"
                 value={fcfa(kpis.montant_du)}
-                extra={
-                    kpis.en_retard > 0
-                        ? `${nombre(kpis.en_retard)} demande(s) hors délai`
-                        : "Dans les délais"
-                }
-                highlight={kpis.en_retard > 0}
+                extra="Montant calculé, non encore versé"
             />
         </>
     );
@@ -423,9 +392,7 @@ export default function RemboursementsCaution({
     kpis,
     filters,
     statuts,
-    modes,
     cites,
-    delaiJours,
     urls,
 }: Props) {
     const [detail, setDetail] = useState<Remboursement | null>(null);
@@ -496,7 +463,7 @@ export default function RemboursementsCaution({
             )}
             {r.urls.verser && (
                 <RowAction
-                    label="Enregistrer le versement"
+                    label="Enregistrer le remboursement"
                     icon={Banknote}
                     tone="edit"
                     onClick={() => setAction({ type: "verser", dossier: r })}
@@ -589,24 +556,13 @@ export default function RemboursementsCaution({
                 ),
         },
         {
-            key: "echeance",
-            header: "Échéance",
+            key: "versement",
+            header: "Versement",
             className: "whitespace-nowrap",
             cell: (r) =>
                 r.versement ? (
                     <span className="text-xs text-muted">
                         Versé le {dateFr(r.versement.date)}
-                    </span>
-                ) : r.echeance ? (
-                    <span
-                        className={cn(
-                            r.en_retard && "font-medium text-red-700",
-                        )}
-                    >
-                        {dateFr(r.echeance)}
-                        {r.en_retard && (
-                            <span className="block text-xs">Délai dépassé</span>
-                        )}
                     </span>
                 ) : (
                     <span className="text-muted">—</span>
@@ -840,7 +796,7 @@ export default function RemboursementsCaution({
         <AdminLayout title="Remboursement de caution">
             <PageHeader
                 title="Remboursement de caution"
-                description={`Suivez la caution de chaque étudiant, du paiement au remboursement après l’état des lieux de sortie. Le montant vient du décompte de sortie ; le versement est attendu sous ${delaiJours} jours.`}
+                description={`Suivez la caution de chaque étudiant, du paiement au remboursement après l’état des lieux de sortie. Le montant vient du décompte de sortie.`}
                 actions={
                     urls.paiements && (
                         <Link
@@ -869,10 +825,7 @@ export default function RemboursementsCaution({
                     />
                 )}
                 {filters.onglet === "rembourses" && (
-                    <KpiRembourses
-                        kpis={kpis as KpisRembourses}
-                        delaiJours={delaiJours}
-                    />
+                    <KpiRembourses kpis={kpis as KpisRembourses} />
                 )}
                 {filters.onglet === "demandes" && (
                     <KpiDemandes
@@ -957,7 +910,6 @@ export default function RemboursementsCaution({
             />
             <VersementDialog
                 action={action?.type === "verser" ? action.dossier : null}
-                modes={modes}
                 onClose={() => setAction(null)}
             />
         </AdminLayout>
@@ -977,6 +929,8 @@ function DetailRemboursement({
     ) => void;
 }) {
     const c = dossier?.calcul;
+    const [apercu, setApercu] = useState<string | null>(null);
+    useEffect(() => setApercu(null), [dossier]);
 
     return (
         <Sheet
@@ -1016,11 +970,6 @@ function DetailRemboursement({
                                     >
                                         {dossier.statut_label}
                                     </Badge>
-                                    {dossier.en_retard && (
-                                        <Badge variant="danger">
-                                            Délai dépassé
-                                        </Badge>
-                                    )}
                                 </div>
                             </div>
                             <SheetClose className="inline-flex size-8 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none">
@@ -1033,6 +982,15 @@ function DetailRemboursement({
                             {dossier.motif_rejet && (
                                 <Encadre ton="danger">
                                     Motif du rejet : {dossier.motif_rejet}
+                                </Encadre>
+                            )}
+                            {dossier.statut === "a_confirmer" && (
+                                <Encadre ton="warning">
+                                    Montant validé : l’étudiant doit valider le
+                                    remboursement depuis son espace (Mes
+                                    demandes › Remboursement de caution). Le
+                                    versement pourra être enregistré après sa
+                                    validation.
                                 </Encadre>
                             )}
 
@@ -1068,12 +1026,6 @@ function DetailRemboursement({
                                             ? "Demande de l’étudiant"
                                             : "Ouvert par le service",
                                     ],
-                                    [
-                                        "Échéance de versement",
-                                        dossier.echeance
-                                            ? dateFr(dossier.echeance)
-                                            : null,
-                                    ],
                                 ]}
                             />
 
@@ -1094,14 +1046,6 @@ function DetailRemboursement({
                                             libelle="Caution prise en compte"
                                             valeur={fcfa(c.caution)}
                                         />
-                                        {c.preavis &&
-                                            c.preavis.penalite > 0 && (
-                                                <LigneMontant
-                                                    libelle={`Pénalité de préavis (${c.preavis.effectif} j / ${c.preavis.requis} j)`}
-                                                    valeur={`− ${fcfa(c.preavis.penalite)}`}
-                                                    retenue
-                                                />
-                                            )}
                                         {c.degradations.map((d, i) => (
                                             <LigneMontant
                                                 key={`${d.libelle}-${i}`}
@@ -1133,72 +1077,21 @@ function DetailRemboursement({
 
                             <div>
                                 <h3 className="mb-2 text-sm font-medium text-gray-900">
-                                    Coordonnées de versement
+                                    Versement
                                 </h3>
-                                {dossier.coordonnees.mode ? (
-                                    <Lignes
-                                        lignes={[
-                                            [
-                                                "Mode demandé",
-                                                dossier.coordonnees.mode_label,
-                                            ],
-                                            ...(dossier.coordonnees.telephone
-                                                ? ([
-                                                      [
-                                                          "Numéro",
-                                                          formatTelephone(
-                                                              dossier
-                                                                  .coordonnees
-                                                                  .telephone,
-                                                          ),
-                                                      ],
-                                                  ] as [string, string][])
-                                                : []),
-                                            ...(dossier.coordonnees.titulaire
-                                                ? ([
-                                                      [
-                                                          "Titulaire",
-                                                          dossier.coordonnees
-                                                              .titulaire,
-                                                      ],
-                                                  ] as [string, string][])
-                                                : []),
-                                            ...(dossier.coordonnees.banque
-                                                ? ([
-                                                      [
-                                                          "Banque",
-                                                          dossier.coordonnees
-                                                              .banque,
-                                                      ],
-                                                  ] as [string, string][])
-                                                : []),
-                                            ...(dossier.coordonnees.rib
-                                                ? ([
-                                                      [
-                                                          "RIB",
-                                                          dossier.coordonnees
-                                                              .rib,
-                                                      ],
-                                                  ] as [string, string][])
-                                                : []),
-                                            ...(dossier.coordonnees.observations
-                                                ? ([
-                                                      [
-                                                          "Observations",
-                                                          dossier.coordonnees
-                                                              .observations,
-                                                      ],
-                                                  ] as [string, string][])
-                                                : []),
-                                        ]}
-                                    />
-                                ) : (
-                                    <p className="text-sm text-muted">
-                                        L’étudiant n’a pas transmis de
-                                        coordonnées : le mode est choisi au
-                                        versement.
-                                    </p>
-                                )}
+                                <Lignes
+                                    lignes={[
+                                        ["Mode", "Espèces"],
+                                        ...(dossier.observations
+                                            ? ([
+                                                  [
+                                                      "Observations de l’étudiant",
+                                                      dossier.observations,
+                                                  ],
+                                              ] as [string, string][])
+                                            : []),
+                                    ]}
+                                />
                                 {dossier.versement && (
                                     <Lignes
                                         className="mt-2"
@@ -1224,57 +1117,6 @@ function DetailRemboursement({
                                     />
                                 )}
                             </div>
-
-                            <div>
-                                <h3 className="mb-3 text-sm font-medium text-gray-900">
-                                    Avancement
-                                </h3>
-                                <Chronologie
-                                    evenements={dossier.etapes.map((e) => ({
-                                        id: e.cle,
-                                        titre: e.titre,
-                                        texte:
-                                            e.date ??
-                                            (e.etat === "en_cours"
-                                                ? "En cours"
-                                                : e.etat === "a_venir"
-                                                  ? "À venir"
-                                                  : null),
-                                        ton:
-                                            e.etat === "fait"
-                                                ? "primary"
-                                                : e.etat === "en_cours"
-                                                  ? "accent"
-                                                  : e.etat === "rejete"
-                                                    ? "danger"
-                                                    : "muted",
-                                    }))}
-                                />
-                            </div>
-
-                            <div>
-                                <h3 className="mb-3 text-sm font-medium text-gray-900">
-                                    Journal du dossier
-                                </h3>
-                                <Chronologie
-                                    evenements={dossier.historique.map((h) => ({
-                                        id: h.id,
-                                        titre:
-                                            ETAPES_JOURNAL[h.etape] ?? h.etape,
-                                        date: h.date,
-                                        texte:
-                                            [h.auteur, h.commentaire]
-                                                .filter(Boolean)
-                                                .join(" · ") || null,
-                                        ton:
-                                            h.etape === "rejete"
-                                                ? "danger"
-                                                : h.etape === "verse"
-                                                  ? "primary"
-                                                  : "muted",
-                                    }))}
-                                />
-                            </div>
                         </div>
 
                         <footer className="flex flex-wrap gap-2 border-t px-5 py-3">
@@ -1295,7 +1137,7 @@ function DetailRemboursement({
                                     onClick={() => onAction("verser", dossier)}
                                 >
                                     <Banknote {...ICON} aria-hidden />{" "}
-                                    Enregistrer le versement
+                                    Enregistrer le remboursement
                                 </Button>
                             )}
                             {dossier.urls.recu && (
@@ -1313,19 +1155,17 @@ function DetailRemboursement({
                                 </a>
                             )}
                             {dossier.urls.decompte && (
-                                <a
-                                    href={dossier.urls.decompte}
-                                    className={cn(
-                                        buttonVariants({
-                                            variant: "outline",
-                                            size: "sm",
-                                        }),
-                                        "h-10",
-                                    )}
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-10"
+                                    onClick={() =>
+                                        setApercu(dossier.urls.decompte)
+                                    }
                                 >
-                                    <FileText {...ICON} aria-hidden /> Décompte
-                                    de sortie
-                                </a>
+                                    <FileText {...ICON} aria-hidden /> Voir le
+                                    décompte de sortie
+                                </Button>
                             )}
                             {dossier.urls.rejeter && (
                                 <Button
@@ -1341,6 +1181,17 @@ function DetailRemboursement({
                     </>
                 )}
             </SheetContent>
+            <ApercuPdfDialog
+                url={apercu}
+                titre="Décompte de sortie"
+                description={
+                    dossier
+                        ? `Dossier ${dossier.reference} · ${nomComplet(dossier, dossier.etudiant ?? "Étudiant supprimé")}`
+                        : undefined
+                }
+                chargement="Préparation du décompte…"
+                onClose={() => setApercu(null)}
+            />
         </Sheet>
     );
 }
@@ -1392,7 +1243,6 @@ function ValidationDialog({
     onClose: () => void;
 }) {
     const {
-        register,
         reset,
         setError,
         handleSubmit,
@@ -1430,39 +1280,16 @@ function ValidationDialog({
             open={!!action}
             onOpenChange={(ouvert) => !ouvert && onClose()}
             title="Valider le remboursement"
-            description={
-                action && (
-                    <>
-                        Vous confirmez le montant de{" "}
-                        <strong className="font-medium text-gray-900">
-                            {fcfa(action.montant)}
-                        </strong>{" "}
-                        calculé par le décompte de sortie de{" "}
-                        {nomComplet(action)}. Le versement pourra ensuite être
-                        enregistré.
-                    </>
-                )
-            }
             confirmLabel="Valider"
             confirmIcon={<BadgeCheck className="size-4" aria-hidden />}
             processing={isSubmitting}
             onConfirm={() => void valider()}
         >
-            <Field
-                id="validation-commentaire"
-                label="Commentaire"
-                hint="Facultatif"
-                error={errors.commentaire?.message}
-            >
-                <Textarea
-                    id="validation-commentaire"
-                    rows={3}
-                    maxLength={1000}
-                    placeholder="Ex. : retenues vérifiées avec le constat de sortie."
-                    invalid={!!errors.commentaire}
-                    {...register("commentaire")}
-                />
-            </Field>
+            {errors.commentaire?.message && (
+                <p role="alert" className="text-sm text-red-600">
+                    {errors.commentaire.message}
+                </p>
+            )}
         </ConfirmDialog>
     );
 }
@@ -1538,7 +1365,7 @@ function RejetDialog({
                     id="rejet-motif"
                     rows={3}
                     maxLength={1000}
-                    placeholder="Ex. : numéro Mobile Money incorrect."
+                    placeholder="Ex. : sortie de chambre non encore effectuée."
                     invalid={!!errors.motif_rejet}
                     {...register("motif_rejet")}
                 />
@@ -1549,40 +1376,26 @@ function RejetDialog({
 
 function VersementDialog({
     action,
-    modes,
     onClose,
 }: {
     action: Remboursement | null;
-    modes: Option[];
     onClose: () => void;
 }) {
     const jour = aujourdhui();
     const {
-        register,
         control,
         reset,
         setError,
         handleSubmit,
-        watch,
         formState: { errors, isSubmitting },
     } = useForm<VersementRemboursement>({
         resolver: zodResolver(versementSchema(jour)),
-        defaultValues: {
-            mode_reglement: "",
-            reference_versement: "",
-            date_versement: jour,
-        },
+        defaultValues: { reference_versement: "", date_versement: jour },
     });
-    const mode = watch("mode_reglement");
 
     useEffect(() => {
-        // Le mode demandé par l'étudiant est proposé par défaut.
         if (action)
-            reset({
-                mode_reglement: action.coordonnees.mode ?? "",
-                reference_versement: "",
-                date_versement: aujourdhui(),
-            });
+            reset({ reference_versement: "", date_versement: aujourdhui() });
     }, [action, reset]);
 
     const verser = handleSubmit(async (valeurs) => {
@@ -1592,14 +1405,10 @@ function VersementDialog({
             valeurs,
             {
                 setError,
-                champs: [
-                    "mode_reglement",
-                    "reference_versement",
-                    "date_versement",
-                ],
+                champs: ["reference_versement", "date_versement"],
                 onError: (autres) =>
                     Object.values(autres)[0] &&
-                    setError("mode_reglement", {
+                    setError("date_versement", {
                         type: "server",
                         message: Object.values(autres)[0],
                     }),
@@ -1612,81 +1421,25 @@ function VersementDialog({
         <ConfirmDialog
             open={!!action}
             onOpenChange={(ouvert) => !ouvert && onClose()}
-            title="Enregistrer le versement"
+            title="Enregistrer le remboursement"
             description={
                 action && (
                     <>
                         <strong className="font-medium text-gray-900">
                             {fcfa(action.montant)}
                         </strong>{" "}
-                        remboursés à {nomComplet(action)}
-                        {action.coordonnees.telephone
-                            ? ` (${formatTelephone(action.coordonnees.telephone)})`
-                            : ""}
-                        . Un paiement « remboursé » est enregistré et le reçu
-                        devient disponible pour l’étudiant.
+                        remis en espèces à {nomComplet(action)}. Un paiement
+                        « remboursé » est enregistré et le reçu devient
+                        disponible pour l’étudiant.
                     </>
                 )
             }
-            confirmLabel="Enregistrer le versement"
+            confirmLabel="Enregistrer le remboursement"
             confirmIcon={<Banknote className="size-4" aria-hidden />}
             processing={isSubmitting}
             onConfirm={() => void verser()}
         >
             <div className="flex flex-col gap-4">
-                <Field
-                    id="versement-mode"
-                    label="Mode de versement"
-                    required
-                    error={errors.mode_reglement?.message}
-                >
-                    <Controller
-                        control={control}
-                        name="mode_reglement"
-                        render={({ field }) => (
-                            <Select
-                                value={field.value || undefined}
-                                onValueChange={field.onChange}
-                            >
-                                <SelectTrigger
-                                    id="versement-mode"
-                                    invalid={!!errors.mode_reglement}
-                                >
-                                    <SelectValue placeholder="Choisir le mode" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {modes.map((m) => (
-                                        <SelectItem
-                                            key={m.value}
-                                            value={m.value}
-                                        >
-                                            {m.label}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        )}
-                    />
-                </Field>
-                <Field
-                    id="versement-reference"
-                    label="Référence de la transaction"
-                    required={mode !== "especes"}
-                    hint={
-                        mode === "especes"
-                            ? "Facultatif pour un versement en espèces (n° de bordereau de caisse…)."
-                            : "Référence Mobile Money ou du virement."
-                    }
-                    error={errors.reference_versement?.message}
-                >
-                    <Input
-                        id="versement-reference"
-                        maxLength={100}
-                        placeholder="Ex. : MP241214.1532.A12345"
-                        invalid={!!errors.reference_versement}
-                        {...register("reference_versement")}
-                    />
-                </Field>
                 <Field
                     id="versement-date"
                     label="Date du versement"

@@ -1,10 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeftRight, BedDouble, Coins, ChevronRight, DoorOpen, Download, FilePen, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send } from 'lucide-react';
+import { ArrowLeftRight, BedDouble, Coins, ChevronRight, DoorOpen, Download, FilePlus, FolderOpen, History, Info as InfoIcone, Inbox, KeyRound, Loader2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { DemandeSortie, type FormulaireSortie } from '@/components/etudiant/demande-sortie';
 import { ReaffectationsEtudiant, type ReaffectationProps } from '@/components/etudiant/reaffectations';
 import { RemboursementCautionEtudiant, type RemboursementCautionProps } from '@/components/etudiant/remboursement-caution';
+import { SortiesChambreEtudiant, type SortieProps } from '@/components/etudiant/sorties-chambre';
 import { Liste, Ligne, Notice, Panneau, Vide } from '@/components/etudiant/panneau';
 import { ReponseProposition, type Proposition } from '@/components/etudiant/reponse-proposition';
 import { ICON } from '@/components/layout/app-sidebar';
@@ -40,25 +40,11 @@ type Dossier = {
     historique: { id: number; date: string | null; etat: string; auteur: string; motif: string | null }[];
 };
 
-type Sortie = {
-    enCours: {
-        id: string;
-        chambre: string | null;
-        residence: string | null;
-        date: string | null;
-        motif: string;
-        deposeeLe: string | null;
-        approuvee: boolean;
-        decideeLe: string | null;
-    } | null;
-    historique: { id: string; chambre: string | null; date: string | null; statut: { libelle: string; ton: Ton }; motifDecision: string | null }[];
-    formulaire: FormulaireSortie | null;
-};
-
 type MesDemandesProps = {
     dossier: Dossier | null;
     autres: { id: string; annee: string | null; reference: string; soumiseLe: string | null; etat: Etat; moyenne: string | number | null; credits: string | number | null; ficheUrl: string | null }[];
-    sortie: Sortie;
+    /** Onglet « Sortie de chambre » (App\Services\EtudiantDemandes::sortie). */
+    sortie: SortieProps;
     /** Onglet « Réaffectation / permutation » (App\Services\EtudiantReaffectations). */
     reaffectation: ReaffectationProps;
     /** Onglet « Remboursement de caution » (App\Services\EtudiantRemboursementCaution). */
@@ -213,15 +199,15 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, ca
                     </TabsContent>
 
                     <TabsContent value="sortie">
-                        <Panneau surtitre="Départ" titre="Sortie de chambre">
-                            <SortieChambre sortie={sortie} />
-                        </Panneau>
+                        <section aria-label="Sortie de chambre" className="rounded-brand border bg-white p-4 md:p-5">
+                            <SortiesChambreEtudiant sortie={sortie} />
+                        </section>
                     </TabsContent>
 
                     <TabsContent value="caution">
-                        <Panneau surtitre="Départ" titre="Remboursement de caution">
+                        <section aria-label="Remboursement de caution" className="rounded-brand border bg-white p-4 md:p-5">
                             <RemboursementCautionEtudiant caution={caution} />
-                        </Panneau>
+                        </section>
                     </TabsContent>
 
                     <TabsContent value="reaffectation">
@@ -379,89 +365,5 @@ function FormulaireTransition({ url, action, fermer, onEnvoi }: { url: string; a
                 </Button>
             </DialogFooter>
         </form>
-    );
-}
-
-function SortieChambre({ sortie }: { sortie: Sortie }) {
-    const { enCours, formulaire, historique } = sortie;
-
-    return (
-        <div className="flex flex-col gap-4">
-            {enCours && (
-                <div className="rounded-brand border p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                            <p className="text-xs text-muted">Demande en cours</p>
-                            <p className="text-base font-medium text-gray-900">
-                                Chambre {enCours.chambre ?? '—'}
-                                {enCours.residence && <span className="text-sm font-normal text-muted"> · {enCours.residence}</span>}
-                            </p>
-                        </div>
-                        <Badge variant={enCours.approuvee ? 'success' : 'warning'}>{enCours.approuvee ? 'Approuvée' : 'En attente'}</Badge>
-                    </div>
-                    <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
-                        <Info libelle="Sortie souhaitée" valeur={enCours.date} />
-                        <Info libelle="Motif" valeur={enCours.motif} />
-                        <Info libelle="Référence" valeur={enCours.id} />
-                    </dl>
-                    <ol className="mt-4 flex flex-col gap-3 border-l border-gray-200 py-1 pl-4">
-                        <EtapeSortie fait titre="Demande déposée" detail={enCours.deposeeLe} />
-                        <EtapeSortie fait={enCours.approuvee} enCours={!enCours.approuvee} titre={enCours.approuvee ? 'Demande approuvée' : 'En attente de validation'} detail={enCours.decideeLe ?? 'En cours'} />
-                        <EtapeSortie enCours={enCours.approuvee} titre="État des lieux et clôture" detail={enCours.approuvee ? 'À réaliser avec le service Logement' : 'En attente'} />
-                    </ol>
-                </div>
-            )}
-
-            {formulaire && <DemandeSortie formulaire={formulaire} />}
-
-            {!enCours && !formulaire && (
-                <Vide icone={DoorOpen}>Une chambre active est nécessaire pour déposer une demande de sortie.</Vide>
-            )}
-
-            {historique.length > 0 && (
-                <div>
-                    <h3 className="mb-1 text-sm font-medium text-gray-900">Sorties précédentes</h3>
-                    <ul className="-mx-2 divide-y">
-                        {historique.map((item) => (
-                            <li key={item.id} className="flex items-start gap-3 px-2 py-2.5">
-                                <span className="grid size-10 shrink-0 place-items-center rounded-brand bg-surface text-muted">
-                                    <FilePen {...ICON} />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <strong className="text-sm font-medium text-gray-900">Chambre {item.chambre ?? '—'}</strong>
-                                        <Badge variant={item.statut.ton}>{item.statut.libelle}</Badge>
-                                    </div>
-                                    <p className="text-xs text-muted">Sortie prévue le {item.date ?? '—'}</p>
-                                    {item.motifDecision && <p className="mt-1 text-xs text-red-700">Motif : {item.motifDecision}</p>}
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-        </div>
-    );
-}
-
-function EtapeSortie({ titre, detail, fait, enCours }: { titre: string; detail: string | null; fait?: boolean; enCours?: boolean }) {
-    return (
-        <li className="relative">
-            <span
-                aria-hidden
-                className={cn('absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-white', fait ? 'bg-secondary' : enCours ? 'bg-accent' : 'bg-gray-300')}
-            />
-            <p className={cn('text-sm', fait || enCours ? 'font-medium text-gray-900' : 'text-muted')}>{titre}</p>
-            {detail && <p className="text-xs text-muted">{detail}</p>}
-        </li>
-    );
-}
-
-function Info({ libelle, valeur }: { libelle: string; valeur: string | null | undefined }) {
-    return (
-        <div className="min-w-0">
-            <dt className="text-xs text-muted">{libelle}</dt>
-            <dd className={cn('truncate', valeur ? 'text-gray-900' : 'text-gray-400')}>{valeur || 'Non renseigné'}</dd>
-        </div>
     );
 }

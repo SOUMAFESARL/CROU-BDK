@@ -37,6 +37,9 @@ Route::middleware(['etudiants'])->group(function () {
     // Remboursement de la caution au départ (onglet « Remboursement de caution » de Mes demandes).
     Route::post('/remboursement-caution', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'store'])
         ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])->name('remboursement-caution.store');
+    Route::post('/remboursement-caution/{id}/valider', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'valider'])
+        ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])->name('remboursement-caution.valider');
+    Route::get('/remboursement-caution/decompte/{id}', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'decompte'])->name('remboursement-caution.decompte');
     Route::get('/remboursement-caution/{id}/recu', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'recu'])->name('remboursement-caution.recu');
     Route::get('/documents/{document}/pdf', [\App\Http\Controllers\etudiant\DocumentController::class, 'pdf'])->name('documents.pdf');
     Route::get('/mes-paiements/quittance/{mois}', [\App\Http\Controllers\etudiant\QuittanceLoyerController::class, 'show'])

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\admin\immobilier\depart_etat_des_lieux\DepartEtatDesLieuxController;
 use App\Http\Controllers\admin\immobilier\vie_residentielle\RemboursementCautionController as AdminController;
 use App\Http\Controllers\etudiant\RemboursementCautionController as EtudiantController;
+use App\Http\Services\CautionResident;
 use App\Http\Services\RemboursementCautionService;
 use App\Models\ConfigApp;
 use App\Models\Etudiant;
@@ -88,10 +89,22 @@ class RemboursementCautionTest extends TestCase
             $t->string('updated_by')->nullable();
             $t->timestamps();
         });
+        // Séjours : une réadmission confirmée après la sortie reporte la caution non remboursée.
+        Schema::create('assignation_chambres', function (Blueprint $t) {
+            $t->string('id_assignation')->primary();
+            foreach (['etudiant_id', 'chambre_id', 'campagne_id', 'statut'] as $colonne) {
+                $t->string($colonne)->nullable();
+            }
+            $t->timestamp('date_assignation')->nullable();
+            $t->timestamp('date_fin')->nullable();
+            $t->timestamps();
+        });
         (require database_path('migrations/2026_08_10_000001_create_sanctions_tables.php'))->up();
         (require database_path('migrations/2026_08_10_000005_create_departure_requests_and_settlements.php'))->up();
         (require database_path('migrations/2026_08_31_000010_complete_departure_workflow.php'))->up();
+        (require database_path('migrations/2026_12_14_000003_supprimer_penalite_preavis.php'))->up();
         (require database_path('migrations/2026_12_14_000001_create_remboursements_caution_table.php'))->up();
+        (require database_path('migrations/2026_12_14_000005_add_date_confirmation_remboursements_caution.php'))->up();
 
         DB::table('cite')->insert(['id_cite' => 'c1', 'name' => 'Cité Bondoukou']);
         DB::table('batiment')->insert(['id_batiment' => 'b1', 'cite_id' => 'c1', 'name' => 'Bâtiment A']);
@@ -108,7 +121,7 @@ class RemboursementCautionTest extends TestCase
             ['id_demande_sortie' => 'r1', 'etudiant_id' => 'e1', 'assignation_id' => 'a1', 'chambre_id' => 'ch1', 'date_demande' => '2026-11-01', 'date_sortie_prevue' => '2026-12-01', 'motif' => 'fin_etudes', 'statut' => 'en_attente', 'decision' => 'approuvee'],
             ['id_demande_sortie' => 'r2', 'etudiant_id' => 'e2', 'assignation_id' => 'a2', 'chambre_id' => 'ch1', 'date_demande' => '2026-10-01', 'date_sortie_prevue' => '2026-11-01', 'motif' => 'stage', 'statut' => 'cloturee', 'decision' => 'approuvee'],
         ]);
-        // Séjour de e2 déjà clôturé : 5 000 de pénalité de préavis, 15 000 à restituer.
+        // Séjour de e2 déjà clôturé : 5 000 de retenues pour dégradations, 15 000 à restituer.
         $this->decompte('s2', 'r2', 'e2', 20000, 5000);
 
         $this->actingAs(new User(['id_user' => 'admin', 'name' => 'Agent caisse', 'role_id' => 1]), 'admin');
@@ -118,7 +131,8 @@ class RemboursementCautionTest extends TestCase
     {
         DB::table('departure_settlements')->insert([
             'id_decompte' => $id, 'demande_sortie_id' => $demande, 'etat_des_lieux_id' => 'edl-'.$id, 'etudiant_id' => $etudiant, 'chambre_id' => 'ch1',
-            'preavis_requis_jours' => 30, 'preavis_effectif_jours' => 10, 'penalite_preavis' => $retenues, 'total_retenues' => $retenues,
+            'preavis_requis_jours' => 30, 'preavis_effectif_jours' => 10, 'total_retenues' => $retenues,
+            'retenues_degradations' => json_encode($retenues > 0 ? [['piece' => 'Chambre', 'element' => 'Serrure', 'rule' => 'Serrure', 'amount' => $retenues]] : []),
             'impute_caution' => min($caution, $retenues), 'caution_disponible' => $caution, 'caution_a_restituer' => max(0, $caution - $retenues),
             'solde_debiteur' => max(0, $retenues - $caution), 'created_at' => now()->subDays(2), 'updated_at' => now()->subDays(2),
         ]);
@@ -139,6 +153,16 @@ class RemboursementCautionTest extends TestCase
         $this->app->instance('request', $request);
 
         return app()->call([app(EtudiantController::class), 'store'], ['request' => $request]);
+    }
+
+    /** Validation du remboursement par l'étudiant (après « Valider le remboursement » côté service). */
+    private function valider(string $etudiant, string $id, array $donnees): mixed
+    {
+        $this->etudiant($etudiant);
+        $request = Request::create('/etudiant/remboursement-caution/'.$id.'/valider', 'POST', $donnees + ['certification' => 1]);
+        $this->app->instance('request', $request);
+
+        return app()->call([app(EtudiantController::class), 'valider'], ['request' => $request, 'id' => $id]);
     }
 
     private function admin(string $methode, string $id, array $donnees = []): mixed
@@ -179,7 +203,9 @@ class RemboursementCautionTest extends TestCase
         $this->demander('e1', ['mode_versement' => 'orange_money', 'telephone_versement' => '+225 07 00 00 00 09', 'titulaire' => 'Awa Koné']);
         $dossier = RemboursementCaution::where('etudiant_id', 'e1')->firstOrFail();
         $this->assertSame(RemboursementCaution::DEMANDE, $dossier->statut);
-        $this->assertSame('0700000009', $dossier->telephone_versement);
+        // L'étudiant ne choisit pas le mode : le versement se fait en espèces, sans coordonnées.
+        $this->assertSame('especes', $dossier->mode_versement);
+        $this->assertNull($dossier->telephone_versement);
         $this->assertNull($dossier->montantDu());
 
         // L'état des lieux de sortie établit le décompte : 2 500 de retenues sur 20 000.
@@ -193,11 +219,27 @@ class RemboursementCautionTest extends TestCase
         $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->admin('verser', $dossier->getKey(), ['mode_reglement' => 'orange_money', 'reference_versement' => 'OM-1', 'date_versement' => today()->toDateString()])));
 
         $this->admin('valider', $dossier->getKey(), ['commentaire' => 'Retenues vérifiées']);
-        $this->assertSame(RemboursementCaution::VALIDE, $dossier->refresh()->statut);
+        $this->assertSame(RemboursementCaution::A_CONFIRMER, $dossier->refresh()->statut);
+
+        // L'étudiant doit valider à son tour : le versement est refusé avant, l'assistant est prérempli.
+        $this->assertStringContainsString('étudiant', $this->erreur(fn () => $this->admin('verser', $dossier->getKey(), ['mode_reglement' => 'orange_money', 'reference_versement' => 'OM-1', 'date_versement' => today()->toDateString()]))['remboursement'][0]);
+        $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e1'));
+        $this->assertSame('Non remboursé', $props['dossier']['statut']['libelle']);
+        $this->assertArrayNotHasKey('modes', $props['validation']);
+        $this->assertStringEndsWith('/remboursement-caution/'.$dossier->getKey().'/valider', $props['validation']['url']);
+        $this->assertArrayHasKey('certification', $this->erreur(fn () => $this->valider('e1', $dossier->getKey(), ['mode_versement' => 'orange_money', 'telephone_versement' => '0700000009', 'titulaire' => 'Awa Koné', 'certification' => 0])));
+        $this->valider('e1', $dossier->getKey(), ['mode_versement' => 'orange_money', 'telephone_versement' => '0700000009', 'titulaire' => 'Awa Koné']);
+        $dossier->refresh();
+        $this->assertSame(RemboursementCaution::VALIDE, $dossier->statut);
+        $this->assertNotNull($dossier->date_confirmation);
+        $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->valider('e1', $dossier->getKey(), ['mode_versement' => 'especes'])));
+        $this->assertNull(app(EtudiantRemboursementCaution::class)->props($this->etudiant('e1'))['validation']);
 
         $this->admin('verser', $dossier->getKey(), ['mode_reglement' => 'orange_money', 'reference_versement' => 'OM-1', 'date_versement' => today()->toDateString()]);
         $dossier->refresh();
         $this->assertSame(RemboursementCaution::VERSE, $dossier->statut);
+        // Mode imposé par l'administration : espèces, quel que soit ce qui est envoyé.
+        $this->assertSame('especes', $dossier->mode_reglement);
         $this->assertSame(17500.0, (float) $dossier->montant_verse);
 
         // Paiement « remboursé » et décompte soldé, comme l'ancienne restitution des Départs.
@@ -205,16 +247,18 @@ class RemboursementCautionTest extends TestCase
         $this->assertSame('e1', $paiement->resident_id);
         $this->assertSame(17500.0, (float) $paiement->montant);
         $this->assertSame('OM-1', $paiement->reference_transaction);
+        $this->assertSame('especes', $paiement->methode_paiement);
         $decompte = DB::table('departure_settlements')->where('id_decompte', 's1')->first();
         $this->assertSame(17500.0, (float) $decompte->caution_restituee);
         $this->assertNotNull($decompte->date_restitution);
-        $this->assertSame(['demande', 'calcul', 'valide', 'verse'], array_column($dossier->historique, 'etape'));
+        $this->assertSame(['demande', 'calcul', 'valide', 'confirme', 'verse'], array_column($dossier->historique, 'etape'));
 
         // L'étudiant suit le calcul et télécharge son reçu.
         $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e1'));
         $this->assertSame('verse', $props['dossier']['statut']['code']);
-        $this->assertSame(['fait', 'fait', 'fait', 'fait'], array_column($props['dossier']['etapes'], 'etat'));
-        $this->assertNotNull($props['dossier']['calcul']['preavis']);
+        $this->assertSame('Remboursé', $props['dossier']['statut']['libelle']);
+        $this->assertSame(['fait', 'fait', 'fait', 'fait', 'fait'], array_column($props['dossier']['etapes'], 'etat'));
+        $this->assertArrayNotHasKey('preavis', $props['dossier']['calcul']);
         $this->assertNull($props['formulaire']);
         $this->assertStringEndsWith('/remboursement-caution/'.$dossier->getKey().'/recu', $props['dossier']['urls']['recu']);
 
@@ -222,17 +266,18 @@ class RemboursementCautionTest extends TestCase
         $this->assertSame('application/pdf', $reponse->headers->get('Content-Type'));
     }
 
-    public function test_coordonnees_exigees_selon_le_mode(): void
+    public function test_versement_toujours_en_especes_sans_coordonnees(): void
     {
-        $this->assertArrayHasKey('telephone_versement', $this->erreur(fn () => $this->demander('e1', ['mode_versement' => 'mtn_money', 'titulaire' => 'Awa'])));
-        $erreurs = $this->erreur(fn () => $this->demander('e1', ['mode_versement' => 'virement', 'titulaire' => 'Awa', 'rib' => 'ABC']));
-        $this->assertArrayHasKey('banque', $erreurs);
-        $this->assertArrayHasKey('rib', $erreurs);
-        $this->assertArrayHasKey('certification', $this->erreur(fn () => $this->demander('e1', ['mode_versement' => 'especes', 'certification' => 0])));
+        $this->assertArrayHasKey('certification', $this->erreur(fn () => $this->demander('e1', ['certification' => 0])));
+        $this->assertArrayNotHasKey('modes', app(EtudiantRemboursementCaution::class)->props($this->etudiant('e1'))['formulaire']);
 
-        // Espèces : aucune coordonnée requise ; le RIB est normalisé pour un virement.
-        $this->demander('e1', ['mode_versement' => 'virement', 'titulaire' => 'Awa Koné', 'banque' => 'SGCI', 'rib' => 'ci008 01234 012345678901 23']);
-        $this->assertSame('CI0080123401234567890123', RemboursementCaution::firstOrFail()->rib);
+        // Coordonnées éventuellement envoyées ignorées : seules les observations sont gardées.
+        $this->demander('e1', ['mode_versement' => 'virement', 'titulaire' => 'Awa Koné', 'banque' => 'SGCI', 'rib' => 'CI0080123401234567890123', 'observations' => 'Disponible le matin.']);
+        $dossier = RemboursementCaution::firstOrFail();
+        $this->assertSame('especes', $dossier->mode_versement);
+        $this->assertNull($dossier->rib);
+        $this->assertNull($dossier->banque);
+        $this->assertSame('Disponible le matin.', $dossier->observations);
     }
 
     public function test_une_seule_demande_par_sortie_et_nouvelle_demande_apres_rejet(): void
@@ -314,6 +359,7 @@ class RemboursementCautionTest extends TestCase
         $this->assertCount(0, $this->page(['onglet' => 'rembourses'])['remboursements']['data']);
         $dossier = RemboursementCaution::where('etudiant_id', 'e2')->firstOrFail();
         $this->admin('valider', $dossier->id_remboursement);
+        $this->valider('e2', $dossier->id_remboursement, ['mode_versement' => 'especes']);
         $this->admin('verser', $dossier->id_remboursement, ['mode_reglement' => 'especes', 'date_versement' => now()->toDateString()]);
         $rembourses = $this->page(['onglet' => 'rembourses']);
         $this->assertSame(['Yao Kouassi'], collect($rembourses['remboursements']['data'])->pluck('etudiant')->all());
@@ -321,27 +367,81 @@ class RemboursementCautionTest extends TestCase
         // KPI de l'onglet « Cautions remboursées » : montant versé, retenues déduites, délai de versement.
         $this->assertSame(15000.0, (float) $rembourses['kpis']['verse']);
         $this->assertSame(1, $rembourses['kpis']['nombre_mois']);
-        $this->assertSame(0, $rembourses['kpis']['hors_delai']);
         $this->assertSame(1, $this->page()['kpis']['rembourses']);
         // Synchronisation idempotente.
         $this->assertSame(2, RemboursementCaution::count());
     }
 
-    public function test_l_etudiant_complete_un_dossier_ouvert_par_le_service(): void
+    public function test_l_etudiant_valide_un_dossier_ouvert_par_le_service(): void
     {
+        // Dossier ouvert par le service (décompte sans demande) : plus de « Compléter mes coordonnées ».
         app(RemboursementCautionService::class)->synchroniser();
         $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'));
         $this->assertSame('a_verifier', $props['dossier']['statut']['code']);
-        $this->assertTrue($props['formulaire']['completer']);
-
-        $this->demander('e2', ['mode_versement' => 'mtn_money', 'telephone_versement' => '0500000000', 'titulaire' => 'Yao Kouassi']);
-        $dossier = RemboursementCaution::where('etudiant_id', 'e2')->firstOrFail();
-        // L'étape et l'origine sont conservées ; seules les coordonnées sont ajoutées.
-        $this->assertSame(RemboursementCaution::A_VERIFIER, $dossier->statut);
-        $this->assertSame('administration', $dossier->origine);
-        $this->assertSame('mtn_money', $dossier->mode_versement);
-        $this->assertNull(app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'))['formulaire']);
+        $this->assertNull($props['formulaire']);
+        $this->assertNull($props['validation']);
         $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->demander('e2', ['mode_versement' => 'especes'])));
+        $dossier = RemboursementCaution::where('etudiant_id', 'e2')->firstOrFail();
+        $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->valider('e2', $dossier->getKey(), ['mode_versement' => 'especes'])));
+
+        // Après « Valider le remboursement » du service, l'étudiant indique où recevoir le versement en validant.
+        $this->admin('valider', $dossier->getKey());
+        $this->assertSame(['Yao Kouassi'], collect($this->page(['statut' => 'a_confirmer'])['etudiants']['data'])->pluck('etudiant')->all());
+        $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'));
+        $this->assertSame('a_confirmer', $props['dossier']['statut']['code']);
+        $this->assertArrayHasKey('certification', $this->erreur(fn () => $this->valider('e2', $dossier->getKey(), ['certification' => 0])));
+
+        $this->valider('e2', $dossier->getKey(), ['mode_versement' => 'mtn_money', 'telephone_versement' => '0500000000', 'titulaire' => 'Yao Kouassi']);
+        $dossier->refresh();
+        $this->assertSame(RemboursementCaution::VALIDE, $dossier->statut);
+        $this->assertSame('administration', $dossier->origine);
+        $this->assertSame('especes', $dossier->mode_versement);
+        $this->assertNotNull($dossier->date_demande);
+        $this->assertSame(1, $this->page(['onglet' => 'demandes'])['kpis']['a_verser']);
+
+        // Un autre étudiant ne peut pas valider ce dossier.
+        $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+        $this->valider('e1', $dossier->getKey(), ['mode_versement' => 'especes']);
+    }
+
+    public function test_readmission_sans_remboursement_reporte_la_caution_sans_en_exiger_une_nouvelle(): void
+    {
+        $cautions = app(CautionResident::class);
+        app(RemboursementCautionService::class)->synchroniser();
+        $dossier = RemboursementCaution::where('etudiant_id', 'e2')->firstOrFail();
+        $this->assertSame(RemboursementCaution::A_VERIFIER, $dossier->statut);
+
+        // Caution de 20 000, 5 000 de retenues, rien de remboursé : 15 000 restent au CROU, aucune caution exigée en réadmission.
+        $this->assertSame(15000.0, $cautions->conservee('e2'));
+        $this->assertSame(0, $cautions->moisExiges('readmission', 2, 'e2'));
+        $this->assertSame(3, $cautions->moisExiges('admission', 3, 'e2'));
+
+        // Réadmission confirmée : le dossier est clos « Caution reportée », plus aucun remboursement possible.
+        DB::table('assignation_chambres')->insert(['id_assignation' => 'a2-bis', 'etudiant_id' => 'e2', 'chambre_id' => 'ch1', 'statut' => 'confirmee', 'created_at' => now(), 'updated_at' => now()]);
+        $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'));
+        $this->assertSame(RemboursementCaution::REPORTE, $dossier->refresh()->statut);
+        $this->assertSame('Non remboursé', $props['dossier']['statut']['libelle']);
+        $this->assertStringContainsString('nouveau séjour', $props['dossier']['message']);
+        $this->assertNull($props['formulaire']);
+        $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->admin('verser', $dossier->getKey(), ['mode_reglement' => 'especes', 'date_versement' => today()->toDateString()])));
+        $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->demander('e2', ['mode_versement' => 'especes'])));
+
+        // Au prochain départ, la caution reportée (20 000 − 5 000 de retenues) est comptée dans le décompte.
+        $this->assertSame(15000.0, $cautions->disponible('e2'));
+    }
+
+    public function test_readmission_apres_remboursement_exige_la_caution_du_volet_readmission(): void
+    {
+        $request = Request::create('/admin/gestion-hebergement/depart-etat-des-lieux', 'POST', ['methode_paiement' => 'especes']);
+        $request->setUserResolver(fn () => auth('admin')->user());
+        $this->app->instance('request', $request);
+        app()->call([app(DepartEtatDesLieuxController::class), 'restituerCaution'], ['request' => $request, 'id' => 's2']);
+
+        $cautions = app(CautionResident::class);
+        $this->assertSame(0.0, $cautions->conservee('e2'));
+        $this->assertSame(2, $cautions->moisExiges('readmission', 2, 'e2'));
+        // Résident en place (caution jamais restituée) : rien à payer à sa réadmission.
+        $this->assertSame(0, $cautions->moisExiges('readmission', 2, 'e1'));
     }
 
     public function test_restitution_depuis_les_departs_solde_le_dossier(): void

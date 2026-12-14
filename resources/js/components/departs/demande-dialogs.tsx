@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { fcfa, StatutDemandeBadge, type Demande, type Option } from '@/components/departs/shared';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
+import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -25,11 +26,9 @@ import {
     CHAMPS_DEMANDE,
     demandeSortieSchema,
     refusSchema,
-    restitutionSchema,
     type DemandeSortie,
     type PorteeSortie,
     type Refus,
-    type Restitution,
 } from '@/schemas/departs';
 
 export type ResidentSortie = {
@@ -196,7 +195,7 @@ export function NouvelleDemandeDialog({ open, onClose, url, residents, motifs }:
         <Dialog open={open} onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}>
             <DialogContent className="max-w-xl" aria-describedby={undefined}>
                 <DialogHeader>
-                    <DialogTitle>Nouvelle demande de sortie</DialogTitle>
+                    <DialogTitle>Libérer chambre</DialogTitle>
                 </DialogHeader>
                 <Stepper steps={ETAPES_DEMANDE} current={etape} reached={ETAPES_DEMANDE.length - 1} onStepClick={allerA} />
                 <form
@@ -522,29 +521,17 @@ export function RefusDialog({ demande, onClose }: { demande: Demande | null; onC
     );
 }
 
-/** Restitution de la caution restante après clôture du séjour. */
-export function RestitutionDialog({ demande, modes, onClose }: { demande: Demande | null; modes: Option[]; onClose: () => void }) {
-    const {
-        control,
-        reset,
-        setError,
-        handleSubmit,
-        formState: { errors, isSubmitting },
-    } = useForm<Restitution>({ resolver: zodResolver(restitutionSchema), defaultValues: { methode_paiement: '' } });
+/** Restitution de la caution restante après clôture du séjour, toujours en espèces. */
+export function RestitutionDialog({ demande, onClose }: { demande: Demande | null; onClose: () => void }) {
+    const [envoi, setEnvoi] = useState(false);
 
-    useEffect(() => {
-        if (demande) reset({ methode_paiement: '' });
-    }, [demande, reset]);
-
-    const restituer = handleSubmit(async (valeurs) => {
+    const restituer = async () => {
         if (!demande?.urls.restitution) return;
-        const ok = await envoyer<Restitution>(demande.urls.restitution, valeurs, {
-            setError,
-            champs: ['methode_paiement'],
-            onError: (autres) => Object.values(autres)[0] && setError('methode_paiement', { type: 'server', message: Object.values(autres)[0] }),
-        });
+        setEnvoi(true);
+        const ok = await envoyer(demande.urls.restitution, {});
+        setEnvoi(false);
         if (ok) onClose();
-    });
+    };
 
     return (
         <ConfirmDialog
@@ -554,43 +541,23 @@ export function RestitutionDialog({ demande, modes, onClose }: { demande: Demand
             description={
                 demande && (
                     <>
-                        <strong className="font-medium text-gray-900">{fcfa(demande.decompte?.caution_a_restituer)}</strong> à restituer à {demande.etudiant}. Un paiement « remboursé » est
-                        enregistré.
+                        <strong className="font-medium text-gray-900">{fcfa(demande.decompte?.caution_a_restituer)}</strong> à remettre en espèces à {demande.etudiant}. Un paiement « remboursé » est enregistré.
                     </>
                 )
             }
             confirmLabel="Enregistrer la restitution"
             confirmIcon={<Coins className="size-4" aria-hidden />}
-            processing={isSubmitting}
+            processing={envoi}
             onConfirm={() => void restituer()}
-        >
-            <Field id="restitution-mode" label="Mode de restitution" required error={errors.methode_paiement?.message}>
-                <Controller
-                    control={control}
-                    name="methode_paiement"
-                    render={({ field }) => (
-                        <Select value={field.value || undefined} onValueChange={field.onChange}>
-                            <SelectTrigger id="restitution-mode" invalid={!!errors.methode_paiement}>
-                                <SelectValue placeholder="Choisir le mode" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {modes.map((m) => (
-                                    <SelectItem key={m.value} value={m.value}>
-                                        {m.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    )}
-                />
-            </Field>
-        </ConfirmDialog>
+        />
     );
 }
 
 /** Fiche d'une demande : informations, décision et décompte final. */
 export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | null; onClose: () => void }) {
     const d = demande?.decompte;
+    const [apercu, setApercu] = useState(false);
+    useEffect(() => setApercu(false), [demande]);
 
     return (
         <Dialog open={!!demande} onOpenChange={(ouvert) => !ouvert && onClose()}>
@@ -626,7 +593,6 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                                     </h3>
                                     <Lignes
                                         lignes={[
-                                            [`Pénalité de préavis (${d.preavis_effectif} / ${d.preavis_requis} jours)`, fcfa(d.penalite_preavis)],
                                             ...d.degradations.map((r) => [`Dégradation : ${r.element}${r.piece ? ` (${r.piece})` : ''}`, fcfa(r.montant)] as [string, string]),
                                             ['Total des retenues', <strong key="t" className="font-medium">{fcfa(d.total_retenues)}</strong>],
                                             ['Imputé sur la caution', fcfa(d.impute_caution)],
@@ -652,9 +618,9 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                         </DialogBody>
                         <DialogFooter>
                             {demande.urls.pdf && (
-                                <a href={demande.urls.pdf} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10')}>
-                                    <FileDown {...ICON} aria-hidden /> Décompte PDF
-                                </a>
+                                <Button variant="outline" size="sm" className="h-10" onClick={() => setApercu(true)}>
+                                    <FileDown {...ICON} aria-hidden /> Voir le décompte
+                                </Button>
                             )}
                             <Button size="sm" className="h-10" onClick={onClose}>
                                 Fermer
@@ -663,6 +629,20 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                     </>
                 )}
             </DialogContent>
+            <DecompteSortieDialog demande={apercu ? demande : null} onClose={() => setApercu(false)} />
         </Dialog>
+    );
+}
+
+/** Aperçu du décompte final de sortie (PDF) avant son téléchargement ou son impression. */
+export function DecompteSortieDialog({ demande, onClose }: { demande: Demande | null; onClose: () => void }) {
+    return (
+        <ApercuPdfDialog
+            url={demande?.urls.pdf ?? null}
+            titre="Décompte de sortie"
+            description={demande ? [demande.etudiant, demande.chambre && `Chambre ${demande.chambre}`].filter(Boolean).join(' · ') : undefined}
+            chargement="Préparation du décompte…"
+            onClose={onClose}
+        />
     );
 }

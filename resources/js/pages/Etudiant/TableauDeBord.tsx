@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { IconeLigne, Ligne, Liste, Notice, Panneau, Vide } from '@/components/etudiant/panneau';
+import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
 import { ReponseProposition, type Proposition } from '@/components/etudiant/reponse-proposition';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
@@ -180,6 +181,7 @@ function ActiviteRecente({ activites }: { activites: Activite[] }) {
 /** Séjour clôturé : la réadmission d'abord, puis le rappel du dernier séjour (décompte, état des lieux, caution). */
 function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResident }) {
     const { readmission, urls } = ancien;
+    const [apercu, setApercu] = useState(false);
 
     return (
         <>
@@ -255,7 +257,7 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
                             />
                         )}
                         {urls.decompte && (
-                            <Ligne icone={FileText} titre="Décompte de sortie" detail="Télécharger le PDF" href={urls.decompte} nouvelOnglet fin={ChevronRight} />
+                            <Ligne icone={FileText} titre="Décompte de sortie" detail="Voir puis télécharger le PDF" onClick={() => setApercu(true)} fin={ChevronRight} />
                         )}
                         <Ligne
                             icone={Coins}
@@ -268,6 +270,14 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
                     </Liste>
                 </Panneau>
             </div>
+
+            <ApercuPdfDialog
+                url={apercu ? urls.decompte : null}
+                titre="Décompte de sortie"
+                description="Retenues et caution à restituer, établies à l’état des lieux de sortie."
+                chargement="Préparation du décompte…"
+                onClose={() => setApercu(false)}
+            />
         </>
     );
 }

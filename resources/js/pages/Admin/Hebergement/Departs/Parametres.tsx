@@ -22,7 +22,6 @@ import { enEntier, parametresSchema, type Parametres as Valeurs } from '@/schema
 type Props = {
     settings: {
         notice_days: number;
-        late_notice_penalty: number;
         unpaid_blocking_threshold: number;
         damage_retention_grid: { label: string; amount: number }[];
         updated_at: string | null;
@@ -32,7 +31,7 @@ type Props = {
 
 const ETAPES = ['Préavis', 'Impayés', 'Grille des dégradations', 'Vérification'];
 
-const CHAMPS: Path<Valeurs>[][] = [['notice_days', 'late_notice_penalty'], ['unpaid_blocking_threshold'], ['grille'], []];
+const CHAMPS: Path<Valeurs>[][] = [['notice_days'], ['unpaid_blocking_threshold'], ['grille'], []];
 
 const enSaisie = (n: number) => saisieMilliers(String(Math.round(n)));
 
@@ -54,9 +53,8 @@ export default function ParametresCloture({ settings, urls }: Props) {
                 }
             />
 
-            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <StatCard tone="blue" label="Préavis exigé" value={`${nombre(s.notice_days)} j`} />
-                <StatCard tone="amber" label="Pénalité de préavis" value={fcfa(s.late_notice_penalty)} extra={s.late_notice_penalty > 0 ? 'Si préavis insuffisant' : 'Aucune'} />
                 <StatCard tone="red" label="Seuil de blocage des impayés" value={s.unpaid_blocking_threshold > 0 ? fcfa(s.unpaid_blocking_threshold) : 'Désactivé'} />
                 <StatCard tone="plum" label="Dégradations dans la grille" value={nombre(s.damage_retention_grid.length)} extra={s.updated_at ? `Modifié le ${dateFr(s.updated_at)}` : undefined} />
             </div>
@@ -74,7 +72,6 @@ function Formulaire({ settings, url, departs }: { settings: Props['settings']; u
     const initiales = useMemo<Valeurs>(
         () => ({
             notice_days: String(settings.notice_days),
-            late_notice_penalty: enSaisie(settings.late_notice_penalty),
             unpaid_blocking_threshold: enSaisie(settings.unpaid_blocking_threshold),
             grille: settings.damage_retention_grid.map((r) => ({ label: r.label, amount: enSaisie(r.amount) })),
         }),
@@ -95,7 +92,6 @@ function Formulaire({ settings, url, departs }: { settings: Props['settings']; u
     const v = watch();
     const manquants = champsManquants(parametresSchema, v, CHAMPS, {
         notice_days: 'Durée du préavis',
-        late_notice_penalty: 'Pénalité de préavis',
         unpaid_blocking_threshold: 'Seuil de blocage des impayés',
     });
 
@@ -104,7 +100,6 @@ function Formulaire({ settings, url, departs }: { settings: Props['settings']; u
             url,
             {
                 notice_days: Number(valeurs.notice_days),
-                late_notice_penalty: enEntier(valeurs.late_notice_penalty),
                 unpaid_blocking_threshold: enEntier(valeurs.unpaid_blocking_threshold),
                 damage_labels: valeurs.grille.map((r) => r.label.trim()),
                 damage_amounts: valeurs.grille.map((r) => enEntier(r.amount)),
@@ -171,16 +166,16 @@ function Formulaire({ settings, url, departs }: { settings: Props['settings']; u
 
                 {etape === 0 && (
                     <>
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="max-w-sm">
                             <Field id="pc-preavis" label="Durée du préavis (jours)" required error={errors.notice_days?.message} hint="Entre 0 et 365 jours.">
                                 <Input id="pc-preavis" inputMode="numeric" maxLength={3} placeholder="Ex. 30" icon={<CalendarDays />} invalid={!!errors.notice_days} {...register('notice_days')} />
                             </Field>
-                            <Field id="pc-penalite" label="Pénalité de préavis" required error={errors.late_notice_penalty?.message} hint="0 pour ne pas appliquer de pénalité.">
-                                {montant('late_notice_penalty', 'pc-penalite', !!errors.late_notice_penalty, 'Ex. 10 000')}
-                            </Field>
                         </div>
                         <Note icone={<Info />}>
-                            <p>Le préavis est compté entre la date de la demande de sortie et la date de l’état des lieux de sortie. S’il est plus court que la durée fixée, la pénalité est retenue sur la caution.</p>
+                            <p>
+                                Le préavis fixe le délai minimal entre la demande de sortie et la date de sortie. Il est compté jusqu’à l’état des lieux de sortie : un préavis plus court
+                                est signalé, sans retenue sur la caution.
+                            </p>
                         </Note>
                     </>
                 )}
@@ -255,7 +250,6 @@ function Formulaire({ settings, url, departs }: { settings: Props['settings']; u
                         <Recap
                             lignes={[
                                 { label: 'Durée du préavis', valeur: `${nombre(Number(v.notice_days))} jour(s)` },
-                                { label: 'Pénalité de préavis', valeur: fcfa(enEntier(v.late_notice_penalty)) },
                                 { label: 'Seuil de blocage des impayés', valeur: enEntier(v.unpaid_blocking_threshold) > 0 ? fcfa(enEntier(v.unpaid_blocking_threshold)) : 'Désactivé' },
                                 {
                                     label: 'Grille des dégradations',

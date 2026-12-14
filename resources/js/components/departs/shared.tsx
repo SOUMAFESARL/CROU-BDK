@@ -26,7 +26,6 @@ export function StatutDemandeBadge({ statut }: { statut: StatutDemande }) {
 export type Decompte = {
     preavis_requis: number;
     preavis_effectif: number;
-    penalite_preavis: number;
     degradations: { piece: string; element: string; regle: string; montant: number }[];
     total_degradations: number;
     total_retenues: number;

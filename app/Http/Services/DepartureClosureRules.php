@@ -17,7 +17,6 @@ class DepartureClosureRules
             ]);
         }
         $days = max(0, (int) Carbon::parse($noticeDate)->startOfDay()->diffInDays(Carbon::parse($exitDate)->startOfDay(), false));
-        $penalty = $days < (int) $settings->notice_days ? (float) $settings->late_notice_penalty : 0;
         $rules = collect($settings->damage_retention_grid ?? [])
             ->filter(fn ($rule) => !empty($rule['label']) && (float) ($rule['amount'] ?? 0) > 0);
         $retentions = [];
@@ -37,11 +36,10 @@ class DepartureClosureRules
             }
         }
         return [
-            'preavis_effectif_jours' => $days, 'penalite_preavis' => $penalty,
+            'preavis_effectif_jours' => $days,
             'retenues_degradations' => $retentions,
             'parametres' => [
                 'notice_days' => (int) $settings->notice_days,
-                'late_notice_penalty' => (float) $settings->late_notice_penalty,
                 'unpaid_blocking_threshold' => $threshold,
                 'damage_retention_grid' => $settings->damage_retention_grid ?? [],
             ],

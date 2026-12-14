@@ -74,16 +74,18 @@ type LigneProps = {
     /** Ligne entièrement cliquable. */
     href?: string;
     nouvelOnglet?: boolean;
+    /** Ligne entièrement cliquable qui déclenche une action (aperçu…) au lieu d'un lien. */
+    onClick?: () => void;
     fin?: LucideIcon;
 };
 
-export function Ligne({ icone, titre, detail, libelle, ton, complement, href, nouvelOnglet, fin: Fin }: LigneProps) {
+export function Ligne({ icone, titre, detail, libelle, ton, complement, href, nouvelOnglet, onClick, fin: Fin }: LigneProps) {
     const contenu = (
         <>
             <IconeLigne icone={icone} ton={ton} />
             <span className="min-w-0 flex-1">
                 {libelle && <small className="block truncate text-xs text-muted">{libelle}</small>}
-                <strong className={cn('block truncate text-sm font-medium text-gray-900', href && 'group-hover:text-primary')}>{titre}</strong>
+                <strong className={cn('block truncate text-sm font-medium text-gray-900', (href || onClick) && 'group-hover:text-primary')}>{titre}</strong>
                 {detail && <small className="block truncate text-xs text-muted">{detail}</small>}
             </span>
             {complement}
@@ -91,6 +93,7 @@ export function Ligne({ icone, titre, detail, libelle, ton, complement, href, no
         </>
     );
     const classe = 'flex min-h-14 items-center gap-3 rounded-brand px-2 py-2.5';
+    const cliquable = 'group hover:bg-surface focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none';
 
     return (
         <li>
@@ -98,10 +101,14 @@ export function Ligne({ icone, titre, detail, libelle, ton, complement, href, no
                 <a
                     href={href}
                     {...(nouvelOnglet ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                    className={cn(classe, 'group hover:bg-surface focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none')}
+                    className={cn(classe, cliquable)}
                 >
                     {contenu}
                 </a>
+            ) : onClick ? (
+                <button type="button" onClick={onClick} className={cn(classe, cliquable, 'w-full cursor-pointer text-left')}>
+                    {contenu}
+                </button>
             ) : (
                 <div className={classe}>{contenu}</div>
             )}

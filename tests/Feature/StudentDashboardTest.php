@@ -128,7 +128,7 @@ class StudentDashboardTest extends TestCase
         $this->assertSame(['B12', '11 décembre 2026', 'Fin des études'], [$ancien['chambre'], $ancien['sortieLe'], $ancien['motif']]);
         $this->assertTrue($ancien['cautionARestituer']);
         $this->assertSame([['libelle' => 'Réadmission – 2027-2028', 'dateLimite' => null]], $ancien['readmission']['campagnes']);
-        $this->assertSame(route('etudiants.documents.settlement', 'depart'), $ancien['urls']['decompte']);
+        $this->assertSame(route('etudiants.remboursement-caution.decompte', 'depart'), $ancien['urls']['decompte']);
 
         // Plus de campagne : le message remplace le bouton.
         DB::table('campagne')->where('id_campagne', 'readm')->update(['statut' => 'terminer']);

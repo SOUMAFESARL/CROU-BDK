@@ -87,9 +87,6 @@
             <thead><tr><th>Élément</th><th style="text-align: right;">Montant</th></tr></thead>
             <tbody>
                 <tr><td>Caution versée</td><td class="somme">{{ formatSystemAmount($calcul['caution']) }}</td></tr>
-                @if ($calcul['preavis'] && $calcul['preavis']['penalite'] > 0)
-                    <tr><td>Pénalité de préavis ({{ $calcul['preavis']['effectif'] }} j sur {{ $calcul['preavis']['requis'] }} j requis)</td><td class="somme">− {{ formatSystemAmount($calcul['preavis']['penalite']) }}</td></tr>
-                @endif
                 @foreach ($calcul['degradations'] as $retenue)
                     <tr><td>Dégradation : {{ $retenue['libelle'] }}</td><td class="somme">− {{ formatSystemAmount($retenue['montant']) }}</td></tr>
                 @endforeach

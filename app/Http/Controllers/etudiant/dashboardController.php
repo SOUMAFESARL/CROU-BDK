@@ -149,7 +149,9 @@ class dashboardController extends Controller
     public function storeDepartureRequest(Request $request): RedirectResponse
     {
         $studentId = Auth::guard('etudiant')->user()->id_etudiant;
-        $minimumDate = today()->addDays(15)->toDateString();
+        // Préavis paramétré dans l'espace admin (Départs > Paramètres).
+        $preavis = \App\Services\EtudiantDemandes::preavisSortieJours();
+        $minimumDate = today()->addDays($preavis)->toDateString();
 
         $data = $request->validate([
             'date_sortie_prevue' => ['required', 'date', 'after_or_equal:'.$minimumDate],
@@ -157,7 +159,9 @@ class dashboardController extends Controller
             'observations' => ['nullable', 'string'],
             'conditions_acceptees' => ['accepted'],
         ], [
-            'date_sortie_prevue.after_or_equal' => 'La date de sortie doit être prévue au moins 15 jours à l’avance.',
+            'date_sortie_prevue.after_or_equal' => $preavis > 0
+                ? "La date de sortie doit être prévue au moins {$preavis} jour(s) à l’avance."
+                : 'La date de sortie ne peut pas être passée.',
             'conditions_acceptees.accepted' => 'Vous devez accepter les conditions de sortie.',
             'motif.required' => 'Indiquez le motif de la sortie.',
             'motif.max' => 'Le motif ne doit pas dépasser 100 caractères.',

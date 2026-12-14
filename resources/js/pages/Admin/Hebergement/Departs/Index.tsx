@@ -1,7 +1,7 @@
 import { CalendarDays, Check, ClipboardCheck, Coins, Eye, FileDown, History, Inbox, ListChecks, LogOut, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { CalendrierSorties } from '@/components/departs/calendrier-sorties';
-import { ApprobationDialog, DetailDemandeDialog, NouvelleDemandeDialog, RefusDialog, RestitutionDialog, type ResidentSortie } from '@/components/departs/demande-dialogs';
+import { ApprobationDialog, DecompteSortieDialog, DetailDemandeDialog, NouvelleDemandeDialog, RefusDialog, RestitutionDialog, type ResidentSortie } from '@/components/departs/demande-dialogs';
 import { EtatsDesLieuxPanel, type DonneesEtatsDesLieux } from '@/components/departs/etats-des-lieux-panel';
 import { EtatsDesLieuxRealises, type Inspection } from '@/components/departs/etats-des-lieux-realises';
 import {
@@ -40,7 +40,6 @@ type Props = {
     residents: ResidentSortie[];
     cites: CiteOption[];
     motifs: Option[];
-    modesRestitution: Option[];
     etatsDesLieux: DonneesEtatsDesLieux;
     urls: { store: string | null; parametres: string | null };
 };
@@ -51,7 +50,7 @@ const TOUS = 'tous';
 const FILTRES_VIDES: Filtres = { recherche: '', statut: '', date: '', cite: '' };
 
 /** Départs : liste des états des lieux (affichée en premier), demandes de sortie, calendrier et historiques (remplace `depart-etat-des-lieux/index.blade.php` et ses modales). */
-export default function DepartsIndex({ demandes, inspections, residents, cites, motifs, modesRestitution, etatsDesLieux, urls }: Props) {
+export default function DepartsIndex({ demandes, inspections, residents, cites, motifs, etatsDesLieux, urls }: Props) {
     const [vue, setVue] = useState('etats');
     const [cibleSortie, setCibleSortie] = useState<string | null>(null);
     const [filtres, setFiltres] = useState<Filtres>(FILTRES_VIDES);
@@ -61,6 +60,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
     const [approbation, setApprobation] = useState<Demande | null>(null);
     const [refus, setRefus] = useState<Demande | null>(null);
     const [restitution, setRestitution] = useState<Demande | null>(null);
+    const [apercu, setApercu] = useState<Demande | null>(null);
     const filtrer = (suivants: Partial<Filtres>) => setFiltres((f) => ({ ...f, ...suivants }));
     const filtreActif = Object.values(filtres).some(Boolean);
 
@@ -194,7 +194,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
             cell: (d) => (
                 <RowActions>
                     <RowAction label="Voir le détail" icon={Eye} tone="view" onClick={() => setDetail(d)} />
-                    {d.urls.pdf && <RowAction label="Décompte PDF" icon={FileDown} href={d.urls.pdf} />}
+                    {d.urls.pdf && <RowAction label="Voir le décompte de sortie" icon={FileDown} onClick={() => setApercu(d)} />}
                     {d.urls.restitution && <RowAction label="Restituer la caution" icon={Coins} tone="edit" onClick={() => setRestitution(d)} />}
                 </RowActions>
             ),
@@ -223,7 +223,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
                             )}
                             {urls.store && (
                                 <Button size="sm" className="h-10 px-4" onClick={() => setNouvelle(true)}>
-                                    <Plus {...ICON} aria-hidden /> Nouvelle demande de sortie
+                                    <Plus {...ICON} aria-hidden /> Libérer chambre
                                 </Button>
                             )}
                         </>
@@ -359,9 +359,10 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
 
             {urls.store && <NouvelleDemandeDialog open={nouvelle} onClose={() => setNouvelle(false)} url={urls.store} residents={residents} motifs={motifs} />}
             <DetailDemandeDialog demande={detail} onClose={() => setDetail(null)} />
+            <DecompteSortieDialog demande={apercu} onClose={() => setApercu(null)} />
             <ApprobationDialog demande={approbation} onClose={() => setApprobation(null)} />
             <RefusDialog demande={refus} onClose={() => setRefus(null)} />
-            <RestitutionDialog demande={restitution} modes={modesRestitution} onClose={() => setRestitution(null)} />
+            <RestitutionDialog demande={restitution} onClose={() => setRestitution(null)} />
         </AdminLayout>
     );
 }

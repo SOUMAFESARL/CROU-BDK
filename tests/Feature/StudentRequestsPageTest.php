@@ -34,6 +34,7 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
             $t->decimal('montant', 12, 2); $t->softDeletes(); $t->timestamps();
         });
         (require database_path('migrations/2026_12_14_000001_create_remboursements_caution_table.php'))->up();
+        (require database_path('migrations/2026_08_10_000004_create_departure_settings_table.php'))->up();
         Schema::create('student_contract_approvals', function (Blueprint $t) {
             $t->string('id')->primary(); $t->string('assignment_id'); $t->string('student_id'); $t->string('student_name')->nullable();
             $t->longText('document_html')->nullable(); $t->string('document_hash')->nullable(); $t->text('consent_text')->nullable();
@@ -153,9 +154,16 @@ class StudentRequestsPageTest extends \Tests\Support\DossierTestCase
         DB::table('assignation_chambres')->insert(['id_assignation' => 'stay', 'etudiant_id' => 'student', 'chambre_id' => 'room',
             'campagne_id' => 'campaign', 'statut' => 'confirmee', 'date_assignation' => now()->subMonth()]);
 
+        // Préavis paramétré dans l'espace admin (Départs > Paramètres), y compris 0 jour.
+        \App\Models\DepartureSetting::current()->update(['notice_days' => 0]);
         $formulaire = $this->props()['sortie']['formulaire'];
         $this->assertSame('room', $formulaire['chambre']);
-        $this->assertSame(today()->addDays(15)->toDateString(), $formulaire['dateMin']);
+        $this->assertSame(today()->toDateString(), $formulaire['dateMin']);
+        $this->assertSame(0, $formulaire['preavisJours']);
+
+        \App\Models\DepartureSetting::current()->update(['notice_days' => 20]);
+        $formulaire = $this->props()['sortie']['formulaire'];
+        $this->assertSame(today()->addDays(20)->toDateString(), $formulaire['dateMin']);
         $this->assertSame(route('etudiants.departure-requests.store'), $formulaire['url']);
 
         DB::table('departure_requests')->insert([

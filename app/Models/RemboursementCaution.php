@@ -27,6 +27,7 @@ class RemboursementCaution extends Model
         'date_demande' => 'datetime',
         'date_calcul' => 'datetime',
         'date_validation' => 'datetime',
+        'date_confirmation' => 'datetime',
         'date_rejet' => 'datetime',
         'date_versement' => 'datetime',
         'historique' => 'array',
@@ -38,7 +39,10 @@ class RemboursementCaution extends Model
     /** Décompte établi : montant calculé, à vérifier par le service. */
     public const A_VERIFIER = 'a_verifier';
 
-    /** Validé : versement ordonné. */
+    /** Montant validé par le service : l'étudiant doit valider le remboursement depuis son espace. */
+    public const A_CONFIRMER = 'a_confirmer';
+
+    /** Validé par le service puis par l'étudiant : versement ordonné. */
     public const VALIDE = 'valide';
 
     public const VERSE = 'verse';
@@ -48,25 +52,36 @@ class RemboursementCaution extends Model
     /** Retenues égales ou supérieures à la caution : rien à rembourser. */
     public const SANS_OBJET = 'sans_objet';
 
+    /** Étudiant réadmis sans avoir récupéré sa caution : elle est reportée sur le nouveau séjour (CautionResident). */
+    public const REPORTE = 'reporte';
+
     public const STATUTS = [
         self::DEMANDE => 'En attente de l’état des lieux',
         self::A_VERIFIER => 'À vérifier',
+        self::A_CONFIRMER => 'En attente de l’étudiant',
         self::VALIDE => 'Validé, à verser',
         self::VERSE => 'Remboursé',
         self::REJETE => 'Rejeté',
         self::SANS_OBJET => 'Aucun montant dû',
+        self::REPORTE => 'Caution reportée (réadmission)',
     ];
 
-    /** Modes de versement (valeurs de `paiements.methode_paiement`, énumération MySQL). */
+    /** Seul mode de versement : l'administration rembourse la caution en espèces. */
+    public const MODE_VERSEMENT = 'especes';
+
+    /** Libellés des modes (valeurs de `paiements.methode_paiement`) : affichage des dossiers antérieurs à la règle « espèces ». */
     public const MODES = [
         'orange_money' => 'Orange Money',
         'mtn_money' => 'MTN Money',
         'moov_money' => 'Moov Money',
         'virement' => 'Virement bancaire',
-        'especes' => 'Espèces (caisse du CROU)',
+        'especes' => 'Espèces',
     ];
 
     public const MODES_MOBILES = ['orange_money', 'mtn_money', 'moov_money'];
+
+    /** Dossiers en cours de traitement (montant calculé, pas encore versé). */
+    public const OUVERTS = [self::A_VERIFIER, self::A_CONFIRMER, self::VALIDE];
 
     protected static function booted(): void
     {

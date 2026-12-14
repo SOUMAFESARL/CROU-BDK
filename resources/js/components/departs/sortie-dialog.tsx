@@ -186,7 +186,7 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
 
     return (
         <Dialog open={!!resident} onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}>
-            <DialogContent className="max-w-5xl">
+            <DialogContent className="max-w-3xl">
                 {resident && (
                     <form noValidate onSubmit={(e) => (etape < ETAPES.length - 1 ? (e.preventDefault(), allerA(etape + 1)) : void enregistrer(e))} className="flex min-h-0 flex-1 flex-col">
                         <DialogHeader>
@@ -240,7 +240,6 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                                                 actif={field.value === option.value}
                                                                 onClick={() => field.onChange(option.value)}
                                                                 titre={option.label}
-                                                                description={option.description}
                                                                 icone={<Icone {...ICON} />}
                                                             />
                                                         );
@@ -248,12 +247,10 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                                 </div>
                                             )}
                                         />
-                                        {errors.etat_chambre_sortie ? (
+                                        {errors.etat_chambre_sortie && (
                                             <p role="alert" className="text-xs font-medium text-red-600">
                                                 {errors.etat_chambre_sortie.message}
                                             </p>
-                                        ) : (
-                                            <p className="text-xs text-muted">Ce statut est appliqué automatiquement à la chambre lors de la clôture du séjour.</p>
                                         )}
                                     </fieldset>
                                     {!entree && (
@@ -328,7 +325,7 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                                     '—'
                                                 ) : (
                                                     <span className={cn(preavis < preavisJours && 'font-medium text-amber-800')}>
-                                                        {preavis} jour(s) sur {preavisJours} requis{preavis < preavisJours ? ' : pénalité de préavis appliquée' : ''}
+                                                        {preavis} jour(s) sur {preavisJours} requis
                                                     </span>
                                                 ),
                                             ],

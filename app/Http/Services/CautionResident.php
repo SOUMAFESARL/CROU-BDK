@@ -2,8 +2,12 @@
 
 namespace App\Http\Services;
 
+use App\Models\AssignationChambre;
+use App\Models\DepartureRequest;
 use App\Models\DepartureSettlement;
 use App\Models\Paiement;
+use App\Models\RemboursementCaution;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Caution disponible d'un résident, calculée sur ses paiements : quel que soit l'écran d'encaissement (« Nouveau paiement »,
@@ -25,11 +29,58 @@ class CautionResident
         $verse = (float) Paiement::where('resident_id', $etudiantId)
             ->where('type_paiement', self::TYPE)->where('statut_paiement', 'valide')
             ->sum('montant');
-        $regle = (float) DepartureSettlement::where('etudiant_id', $etudiantId)
+        $precedents = DepartureSettlement::where('etudiant_id', $etudiantId)
             ->when($decompte, fn ($q) => $q->whereKeyNot($decompte->getKey())->where('created_at', '<', $decompte->created_at))
-            ->sum('caution_disponible');
+            ->get(['id_decompte', 'caution_disponible', 'impute_caution']);
+        // Caution reportée sur un nouveau séjour (réadmission sans remboursement) : seules les retenues l'ont entamée.
+        $reportes = $precedents->isNotEmpty() && Schema::hasTable('remboursements_caution')
+            ? RemboursementCaution::where('statut', RemboursementCaution::REPORTE)->whereIn('decompte_id', $precedents->pluck('id_decompte'))->pluck('decompte_id')->all()
+            : [];
+        $regle = $precedents->sum(fn (DepartureSettlement $d) => (float) (in_array($d->id_decompte, $reportes, true) ? $d->impute_caution : $d->caution_disponible));
 
         return round(max(0, $verse - $regle), 2);
+    }
+
+    /**
+     * Caution que le CROU détient encore pour l'étudiant : cautions versées, moins les remboursements effectués et les
+     * retenues imputées par les décomptes de sortie. Positive pour un résident en place ou un ancien résident qui n'a
+     * pas récupéré sa caution : à sa réadmission, aucune caution ne lui est demandée.
+     */
+    public function conservee(string $etudiantId): float
+    {
+        if (! Schema::hasTable('paiements')) {
+            return 0.0;
+        }
+        $parStatut = Paiement::where('resident_id', $etudiantId)->where('type_paiement', self::TYPE)
+            ->whereIn('statut_paiement', ['valide', 'rembourse'])
+            ->groupBy('statut_paiement')->selectRaw('statut_paiement, SUM(montant) as total')->pluck('total', 'statut_paiement');
+        $retenues = Schema::hasTable('departure_settlements')
+            ? (float) DepartureSettlement::where('etudiant_id', $etudiantId)->sum('impute_caution')
+            : 0.0;
+
+        return round(max(0, (float) ($parStatut['valide'] ?? 0) - (float) ($parStatut['rembourse'] ?? 0) - $retenues), 2);
+    }
+
+    /**
+     * Mois de caution exigés à l'entrée : en réadmission, aucun si l'étudiant n'a pas récupéré sa caution
+     * (`conservee`), sinon ceux du volet réadmission de la campagne.
+     */
+    public function moisExiges(string $volet, int $moisCampagne, ?string $etudiantId): int
+    {
+        return $volet === 'readmission' && $etudiantId && $this->conservee($etudiantId) > 0 ? 0 : $moisCampagne;
+    }
+
+    /**
+     * Nouveau séjour de l'étudiant après sa sortie (réadmission confirmée) : la caution non remboursée y est reportée.
+     */
+    public function nouveauSejour(DepartureRequest $sortie): bool
+    {
+        return AssignationChambre::where('etudiant_id', $sortie->etudiant_id)
+            ->when($sortie->assignation_id, fn ($q) => $q->where('id_assignation', '!=', $sortie->assignation_id))
+            ->where('statut', 'confirmee')
+            ->where(fn ($q) => $q->whereNull('date_fin')->orWhere('date_fin', '>', now()))
+            ->when($sortie->created_at, fn ($q) => $q->where('created_at', '>', $sortie->created_at))
+            ->exists();
     }
 
     /**

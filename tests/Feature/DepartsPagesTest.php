@@ -116,6 +116,7 @@ class DepartsPagesTest extends TestCase
         (require database_path('migrations/2026_08_10_000004_create_departure_settings_table.php'))->up();
         (require database_path('migrations/2026_08_10_000005_create_departure_requests_and_settlements.php'))->up();
         (require database_path('migrations/2026_08_31_000010_complete_departure_workflow.php'))->up();
+        (require database_path('migrations/2026_12_14_000003_supprimer_penalite_preavis.php'))->up();
         Schema::table('departure_requests', fn (Blueprint $t) => $t->string('sanction_id', 150)->nullable());
 
         DB::table('cite')->insert(['id_cite' => 'c1', 'name' => 'Cité Bondoukou']);
@@ -142,7 +143,7 @@ class DepartsPagesTest extends TestCase
             ['id_assignation' => 'a1', 'etudiant_id' => 'e1', 'chambre_id' => 'ch1', 'statut' => 'confirmee', 'date_assignation' => now()->subMonth()],
             ['id_assignation' => 'a2', 'etudiant_id' => 'e2', 'chambre_id' => 'ch2', 'statut' => 'confirmee', 'date_assignation' => now()->subMonth()],
         ]);
-        DB::table('departure_settings')->insert(['notice_days' => 30, 'late_notice_penalty' => 5000, 'unpaid_blocking_threshold' => 0, 'damage_retention_grid' => json_encode([['label' => 'Serrure', 'amount' => 7500]])]);
+        DB::table('departure_settings')->insert(['notice_days' => 30, 'unpaid_blocking_threshold' => 0, 'damage_retention_grid' => json_encode([['label' => 'Serrure', 'amount' => 7500]])]);
 
         $demande = fn (string $id, string $etudiant, string $chambre, string $statut, string $decision) => [
             'id_demande_sortie' => $id, 'etudiant_id' => $etudiant, 'assignation_id' => 'a-'.$etudiant, 'chambre_id' => $chambre,
@@ -156,7 +157,7 @@ class DepartsPagesTest extends TestCase
         ]);
         DB::table('departure_settlements')->insert([
             'id_decompte' => 's3', 'demande_sortie_id' => 'r3', 'etat_des_lieux_id' => 'edl-s', 'etudiant_id' => 'e3', 'chambre_id' => 'ch1',
-            'preavis_requis_jours' => 30, 'preavis_effectif_jours' => 10, 'penalite_preavis' => 5000, 'total_retenues' => 5000,
+            'preavis_requis_jours' => 30, 'preavis_effectif_jours' => 10, 'total_retenues' => 5000,
             'impute_caution' => 5000, 'caution_disponible' => 20000, 'caution_a_restituer' => 15000,
         ]);
         DB::table('etat_des_lieux')->insert([
@@ -220,7 +221,7 @@ class DepartsPagesTest extends TestCase
         $this->assertSame('entree', $props['inspections'][0]['type']);
         $this->assertStringEndsWith('/etat-des-lieux/edl-e/pdf', $props['inspections'][0]['pdf']);
         $this->assertNotNull($props['urls']['store']);
-        $this->assertCount(7, $props['modesRestitution']);
+        $this->assertArrayNotHasKey('modesRestitution', $props);
         // Liste des états des lieux affichée en premier onglet de la page.
         $edl = collect($props['etatsDesLieux']['residents'])->keyBy('id');
         $this->assertSame('r2', $edl['e2']['demande']['id']);
@@ -263,7 +264,7 @@ class DepartsPagesTest extends TestCase
         $props = $this->page(DepartureSettingController::class, 'edit', 'Admin/Hebergement/Departs/Parametres');
 
         $this->assertSame(30, $props['settings']['notice_days']);
-        $this->assertSame(5000.0, (float) $props['settings']['late_notice_penalty']);
+        $this->assertArrayNotHasKey('late_notice_penalty', $props['settings']);
         $this->assertEquals([['label' => 'Serrure', 'amount' => 7500]], $props['settings']['damage_retention_grid']);
         $this->assertNotNull($props['urls']['update']);
     }
@@ -273,10 +274,37 @@ class DepartsPagesTest extends TestCase
         $reponse = $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => now()->addDays(40)->toDateString(), 'motif' => 'stage']);
 
         $this->assertInstanceOf(RedirectResponse::class, $reponse);
-        $this->assertSame('Demande de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame("Libération de chambre enregistrée. L'état des lieux de sortie peut être réalisé.", session('success'));
         // La demande en attente de l'étudiant est remplacée (une seule demande ouverte).
         $this->assertSame(1, DepartureRequest::where('etudiant_id', 'e2')->where('statut', 'en_attente')->count());
         $this->assertSame('stage', DepartureRequest::where('etudiant_id', 'e2')->value('motif'));
+        // Libération saisie par l'administration : approuvée d'office, aucune décision attendue.
+        $liberation = DepartureRequest::where('etudiant_id', 'e2')->where('statut', 'en_attente')->first();
+        $this->assertSame('approuvee', $liberation->decision);
+        $this->assertNotNull($liberation->date_decision);
+    }
+
+    public function test_migration_approuve_les_anciennes_liberations_saisies_par_l_administration(): void
+    {
+        Schema::create('users', fn (Blueprint $t) => $t->string('id_user')->primary());
+        DB::table('users')->insert(['id_user' => 'admin-1']);
+        // r1 : saisie par un administrateur ; r5 : demande de l'étudiant lui-même ; r6 : auteur inconnu.
+        DB::table('departure_requests')->where('id_demande_sortie', 'r1')->update(['created_by' => 'admin-1']);
+        DB::table('departure_requests')->insert([
+            ['id_demande_sortie' => 'r5', 'etudiant_id' => 'e3', 'assignation_id' => 'a-e3', 'chambre_id' => 'ch1', 'date_demande' => '2026-10-01',
+                'date_sortie_prevue' => '2026-11-15', 'motif' => 'stage', 'statut' => 'en_attente', 'decision' => 'en_attente', 'created_by' => 'e3'],
+            ['id_demande_sortie' => 'r6', 'etudiant_id' => 'e4', 'assignation_id' => 'a-e4', 'chambre_id' => 'ch1', 'date_demande' => '2026-10-01',
+                'date_sortie_prevue' => '2026-11-15', 'motif' => 'stage', 'statut' => 'en_attente', 'decision' => 'en_attente', 'created_by' => null],
+        ]);
+
+        (require database_path('migrations/2026_12_14_000004_approuver_liberations_chambre_admin.php'))->up();
+
+        $r1 = DB::table('departure_requests')->where('id_demande_sortie', 'r1')->first();
+        $this->assertSame('approuvee', $r1->decision);
+        $this->assertSame('admin-1', $r1->traite_par);
+        $this->assertNotNull($r1->date_decision);
+        $this->assertSame('en_attente', DB::table('departure_requests')->where('id_demande_sortie', 'r5')->value('decision'));
+        $this->assertSame('en_attente', DB::table('departure_requests')->where('id_demande_sortie', 'r6')->value('decision'));
     }
 
     /** Ajoute un résident en séjour (e4) dans la chambre ch1 : deux occupants. */
@@ -299,7 +327,7 @@ class DepartsPagesTest extends TestCase
 
         $this->action('storeDepartureRequest', ['portee' => 'chambre', 'chambre_id' => 'ch1', 'date_sortie_prevue' => $date, 'motif' => 'autre']);
 
-        $this->assertSame('2 demandes de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame("2 libérations de chambre enregistrées. L'état des lieux de sortie peut être réalisé.", session('success'));
         // e1 avait déjà une demande en attente : elle est remplacée ; e2 (autre chambre) n'est pas concerné.
         $this->assertSame($date, $this->demandesEnAttente()['e1']);
         $this->assertSame($date, $this->demandesEnAttente()['e4']);
@@ -315,7 +343,7 @@ class DepartsPagesTest extends TestCase
 
         $this->action('storeDepartureRequest', ['portee' => 'etage', 'batiment_id' => 'b1', 'niveau' => '1', 'date_sortie_prevue' => $date, 'motif' => 'autre']);
 
-        $this->assertSame('Demande de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame("Libération de chambre enregistrée. L'état des lieux de sortie peut être réalisé.", session('success'));
         $this->assertSame($date, $this->demandesEnAttente()['e2']);
         $this->assertSame('2026-11-15', $this->demandesEnAttente()['e1']);
         $this->assertArrayNotHasKey('e4', $this->demandesEnAttente());
@@ -327,13 +355,13 @@ class DepartsPagesTest extends TestCase
         $date = now()->addDays(15)->toDateString();
 
         $this->action('storeDepartureRequest', ['portee' => 'batiment', 'batiment_id' => 'b1', 'date_sortie_prevue' => $date, 'motif' => 'fin_etudes']);
-        $this->assertSame('3 demandes de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame("3 libérations de chambre enregistrées. L'état des lieux de sortie peut être réalisé.", session('success'));
         $this->assertSame(['e1' => $date, 'e2' => $date, 'e4' => $date], $this->demandesEnAttente());
 
         DB::table('etudiants')->insert(['id_etudiant' => 'e5', 'name' => 'Aya N’Guessan']);
         DB::table('assignation_chambres')->insert(['id_assignation' => 'a5', 'etudiant_id' => 'e5', 'chambre_id' => 'ch3', 'statut' => 'confirmee', 'date_assignation' => now()->subMonth()]);
         $this->action('storeDepartureRequest', ['portee' => 'cite', 'cite_id' => 'c2', 'date_sortie_prevue' => $date, 'motif' => 'autre']);
-        $this->assertSame('Demande de sortie et préavis enregistrés.', session('success'));
+        $this->assertSame("Libération de chambre enregistrée. L'état des lieux de sortie peut être réalisé.", session('success'));
         $this->assertSame('ch3', DepartureRequest::where('etudiant_id', 'e5')->value('chambre_id'));
     }
 

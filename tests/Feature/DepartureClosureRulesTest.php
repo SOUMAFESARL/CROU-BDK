@@ -11,7 +11,7 @@ class DepartureClosureRulesTest extends \Tests\Support\DossierTestCase
 {
     private function settings(): DepartureSetting
     {
-        return new DepartureSetting(['notice_days'=>30,'late_notice_penalty'=>5000,
+        return new DepartureSetting(['notice_days'=>30,
             'unpaid_blocking_threshold'=>10000,
             'damage_retention_grid'=>[['label'=>'Serrure','amount'=>7500]]]);
     }
@@ -24,17 +24,18 @@ class DepartureClosureRulesTest extends \Tests\Support\DossierTestCase
             ]],
         ],9999);
         $this->assertSame(14,$result['preavis_effectif_jours']);
-        $this->assertSame(5000.0,$result['penalite_preavis']);
+        $this->assertArrayNotHasKey('penalite_preavis',$result);
+        $this->assertArrayNotHasKey('late_notice_penalty',$result['parametres']);
         $this->assertSame(7500.0,$result['retenues_degradations'][0]['amount']);
         $this->assertCount(1,$result['retenues_degradations']);
         $this->assertSame(10000.0,$result['parametres']['unpaid_blocking_threshold']);
         $this->assertSame(9999.0,$result['impayes_constates']);
     }
-    public function test_full_notice_does_not_trigger_penalty(): void
+    public function test_short_notice_no_longer_adds_any_retention(): void
     {
-        $result=app(DepartureClosureRules::class)->evaluate($this->settings(),'2026-09-01','2026-10-01',[],0);
-        $this->assertSame(30,$result['preavis_effectif_jours']);
-        $this->assertEquals(0,$result['penalite_preavis']);
+        $result=app(DepartureClosureRules::class)->evaluate($this->settings(),'2026-09-01','2026-09-03',[],0);
+        $this->assertSame(2,$result['preavis_effectif_jours']);
+        $this->assertSame([],$result['retenues_degradations']);
     }
     public function test_unpaid_amount_at_threshold_blocks_closure(): void
     {
@@ -46,10 +47,28 @@ class DepartureClosureRulesTest extends \Tests\Support\DossierTestCase
         $settings=$this->settings();
         $settings->unpaid_blocking_threshold=0;
         $settings->notice_days=7;
-        $settings->late_notice_penalty=2000;
         $result=app(DepartureClosureRules::class)->evaluate($settings,'2026-09-01','2026-09-05',[],20000);
-        $this->assertSame(2000.0,$result['penalite_preavis']);
         $this->assertSame(7,$result['parametres']['notice_days']);
+    }
+    public function test_migration_removes_notice_penalties_from_unrefunded_settlements(): void
+    {
+        (require database_path('migrations/2026_08_10_000004_create_departure_settings_table.php'))->up();
+        (require database_path('migrations/2026_08_10_000005_create_departure_requests_and_settlements.php'))->up();
+        (require database_path('migrations/2026_08_31_000010_complete_departure_workflow.php'))->up();
+        $decompte=fn(string $id,array $champs)=>['id_decompte'=>$id,'etat_des_lieux_id'=>'edl-'.$id,'etudiant_id'=>'student','chambre_id'=>'room',
+            'penalite_preavis'=>5000,'total_retenues'=>12500,'total_degradations'=>7500,'caution_disponible'=>10000,
+            'impute_caution'=>10000,'caution_a_restituer'=>0,'solde_debiteur'=>2500]+$champs;
+        DB::table('departure_settlements')->insert([
+            $decompte('ouvert',['date_restitution'=>null]),
+            $decompte('restitue',['date_restitution'=>now()]),
+        ]);
+        (require database_path('migrations/2026_12_14_000003_supprimer_penalite_preavis.php'))->up();
+        $this->assertFalse(Schema::hasColumn('departure_settlements','penalite_preavis'));
+        $this->assertFalse(Schema::hasColumn('departure_settings','late_notice_penalty'));
+        $ouvert=DB::table('departure_settlements')->where('id_decompte','ouvert')->first();
+        $this->assertEquals([7500,7500,2500,0],[(float)$ouvert->total_retenues,(float)$ouvert->impute_caution,(float)$ouvert->caution_a_restituer,(float)$ouvert->solde_debiteur]);
+        // Caution déjà restituée : le décompte n'est pas modifié.
+        $this->assertEquals(12500,(float)DB::table('departure_settlements')->where('id_decompte','restitue')->value('total_retenues'));
     }
     private function exitSchema(): void
     {

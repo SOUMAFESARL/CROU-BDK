@@ -20,7 +20,6 @@ class DepartureSettingController extends Controller
         return Inertia::render('Admin/Hebergement/Departs/Parametres', [
             'settings' => [
                 'notice_days' => (int) $settings->notice_days,
-                'late_notice_penalty' => (float) $settings->late_notice_penalty,
                 'unpaid_blocking_threshold' => (float) $settings->unpaid_blocking_threshold,
                 'damage_retention_grid' => collect($settings->damage_retention_grid ?? [])
                     ->map(fn ($rule) => is_array($rule)
@@ -40,7 +39,6 @@ class DepartureSettingController extends Controller
     {
         $data = $request->validate([
             'notice_days'=>'required|integer|min:0|max:365',
-            'late_notice_penalty'=>'required|numeric|min:0',
             'unpaid_blocking_threshold'=>'required|numeric|min:0',
             'damage_labels'=>'nullable|array',
             'damage_labels.*'=>'nullable|string|max:255',
@@ -52,7 +50,6 @@ class DepartureSettingController extends Controller
         })->filter(fn($item)=>$item['label']!=='')->values()->all();
         DepartureSetting::current()->update([
             'notice_days'=>$data['notice_days'],
-            'late_notice_penalty'=>$data['late_notice_penalty'],
             'unpaid_blocking_threshold'=>$data['unpaid_blocking_threshold'],
             'damage_retention_grid'=>$grid,
             'updated_by'=>getInfoAdmin()->users->id_user ?? null,

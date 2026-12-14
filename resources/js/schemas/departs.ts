@@ -55,13 +55,6 @@ export const refusSchema = z.object({
 
 export type Refus = z.infer<typeof refusSchema>;
 
-/** Restitution de la caution après clôture (`restituerCaution`). */
-export const restitutionSchema = z.object({
-    methode_paiement: z.string().min(1, 'Choisissez le mode de restitution.'),
-});
-
-export type Restitution = z.infer<typeof restitutionSchema>;
-
 /** Signature par le CROU de l'état des lieux d'entrée établi par l'étudiant (`updateEdl`). */
 export const signatureEntreeSchema = z.object({
     verifie: z.literal(true, 'Confirmez avoir vérifié le constat avec l’étudiant.'),
@@ -74,9 +67,9 @@ export const signatureEntreeSchema = z.object({
 export type SignatureEntree = z.infer<typeof signatureEntreeSchema>;
 
 export const ETATS_CHAMBRE = [
-    { value: 'disponible', label: 'Disponible', description: 'La chambre est remise en location.' },
-    { value: 'maintenance', label: 'Maintenance', description: 'Une intervention est nécessaire avant la remise en location.' },
-    { value: 'hors_service', label: 'Hors service', description: 'La chambre devient indisponible.' },
+    { value: 'disponible', label: 'Disponible' },
+    { value: 'maintenance', label: 'Maintenance' },
+    { value: 'hors_service', label: 'Hors service' },
 ] as const;
 
 /** État des lieux de sortie établi par le CROU (`storeEdl`) : clôture le séjour. */
@@ -115,7 +108,6 @@ export const parametresSchema = z
             .min(1, 'Indiquez la durée du préavis.')
             .regex(/^\d+$/, 'Saisissez un nombre de jours entier.')
             .refine((v) => Number(v) <= 365, '365 jours maximum.'),
-        late_notice_penalty: montant('Indiquez le montant de la pénalité (0 pour aucune).'),
         unpaid_blocking_threshold: montant('Indiquez le seuil d’impayés (0 pour ne jamais bloquer).'),
         grille: z.array(
             z.object({

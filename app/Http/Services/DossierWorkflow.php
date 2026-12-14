@@ -282,7 +282,9 @@ class DossierWorkflow
                 $conditions = app(Eligibilite\CriteresCampagne::class)
                     ->conditionsFinancieres($campaign, $nouveauResident ? 'admission' : 'readmission');
                 if (!$nouveauResident) {
-                    $conditions['caution_mois'] = 0;
+                    // Réadmission : pas de caution si l'étudiant n'a pas récupéré la sienne, sinon celle du volet réadmission.
+                    $conditions['caution_mois'] = app(CautionResident::class)
+                        ->moisExiges('readmission', $conditions['caution_mois'], (string) $student->getKey());
                 }
                 $assignment->conditionsAdmissionDirecte = $conditions;
             }
