@@ -21,7 +21,7 @@ class EtudiantMenu
     public const SECTIONS_REACT = ['dashboard', 'chambre', 'paiements', 'maintenance', 'etat-lieux', 'demandes', 'annonce', 'incidents', 'carte-interactive'];
 
     /**
-     * @return list<array{label: string, items: list<array{label: string, icon: string, href: string, active: bool, page: ?string, react: bool}>}>
+     * @return list<array{label: string, items: list<array{label: string, icon: string, href: string, active: bool, page: ?string, react: bool, badge: int}>}>
      */
     public function groupes(Request $request): array
     {
@@ -29,7 +29,7 @@ class EtudiantMenu
         if (self::jamaisLoge($request->user('etudiant'))) {
             return [['label' => 'Principal', 'items' => [[
                 'label' => 'Tableau de bord', 'icon' => 'layout-dashboard', 'href' => route('etudiants.dashboard'),
-                'page' => 'dashboard', 'react' => true, 'active' => $request->routeIs('etudiants.dashboard'),
+                'page' => 'dashboard', 'react' => true, 'active' => $request->routeIs('etudiants.dashboard'), 'badge' => 0,
             ]]]];
         }
 
@@ -49,7 +49,7 @@ class EtudiantMenu
                 ['label' => 'Demandes', 'icon' => 'file-pen-line', 'page' => 'demandes', 'href' => $sectionUrl('demandes')],
                 ['label' => 'État des lieux', 'icon' => 'clipboard-check', 'page' => 'etat-lieux', 'href' => $sectionUrl('etat-lieux')],
                 ['label' => 'Mes loyers', 'icon' => 'credit-card', 'page' => 'paiements', 'href' => $sectionUrl('paiements')],
-                ['label' => 'Annonces', 'icon' => 'megaphone', 'page' => 'annonce', 'href' => $sectionUrl('annonce')],
+                ['label' => 'Annonces', 'icon' => 'megaphone', 'page' => 'annonce', 'href' => $sectionUrl('annonce'), 'badge' => $this->annoncesNonLues($request->user('etudiant'))],
                 ['label' => 'Maintenance', 'icon' => 'wrench', 'page' => 'maintenance', 'href' => $sectionUrl('maintenance')],
                 // Sanctions appliquées à l'étudiant et signalement d'incidents.
                 ['label' => 'Conduite et signalements', 'icon' => 'triangle-alert', 'page' => 'incidents', 'href' => $sectionUrl('incidents')],
@@ -72,11 +72,18 @@ class EtudiantMenu
                     'active' => isset($item['page'])
                         ? $section === $item['page']
                         : $request->routeIs(...$item['routes']),
+                    'badge' => $item['badge'] ?? 0,
                 ], $items),
             ];
         }
 
         return $resultat;
+    }
+
+    /** Badge « Annonces » ; le menu est sur toutes les pages : une erreur de comptage ne doit pas les bloquer. */
+    private function annoncesNonLues(?Etudiant $etudiant): int
+    {
+        return $etudiant ? (int) rescue(fn () => app(EtudiantAnnonces::class)->nonLues($etudiant), 0) : 0;
     }
 
     /**

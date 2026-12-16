@@ -38,6 +38,9 @@ class Annonce extends Model
         'deleted_by'
     ];
 
+    /** Réservée à l'espace étudiant web : la réponse de l'API mobile (modèle sérialisé) reste inchangée. */
+    protected $hidden = ['date_modification'];
+
     protected $casts = [
         'canaux' => 'array',
         'audience_cible' => 'array',
@@ -45,6 +48,7 @@ class Annonce extends Model
         'date_publication' => 'datetime',
         'date_expiration' => 'datetime',
         'date_planification' => 'datetime',
+        'date_modification' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime',
@@ -63,6 +67,9 @@ class Annonce extends Model
     const PRIORITES = ['normale', 'haute', 'urgente'];
     const CANAUX = ['flux', 'sms', 'email'];
     const AUDIENCES = ['all', 'cite', 'batiment', 'chambre', 'specific'];
+
+    /** Champs lus par l'étudiant : les changer après publication marque l'annonce « Modifiée ». */
+    const CHAMPS_AFFICHES = ['titre', 'contenu', 'priorite', 'date_expiration', 'pieces_jointes'];
 
     /**
      * Boot du modèle
@@ -85,6 +92,10 @@ class Annonce extends Model
     {
         static::saving(function ($annonce) {
             if ($annonce->statut === 'publie' && !$annonce->date_publication) $annonce->date_publication = now();
+            // Déjà publiée (même repassée en brouillon depuis) : des étudiants ont pu lire la version précédente.
+            if ($annonce->exists && $annonce->getOriginal('date_publication')?->isPast() && $annonce->isDirty(self::CHAMPS_AFFICHES)) {
+                $annonce->date_modification = now();
+            }
         });
         static::saved(function ($annonce) {
             if ($annonce->statut === 'publie' && ($annonce->wasRecentlyCreated || $annonce->wasChanged('statut'))) {
@@ -224,6 +235,12 @@ class Annonce extends Model
     public function getEstExpireeAttribute()
     {
         return $this->date_expiration && $this->date_expiration < now();
+    }
+
+    /** Modifiée depuis sa publication (une nouvelle publication remet la date de publication à jour). */
+    public function getEstModifieeAttribute(): bool
+    {
+        return $this->date_modification && (! $this->date_publication || $this->date_modification->gte($this->date_publication));
     }
 
     /**

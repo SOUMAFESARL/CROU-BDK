@@ -33,6 +33,8 @@ export interface EtudiantMenuItem extends MenuLink {
     page: string | null;
     /** Section servie par une page Inertia (EtudiantMenu::SECTIONS_REACT). */
     react: boolean;
+    /** Nombre d'éléments à lire (annonces non lues), 0 = pas de badge. */
+    badge: number;
 }
 
 export interface EtudiantMenuGroup {

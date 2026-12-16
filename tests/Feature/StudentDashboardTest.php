@@ -9,6 +9,7 @@ use App\Models\Chambre;
 use App\Models\Cite;
 use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
+use App\Models\Lit;
 use App\Models\User;
 use App\Services\EtudiantDashboard;
 use Illuminate\Database\Schema\Blueprint;
@@ -56,7 +57,8 @@ class StudentDashboardTest extends TestCase
             ->setRelation('typeChambre', null)
             ->setRelation('cite', null);
         $assignation = (new AssignationChambre(['id_assignation' => 'stay', 'campagne_id' => 'campaign', 'statut' => 'confirmee', 'date_assignation' => '2026-09-01']))
-            ->setRelation('chambre', $chambre);
+            ->setRelation('chambre', $chambre)
+            ->setRelation('lit', new Lit(['numero' => 2]));
 
         $props = app(EtudiantDashboard::class)->props(
             $this->etudiant($demande, [$assignation]),
@@ -70,6 +72,7 @@ class StudentDashboardTest extends TestCase
         $this->assertSame([], $props['resident']['infos']['telephones']);
         $this->assertSame(['code' => 'Acceptée', 'libelle' => 'Acceptée', 'ton' => 'green'], $props['statut']);
         $this->assertSame('B12', $props['resident']['chambre']);
+        $this->assertSame('Lit 2', $props['resident']['lit']);
         $this->assertSame('Bâtiment B', $props['resident']['batiment']);
         $this->assertSame(2, $props['resident']['nbImpayes']);
         $this->assertStringContainsString('30 000', $props['resident']['resteAPayer']);

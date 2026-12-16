@@ -32,6 +32,7 @@ return [
         'admin.hebergement.annonce.destroy' => 'hebergement.annonces.delete',
         'admin.hebergement.annonce.edit' => 'hebergement.annonces.update',
         'admin.hebergement.annonce.index' => 'hebergement.annonces.view',
+        'admin.hebergement.annonce.piece-jointe' => 'hebergement.annonces.view',
         'admin.hebergement.annonce.publish' => 'hebergement.annonces.validate',
         'admin.hebergement.annonce.show' => 'hebergement.annonces.view',
         'admin.hebergement.annonce.store' => 'hebergement.annonces.create',

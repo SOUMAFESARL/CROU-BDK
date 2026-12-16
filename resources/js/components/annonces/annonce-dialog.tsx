@@ -366,9 +366,6 @@ export function AnnonceDialog({ open, onClose, annonce, urlStore, audiences, cib
                                         <Input id="an-date_planifiee" type="datetime-local" min={maintenantLocal()} invalid={!!errors.date_planifiee} {...register('date_planifiee')} />
                                     </Field>
                                 )}
-                                {modification && annonce?.statut === 'publie' && (
-                                    <Encadre ton="warning">Cette annonce est déjà publiée : le titre et le texte envoyés lors de la première diffusion ne sont pas renvoyés.</Encadre>
-                                )}
                             </>
                         )}
 
@@ -388,7 +385,6 @@ export function AnnonceDialog({ open, onClose, annonce, urlStore, audiences, cib
                                     <p className="text-base font-medium text-gray-900">{v.titre}</p>
                                     <RichTextView html={v.contenu} className="mt-1" />
                                 </div>
-                                {v.statut === 'publie' && <Encadre ton="warning">Les messages partiront dès l’enregistrement. « Accepté » signifie accepté par le transport, pas lu.</Encadre>}
                             </>
                         )}
                     </DialogBody>

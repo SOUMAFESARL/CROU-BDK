@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { CalendarDays, Eye, Megaphone, Paperclip, Pencil, Plus, Search, Send, Trash2, User, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AnnonceDialog, CANAUX, PRIORITES_ANNONCE, type AnnonceModifiable, type Cibles } from '@/components/annonces/annonce-dialog';
+import { PiecesJointes, type PieceJointe } from '@/components/annonces/piece-jointe';
 import { DataTablePagination } from '@/components/data-table/data-table-pagination';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
@@ -30,7 +31,7 @@ type Annonce = AnnonceModifiable & {
     envois: { acceptes: number; en_attente: number; echecs: number };
     vues: number;
     reactions: number;
-    pieces_jointes: string[];
+    pieces_jointes: PieceJointe[];
     urls: { update: string | null; publish: string | null; destroy: string | null };
 };
 
@@ -263,20 +264,7 @@ export default function AnnoncesIndex({ annonces, stats, filters, audiences, cib
                             </header>
                             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5">
                                 <RichTextView html={detail.contenu} />
-                                {detail.pieces_jointes.length > 0 && (
-                                    <div>
-                                        <h3 className="mb-1.5 text-sm font-medium text-gray-900">Pièces jointes</h3>
-                                        <ul className="space-y-1">
-                                            {detail.pieces_jointes.map((url, index) => (
-                                                <li key={url}>
-                                                    <a href={url} target="_blank" rel="noopener" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
-                                                        <Paperclip className="size-4" aria-hidden /> Pièce jointe {index + 1}
-                                                    </a>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                )}
+                                <PiecesJointes pieces={detail.pieces_jointes} />
                                 <Lignes
                                     lignes={[
                                         ['Créée le', dateHeure(detail.date_creation)],

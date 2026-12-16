@@ -162,6 +162,7 @@ class EtudiantDashboard
 
         return [
             'chambre' => $chambre?->numero_chambre,
+            'lit' => $assignation->lit?->numero ? 'Lit '.$assignation->lit->numero : null,
             'batiment' => $chambre?->batiment?->name,
             'loyer' => formatSystemAmount($chambre?->typeChambre?->montant ?? 0),
             'resteAPayer' => formatSystemAmount((float) ($stats['total_impayes'] ?? 0) + $nonFactures['montant']),

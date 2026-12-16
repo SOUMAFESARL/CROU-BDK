@@ -9,6 +9,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /** Page React « Annonces » de l'espace étudiant (Etudiant/Annonces, `?section=annonce`). */
@@ -65,6 +66,8 @@ class StudentAnnouncementsPageTest extends TestCase
         });
 
         (require database_path('migrations/2026_10_23_000001_create_annonce_likes.php'))->up();
+        (require database_path('migrations/2026_12_16_000002_create_annonce_lectures.php'))->up();
+        (require database_path('migrations/2026_12_16_000003_add_date_modification_to_annonces.php'))->up();
 
         DB::table('users')->insert(['id_user' => 'admin', 'code' => 'ADM1', 'name' => 'Service hébergement']);
         DB::table('etudiants')->insert([['id_etudiant' => 'a'], ['id_etudiant' => 'b']]);
@@ -98,35 +101,33 @@ class StudentAnnouncementsPageTest extends TestCase
 
         $props = $this->props();
 
-        $this->assertSame(['toutes' => 3, 'urgente' => 1, 'haute' => 1, 'normale' => 1, 'nouvelles' => 2], $props['compteurs']);
+        $this->assertSame(['toutes' => 3, 'lues' => 0, 'nonLues' => 3], $props['compteurs']);
         $this->assertSame(['urgent', 'ciblee', 'ancienne'], array_column($props['annonces'], 'id'));
         $urgente = $props['annonces'][0];
         $this->assertSame(['cle' => 'urgente', 'libelle' => 'Urgente', 'ton' => 'danger'], $urgente['priorite']);
         $this->assertSame('Coupure d’eau demain de 8h à 12h', str_replace("\u{a0}", ' ', $urgente['extrait']));
-        $this->assertSame('Service hébergement', $urgente['auteur']);
-        $this->assertTrue($urgente['nouvelle']);
-        $this->assertFalse($props['annonces'][2]['nouvelle']);
-        $this->assertSame([['url' => 'https://cdn.test/annonce/planning.pdf', 'nom' => 'planning.pdf']], $urgente['piecesJointes']);
+        // Canaux de diffusion et auteur ne sont pas communiqués à l'étudiant.
+        $this->assertArrayNotHasKey('auteur', $urgente);
+        $this->assertArrayNotHasKey('canaux', $urgente);
+        $this->assertSame([['url' => route('etudiants.annonce.piece-jointe', ['urgent', 0]), 'nom' => 'planning.pdf', 'image' => false]], $urgente['piecesJointes']);
         $this->assertSame(3, $props['pagination']['total']);
         $this->assertNull($props['selection']);
     }
 
-    public function test_channel_and_priority_filters_search_and_shared_link(): void
+    public function test_priority_filter_search_and_shared_link(): void
     {
         $this->annonce('urgent', ['priorite' => 'urgente', 'titre' => 'Coupure d’eau', 'canaux' => json_encode(['flux', 'sms'])]);
         $this->annonce('fete', ['priorite' => 'haute', 'titre' => 'Fête de la résidence', 'contenu' => '<p>Rendez-vous au 100% foyer</p>']);
         $this->annonce('autre-etudiant', ['audience' => 'specific', 'audience_cible' => json_encode(['etudiants' => ['b']])]);
 
         $props = $this->props();
-        $this->assertSame(['flux', 'sms', 'email', 'push'], array_column($props['canaux'], 'cle'));
         $this->assertSame(['Normale', 'Haute', 'Urgente'], array_column($props['priorites'], 'libelle'));
-        $this->assertSame(['Flux d’actualité', 'SMS'], $props['annonces'][0]['canaux']);
         $this->assertSame('Haute', $props['annonces'][1]['priorite']['libelle']);
 
-        $this->assertSame(['urgent'], array_column($this->props(['canal' => 'sms'])['annonces'], 'id'));
         $this->assertSame(['urgent'], array_column($this->props(['priorite' => 'urgente'])['annonces'], 'id'));
-        $this->assertSame([], $this->props(['canal' => 'sms', 'priorite' => 'haute'])['annonces']);
-        $this->assertSame(['canal' => '', 'priorite' => '', 'search' => ''], $this->props(['canal' => 'fax', 'priorite' => 'max'])['filtres']);
+        $this->assertSame(['priorite' => '', 'search' => ''], $this->props(['priorite' => 'max'])['filtres']);
+        // Plus de filtre par canal : un ancien lien `?canal=` affiche toutes les annonces.
+        $this->assertCount(2, $this->props(['canal' => 'sms'])['annonces']);
 
         $recherche = $this->props(['search' => '  fête  ']);
         $this->assertSame('fête', $recherche['filtres']['search']);
@@ -168,6 +169,100 @@ class StudentAnnouncementsPageTest extends TestCase
         } catch (\Illuminate\Validation\ValidationException) {
             $this->assertDatabaseCount('annonce_likes', 0);
         }
+    }
+
+    public function test_list_dates_are_short_like_a_mailbox(): void
+    {
+        $this->travelTo('2026-12-16 18:00:00');
+        $this->annonce('jour', ['date_publication' => '2026-12-16 14:37:00']);
+        $this->annonce('annee', ['date_publication' => '2026-12-05 09:00:00']);
+        $this->annonce('passee', ['date_publication' => '2025-11-03 09:00:00']);
+
+        $this->assertSame(['14:37', '5 déc.', '03/11/2025'], array_column($this->props()['annonces'], 'dateCourte'));
+    }
+
+    public function test_announcements_modified_after_publication_are_flagged(): void
+    {
+        $this->annonce('modifiee', ['date_publication' => '2026-12-05 09:00:00', 'date_modification' => '2026-12-06 10:30:00']);
+        $this->annonce('inchangee', ['date_publication' => '2026-12-04 09:00:00']);
+        $this->annonce('republiee', ['date_publication' => '2026-12-03 09:00:00', 'date_modification' => '2026-12-02 10:30:00']);
+        $this->travelTo('2026-12-16 18:00:00');
+
+        $this->assertSame([formatDateFr('2026-12-06').' à 10:30', null, null], array_column($this->props()['annonces'], 'modifieeLe'));
+    }
+
+    public function test_attached_images_are_displayed_only_to_the_students_concerned(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('annonce/affiche.JPG', 'contenu-image');
+        $pieces = ['/annonce/affiche.JPG', '/annonce/absent.pdf', 'https://cdn.test/annonce/externe.png'];
+        $this->annonce('info', ['pieces_jointes' => json_encode($pieces)]);
+        // Anciennes annonces : liste encodée deux fois.
+        $this->annonce('ancienne', ['pieces_jointes' => json_encode(json_encode(['/annonce/affiche.JPG'])), 'date_publication' => now()->subDays(3)]);
+        $this->annonce('autre-etudiant', ['pieces_jointes' => json_encode($pieces), 'audience' => 'specific', 'audience_cible' => json_encode(['etudiants' => ['b']])]);
+
+        $annonces = $this->props()['annonces'];
+        $this->assertSame([true, false, true], array_column($annonces[0]['piecesJointes'], 'image'));
+        $this->assertSame(['affiche.JPG'], array_column($annonces[1]['piecesJointes'], 'nom'));
+
+        $this->actingAs(Etudiant::findOrFail('a'), 'etudiant');
+        $url = fn (string $annonce, int $index) => route('etudiants.annonce.piece-jointe', [$annonce, $index]);
+        $this->assertSame('contenu-image', $this->get($url('info', 0))->assertOk()->streamedContent());
+        $this->get($url('info', 1))->assertNotFound();
+        $this->get($url('info', 2))->assertRedirect('https://cdn.test/annonce/externe.png');
+        $this->get($url('info', 3))->assertNotFound();
+        $this->get($url('autre-etudiant', 0))->assertNotFound();
+    }
+
+    public function test_unread_count_decreases_when_an_announcement_is_opened(): void
+    {
+        $this->annonce('info');
+        $this->annonce('ciblee', ['audience' => 'specific', 'audience_cible' => json_encode(['etudiants' => ['a']])]);
+        $this->annonce('autre-etudiant', ['audience' => 'specific', 'audience_cible' => json_encode(['etudiants' => ['b']])]);
+        $this->annonce('expiree', ['date_expiration' => now()->subHour()]);
+        $service = app(EtudiantAnnonces::class);
+        [$a, $b] = [Etudiant::findOrFail('a'), Etudiant::findOrFail('b')];
+
+        $this->assertSame([2, 2], [$service->nonLues($a), $service->nonLues($b)]);
+        $this->assertSame([false, false], array_column($this->props()['annonces'], 'lue'));
+
+        $service->marquerLue($a, 'info');
+        $service->marquerLue($a, 'info');
+        $this->assertDatabaseCount('annonce_lectures', 1);
+        // La lecture est propre à chaque étudiant.
+        $this->assertSame([1, 2], [$service->nonLues($a), $service->nonLues($b)]);
+        $annonce = collect($this->props()['annonces'])->firstWhere('id', 'info');
+        $this->assertTrue($annonce['lue']);
+        $this->assertSame(['toutes' => 2, 'lues' => 1, 'nonLues' => 1], $this->props()['compteurs']);
+        $this->assertSame(route('etudiants.annonce.lecture', 'info'), $annonce['urlLecture']);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $service->marquerLue($a, 'autre-etudiant');
+    }
+
+    public function test_menu_badge_shows_unread_announcements(): void
+    {
+        $this->annonce('info');
+        $this->annonce('urgent', ['priorite' => 'urgente']);
+        $this->mock(\App\Http\Services\NouvelleDemandeService::class)->shouldReceive('estDejaResident')->andReturn(true);
+        $etudiant = Etudiant::findOrFail('a');
+        $badges = function () use ($etudiant) {
+            $requete = Request::create('/etudiant/dashboard');
+            $requete->setUserResolver(fn () => $etudiant);
+
+            return collect(app(EtudiantMenu::class)->groupes($requete))->flatMap(fn ($groupe) => $groupe['items'])->pluck('badge', 'label');
+        };
+
+        $this->assertSame(2, $badges()['Annonces']);
+        $this->assertSame(2, $badges()->sum());
+
+        // Ouverture d'une annonce depuis la page : appel en arrière-plan, sans rechargement.
+        $this->actingAs($etudiant, 'etudiant')->postJson(route('etudiants.annonce.lecture', 'info'))->assertNoContent();
+        $this->assertSame(1, $badges()['Annonces']);
+
+        // Table absente (migration pas encore passée) : le menu reste disponible, sans badge.
+        Schema::drop('annonce_lectures');
+        $this->assertSame(0, $badges()['Annonces']);
     }
 
     public function test_section_is_served_by_react(): void

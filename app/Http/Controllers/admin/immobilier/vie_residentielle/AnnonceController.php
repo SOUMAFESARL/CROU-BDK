@@ -5,6 +5,7 @@ namespace App\Http\Controllers\admin\immobilier\vie_residentielle;
 use Inertia\Inertia;
 use Illuminate\Support\Str;
 use App\Services\AdminAccess;
+use App\Services\AnnoncePiecesJointes;
 use App\Models\Etudiant;
 use App\Models\Chambre;
 use App\Models\Batiment;
@@ -86,7 +87,7 @@ class AnnonceController extends Controller
                 ],
                 'vues' => (int) $annonce->vues,
                 'reactions' => (int) $annonce->reactions,
-                'pieces_jointes' => array_values(array_filter((array) $annonce->pieces_jointes, 'is_string')),
+                'pieces_jointes' => app(AnnoncePiecesJointes::class)->liste($annonce, 'admin.hebergement.annonce.piece-jointe'),
                 'urls' => [
                     'update' => $annonce->statut !== 'annule' ? $url('admin.hebergement.annonce.update', $annonce->id_annonce) : null,
                     'publish' => !in_array($annonce->statut, ['publie', 'annule'], true) ? $url('admin.hebergement.annonce.publish', $annonce->id_annonce) : null,
@@ -124,6 +125,12 @@ class AnnonceController extends Controller
         }
 
         return response()->json(['success' => true, 'data' => $annonce]);
+    }
+
+    /** Image ou document joint à une annonce, quel que soit son statut. */
+    public function pieceJointe(string $id, int $index): \Symfony\Component\HttpFoundation\Response
+    {
+        return app(AnnoncePiecesJointes::class)->reponse(Annonce::query()->whereKey($id)->firstOrFail(), $index);
     }
 
     public function update(Request $request, $id)

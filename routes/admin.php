@@ -403,6 +403,7 @@ Route::middleware(['admin'])->group(function () {
             Route::post('/store', 'store')->name('store');
             Route::get('{id}',  'show')->name('show');
             Route::get('{id}/edit',  'edit')->name('edit');
+            Route::get('{id}/piece-jointe/{index}', 'pieceJointe')->whereNumber('index')->name('piece-jointe');
             // PUT : l'écran envoie la modification avec `_method=PUT` (l'ancienne route GET la rendait impossible).
             Route::put('{id}', 'update')->name('update');
             Route::post('{id}/publish', 'publish')->name('publish');

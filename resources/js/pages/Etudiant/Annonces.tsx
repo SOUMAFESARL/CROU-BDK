@@ -1,20 +1,14 @@
 import { router } from "@inertiajs/react";
 import {
-    CalendarClock,
-    CalendarX,
-    ChevronRight,
     Heart,
     Link2,
     Megaphone,
     Paperclip,
-    Radio,
-    RotateCcw,
     Search,
-    Siren,
-    UserRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { PiecesJointes, type PieceJointe } from "@/components/annonces/piece-jointe";
 import {
     PaginationSimple,
     Panneau,
@@ -43,7 +37,16 @@ import {
     SheetTitle,
 } from "@/components/ui/sheet";
 import { StatCard } from "@/components/ui/stat-card";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import type { SharedProps } from "@/types/global";
 
 type Ton = "danger" | "warning" | "neutral";
 
@@ -56,24 +59,27 @@ type Annonce = {
     /** HTML de l'éditeur admin, rendu par RichTextView (schéma Tiptap). */
     contenu: string;
     priorite: { cle: string; libelle: string; ton: Ton };
-    canaux: string[];
     publieeLe: string | null;
-    nouvelle: boolean;
+    /** Dernière modification par l'administration après publication, null si inchangée. */
+    modifieeLe: string | null;
+    /** Date de la liste : heure si publiée aujourd'hui, sinon jour et mois (année si passée). */
+    dateCourte: string | null;
     expireLe: string | null;
-    auteur: string;
-    piecesJointes: { url: string; nom: string }[];
+    piecesJointes: PieceJointe[];
+    /** L'étudiant a déjà ouvert l'annonce. */
+    lue: boolean;
     /** L'étudiant a aimé l'annonce. */
     aime: boolean;
     jaimes: number;
     urlJaime: string;
+    urlLecture: string;
 };
 
-type FiltresAnnonces = { canal: string; priorite: string; search: string };
+type FiltresAnnonces = { priorite: string; search: string };
 
 type AnnoncesProps = {
-    compteurs: { toutes: number; urgente: number; haute: number; normale: number; nouvelles: number };
+    compteurs: { toutes: number; lues: number; nonLues: number };
     filtres: FiltresAnnonces;
-    canaux: Option[];
     priorites: Option[];
     annonces: Annonce[];
     pagination: PaginationSimpleProps;
@@ -85,11 +91,46 @@ type AnnoncesProps = {
 /** Valeur « tous » des listes (Radix Select n'accepte pas de valeur vide). */
 const TOUS = "tous";
 
-/** Page « Annonces » : actualités de la résidence adressées à l'étudiant, filtrables par canal, priorité et recherche. */
+/**
+ * Marque l'annonce lue : compteurs, badge du menu et point « non lue » mis à jour sur place (aucune visite Inertia),
+ * puis enregistrement en arrière-plan. En cas d'échec, le badge revient à la prochaine navigation.
+ */
+function marquerLue({ id, urlLecture }: Annonce) {
+    const lue = (annonce: Annonce) => (annonce.id === id ? { ...annonce, lue: true } : annonce);
+    router.replace<SharedProps & AnnoncesProps>({
+        preserveScroll: true,
+        preserveState: true,
+        props: (props) => ({
+            ...props,
+            compteurs: {
+                ...props.compteurs,
+                lues: Math.min(props.compteurs.toutes, props.compteurs.lues + 1),
+                nonLues: Math.max(0, props.compteurs.nonLues - 1),
+            },
+            annonces: props.annonces.map(lue),
+            selection: props.selection && lue(props.selection),
+            menuEtudiant: props.menuEtudiant.map((groupe) => ({
+                ...groupe,
+                items: groupe.items.map((item) =>
+                    item.page === "annonce" ? { ...item, badge: Math.max(0, item.badge - 1) } : item,
+                ),
+            })),
+        }),
+    });
+
+    const jeton = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? "";
+    // keepalive : l'envoi aboutit même si l'étudiant change de page aussitôt.
+    void fetch(urlLecture, {
+        method: "POST",
+        keepalive: true,
+        headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest", "X-CSRF-TOKEN": jeton },
+    }).catch(() => undefined);
+}
+
+/** Page « Annonces » : actualités de la résidence adressées à l'étudiant, filtrables par priorité et recherche. */
 export default function Annonces({
     compteurs,
     filtres,
-    canaux,
     priorites,
     annonces,
     pagination,
@@ -101,6 +142,11 @@ export default function Annonces({
     const [detailId, setDetailId] = useState<string | null>(selection?.id ?? null);
     const detail =
         annonces.find((a) => a.id === detailId) ?? (selection?.id === detailId ? selection : null);
+
+    // Annonce ouverte (ligne ou lien partagé) : marquée lue sans recharger la page.
+    useEffect(() => {
+        if (detail && !detail.lue) marquerLue(detail);
+    }, [detail?.id, detail?.lue]);
 
     /** Recharge la liste avec les filtres modifiés (la pagination repart de la première page). */
     const filtrer = (changement: Partial<FiltresAnnonces>) => {
@@ -122,13 +168,7 @@ export default function Annonces({
         return () => window.clearTimeout(minuterie);
     }, [saisie]);
 
-    const filtreActif = Boolean(filtres.canal || filtres.priorite || filtres.search);
-
-    const reinitialiser = () => {
-        setSaisie("");
-        router.get(urls.page, {}, { preserveState: true, preserveScroll: true, replace: true });
-        toast.info("Filtres réinitialisés.");
-    };
+    const filtreActif = Boolean(filtres.priorite || filtres.search);
 
     return (
         <EtudiantLayout title="Annonces">
@@ -141,17 +181,14 @@ export default function Annonces({
                 </header>
                 <Separator />
 
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    <StatCard label="Annonces en cours" value={compteurs.toutes} tone="blue" />
-                    <StatCard label="Nouvelles (7 jours)" value={compteurs.nouvelles} tone="green" />
+                <div className="grid gap-3 sm:grid-cols-3">
+                    <StatCard label="Toutes les annonces" value={compteurs.toutes} tone="blue" />
+                    <StatCard label="Lues" value={compteurs.lues} tone="green" />
                     <StatCard
-                        label="Urgentes"
-                        value={compteurs.urgente}
-                        tone={compteurs.urgente > 0 ? "red" : "neutral"}
-                        highlight={compteurs.urgente > 0}
-                        extra={compteurs.urgente > 0 ? "À lire" : undefined}
+                        label="Non lues"
+                        value={compteurs.nonLues}
+                        tone={compteurs.nonLues > 0 ? "amber" : "neutral"}
                     />
-                    <StatCard label="Priorité haute" value={compteurs.haute} tone="amber" />
                 </div>
 
                 <Panneau
@@ -159,28 +196,23 @@ export default function Annonces({
                     titre="Fil d’actualité"
                     badge={`${pagination.total} annonce${pagination.total > 1 ? "s" : ""}`}
                 >
-                    <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-[12rem_12rem_1fr_auto]">
-                        <Select
-                            value={filtres.canal || TOUS}
-                            onValueChange={(valeur) => filtrer({ canal: valeur })}
-                        >
-                            <SelectTrigger className="h-10" aria-label="Filtrer par canal">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value={TOUS}>Tous les canaux</SelectItem>
-                                {canaux.map((canal) => (
-                                    <SelectItem key={canal.cle} value={canal.cle}>
-                                        {canal.libelle}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                    <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+                        <div className="w-full sm:max-w-md">
+                            <Input
+                                value={saisie}
+                                onChange={(event) => setSaisie(event.target.value)}
+                                placeholder="Rechercher une annonce…"
+                                aria-label="Rechercher une annonce"
+                                maxLength={100}
+                                icon={<Search {...ICON} />}
+                                className="h-10"
+                            />
+                        </div>
                         <Select
                             value={filtres.priorite || TOUS}
                             onValueChange={(valeur) => filtrer({ priorite: valeur })}
                         >
-                            <SelectTrigger className="h-10" aria-label="Filtrer par priorité">
+                            <SelectTrigger className="h-10 w-full sm:w-48" aria-label="Filtrer par priorité">
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -192,24 +224,6 @@ export default function Annonces({
                                 ))}
                             </SelectContent>
                         </Select>
-                        <Input
-                            value={saisie}
-                            onChange={(event) => setSaisie(event.target.value)}
-                            placeholder="Rechercher une annonce…"
-                            aria-label="Rechercher une annonce"
-                            maxLength={100}
-                            icon={<Search {...ICON} />}
-                            className="h-10"
-                        />
-                        <Button
-                            variant="outline"
-                            onClick={reinitialiser}
-                            disabled={!filtreActif && saisie === ""}
-                            className="h-10"
-                        >
-                            <RotateCcw {...ICON} />
-                            Réinitialiser
-                        </Button>
                     </div>
                     {annonces.length === 0 ? (
                         <Vide icone={Megaphone}>
@@ -218,15 +232,24 @@ export default function Annonces({
                                 : "Aucune annonce ne vous est adressée pour le moment."}
                         </Vide>
                     ) : (
-                        <ul className="flex flex-col gap-3">
-                            {annonces.map((annonce) => (
-                                <CarteAnnonce
-                                    key={annonce.id}
-                                    annonce={annonce}
-                                    ouvrir={() => setDetailId(annonce.id)}
-                                />
-                            ))}
-                        </ul>
+                        <Table containerClassName="rounded-brand border" className="table-fixed">
+                            <TableHeader className="max-sm:hidden">
+                                <TableRow>
+                                    <TableHead>Annonce</TableHead>
+                                    <TableHead className="hidden w-28 sm:table-cell">Priorité</TableHead>
+                                    <TableHead className="w-28 text-right">Date</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {annonces.map((annonce) => (
+                                    <LigneAnnonce
+                                        key={annonce.id}
+                                        annonce={annonce}
+                                        ouvrir={() => setDetailId(annonce.id)}
+                                    />
+                                ))}
+                            </TableBody>
+                        </Table>
                     )}
                     <PaginationSimple {...pagination} />
                 </Panneau>
@@ -237,63 +260,70 @@ export default function Annonces({
     );
 }
 
-function CarteAnnonce({ annonce, ouvrir }: { annonce: Annonce; ouvrir: () => void }) {
+/** Ligne façon boîte mail, entièrement cliquable : titre en gras ; non lue en noir sur fond blanc, lue en gris sur fond gris. */
+function LigneAnnonce({ annonce, ouvrir }: { annonce: Annonce; ouvrir: () => void }) {
+    const { cle, libelle, ton } = annonce.priorite;
+
     return (
-        <li
-            className={cn(
-                "rounded-brand border p-3 md:p-4",
-                annonce.priorite.cle === "urgente" && "border-l-4 border-l-red-500",
-                annonce.priorite.cle === "haute" && "border-l-4 border-l-accent",
-            )}
-        >
-            <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <h3 className="text-sm font-medium text-gray-900">{annonce.titre}</h3>
-                    <p className="mt-0.5 truncate text-xs text-muted">
-                        {[annonce.publieeLe && `Publiée le ${annonce.publieeLe}`, annonce.auteur]
-                            .filter(Boolean)
-                            .join(" · ")}
-                    </p>
-                </div>
-                <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
-                    {annonce.nouvelle && <Badge variant="success">Nouveau</Badge>}
-                    <Badge variant={annonce.priorite.ton}>{annonce.priorite.libelle}</Badge>
-                </span>
-            </div>
-            {annonce.extrait && (
-                <p className="mt-2 line-clamp-3 text-sm text-muted">{annonce.extrait}</p>
-            )}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="flex flex-wrap items-center gap-3 text-xs text-muted">
-                    {annonce.canaux.length > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                            <Radio {...ICON} size={14} />
-                            {annonce.canaux.join(" · ")}
-                        </span>
+        <TableRow onClick={ouvrir} className={cn("cursor-pointer", annonce.lue && "bg-surface")}>
+            <TableCell className="max-sm:px-3">
+                <div className="flex items-center gap-3">
+                    <span
+                        aria-hidden
+                        className={cn("size-2 shrink-0 rounded-full", !annonce.lue && "bg-primary")}
+                    />
+                    <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-2">
+                        {/* Accès au clavier ; le clic est géré par la ligne. */}
+                        <button
+                            type="button"
+                            className={cn(
+                                "block max-w-full cursor-pointer truncate rounded-sm text-left font-semibold focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none sm:max-w-[60%] sm:shrink-0",
+                                annonce.lue ? "text-muted" : "text-gray-900",
+                            )}
+                        >
+                            {!annonce.lue && <span className="sr-only">Non lue : </span>}
+                            {annonce.titre}
+                        </button>
+                        {annonce.extrait && (
+                            <p className="min-w-0 truncate text-muted">{annonce.extrait}</p>
+                        )}
+                        {(cle !== "normale" || annonce.modifieeLe) && (
+                            <div className="mt-1 flex flex-wrap gap-1.5 sm:hidden">
+                                {cle !== "normale" && <Badge variant={ton}>{libelle}</Badge>}
+                                {annonce.modifieeLe && <Badge variant="info">Modifiée</Badge>}
+                            </div>
+                        )}
+                    </div>
+                    {annonce.modifieeLe && (
+                        <Badge
+                            variant="info"
+                            className="max-sm:hidden"
+                            title={`Modifiée le ${annonce.modifieeLe}`}
+                        >
+                            Modifiée
+                        </Badge>
                     )}
                     {annonce.piecesJointes.length > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                            <Paperclip {...ICON} size={14} />
-                            {annonce.piecesJointes.length} pièce
-                            {annonce.piecesJointes.length > 1 ? "s jointes" : " jointe"}
+                        <span className="shrink-0 text-muted" title="Pièces jointes">
+                            <Paperclip {...ICON} size={16} aria-hidden />
+                            <span className="sr-only">Avec pièces jointes</span>
                         </span>
                     )}
-                    {annonce.expireLe && (
-                        <span className="inline-flex items-center gap-1">
-                            <CalendarX {...ICON} size={14} />
-                            Jusqu’au {annonce.expireLe}
-                        </span>
-                    )}
-                </span>
-                <span className="flex items-center gap-1">
-                    <BoutonJaime annonce={annonce} />
-                    <Button variant="ghost" size="sm" onClick={ouvrir} className="text-primary">
-                        Lire l’annonce
-                        <ChevronRight {...ICON} size={16} />
-                    </Button>
-                </span>
-            </div>
-        </li>
+                </div>
+            </TableCell>
+            <TableCell className="hidden w-28 sm:table-cell">
+                <Badge variant={ton}>{libelle}</Badge>
+            </TableCell>
+            <TableCell
+                title={annonce.publieeLe ?? undefined}
+                className={cn(
+                    "w-22 text-right text-xs tabular-nums max-sm:px-3 sm:w-28",
+                    annonce.lue ? "text-muted" : "font-medium text-gray-900",
+                )}
+            >
+                {annonce.dateCourte}
+            </TableCell>
+        </TableRow>
     );
 }
 
@@ -333,66 +363,31 @@ function DetailAnnonce({
                             <SheetDescription asChild>
                                 <div className="flex flex-wrap gap-2">
                                     <Badge variant={annonce.priorite.ton}>
-                                        {annonce.priorite.cle === "urgente" && <Siren {...ICON} size={14} />}
                                         {annonce.priorite.libelle}
                                     </Badge>
-                                    {annonce.nouvelle && <Badge variant="success">Nouveau</Badge>}
+                                    {annonce.modifieeLe && <Badge variant="info">Modifiée</Badge>}
                                 </div>
                             </SheetDescription>
                         </SheetHeader>
                         <div className="flex flex-col gap-4 px-4 pb-6">
                             <ul className="flex flex-col gap-1.5 text-xs text-muted">
                                 {annonce.publieeLe && (
-                                    <li className="inline-flex items-center gap-1.5">
-                                        <CalendarClock {...ICON} size={14} />
-                                        Publiée le {annonce.publieeLe}
-                                    </li>
+                                    <li>Publiée le {annonce.publieeLe}</li>
                                 )}
-                                <li className="inline-flex items-center gap-1.5">
-                                    <UserRound {...ICON} size={14} />
-                                    {annonce.auteur}
-                                </li>
-                                {annonce.canaux.length > 0 && (
-                                    <li className="inline-flex items-center gap-1.5">
-                                        <Radio {...ICON} size={14} />
-                                        Diffusée par {annonce.canaux.join(", ")}
-                                    </li>
+                                {annonce.modifieeLe && (
+                                    <li className="text-sky-700">Modifiée le {annonce.modifieeLe}</li>
                                 )}
                                 {annonce.expireLe && (
-                                    <li className="inline-flex items-center gap-1.5">
-                                        <CalendarX {...ICON} size={14} />
-                                        Valable jusqu’au {annonce.expireLe}
-                                    </li>
+                                    <li>Valable jusqu’au {annonce.expireLe}</li>
                                 )}
                             </ul>
                             <RichTextView
                                 html={annonce.contenu}
                                 className="rounded-brand bg-surface p-3"
                             />
-                            {annonce.piecesJointes.length > 0 && (
-                                <section>
-                                    <h3 className="mb-1.5 text-sm font-medium text-gray-900">
-                                        Pièces jointes
-                                    </h3>
-                                    <ul className="flex flex-col gap-1">
-                                        {annonce.piecesJointes.map((piece) => (
-                                            <li key={piece.url}>
-                                                <a
-                                                    href={piece.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex max-w-full items-center gap-1.5 text-sm text-primary hover:underline"
-                                                >
-                                                    <Paperclip {...ICON} size={16} className="shrink-0" />
-                                                    <span className="truncate">{piece.nom}</span>
-                                                </a>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </section>
-                            )}
+                            <PiecesJointes pieces={annonce.piecesJointes} />
                             <div className="flex flex-wrap items-center gap-2">
-                                <BoutonJaime annonce={annonce} contour />
+                                <BoutonJaime annonce={annonce} />
                                 <Button variant="outline" onClick={() => partager(annonce)}>
                                     <Link2 {...ICON} />
                                     Partager le lien
@@ -407,7 +402,7 @@ function DetailAnnonce({
 }
 
 /** « J'aime » de l'étudiant sur une annonce (route etudiants.annonce.jaime) ; le compteur revient du serveur. */
-function BoutonJaime({ annonce, contour = false }: { annonce: Annonce; contour?: boolean }) {
+function BoutonJaime({ annonce }: { annonce: Annonce }) {
     const [envoi, setEnvoi] = useState(false);
     const basculer = () =>
         router.post(annonce.urlJaime, {}, {
@@ -419,8 +414,7 @@ function BoutonJaime({ annonce, contour = false }: { annonce: Annonce; contour?:
 
     return (
         <Button
-            variant={contour ? "outline" : "ghost"}
-            size={contour ? "default" : "sm"}
+            variant="outline"
             onClick={basculer}
             disabled={envoi}
             aria-pressed={annonce.aime}

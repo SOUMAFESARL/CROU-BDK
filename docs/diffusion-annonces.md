@@ -34,6 +34,8 @@ Les annonces déjà publiées au moment de la migration ne sont pas renvoyées. 
 
 Le titre, le texte et les coordonnées sont figés à la première publication. Modifier ou republier la même annonce ne recrée pas la campagne.
 
+Modifier le titre, le contenu, la priorité, la date d'expiration ou les pièces jointes d'une annonce déjà publiée renseigne `annonces.date_modification` : l'espace étudiant affiche alors « Modifiée » dans la liste et la date de modification dans le détail. Changer seulement les canaux ou l'audience ne la marque pas. L'annonce ne redevient pas « non lue ». Ce champ n'est pas envoyé par l'API mobile.
+
 Le journal annonce_deliveries enregistre chaque couple étudiant/canal avec une contrainte unique. Les compteurs affichent les envois acceptés, en attente et en échec. « Accepté » désigne l'acceptation par le transport, pas une preuve de lecture ou de réception sur le téléphone.
 
 Les erreurs sont enregistrées sans secrets fournisseurs. Aucun renvoi automatique d'un échec ou d'une transmission interrompue (sending) : vérifier d'abord le journal du fournisseur, car une réponse perdue peut correspondre à un message déjà accepté. Une reprise nécessite une intervention après cette vérification.

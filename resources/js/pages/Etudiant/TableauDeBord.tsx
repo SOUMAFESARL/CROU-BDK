@@ -38,6 +38,8 @@ type Activite = { date: string; icone: 'credit-card' | 'wrench' | 'file-pen-line
 
 type Resident = {
     chambre: string | null;
+    /** « Lit 2 », null pour une attribution sans lit. */
+    lit: string | null;
     batiment: string | null;
     loyer: string;
     resteAPayer: string;
@@ -302,7 +304,13 @@ function VueResident({ resident }: TableauDeBordProps & { resident: Resident }) 
             <EnTete titre="Mon tableau de bord" pastille={{ libelle: 'Résident actif', icone: CircleCheck, ton: 'vert' }} />
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard compact label="Chambre attribuée" value={resident.chambre ?? '—'} tone="blue" extra={resident.batiment ?? undefined} />
+                <StatCard
+                    compact
+                    label="Chambre attribuée"
+                    value={[resident.chambre ?? '—', resident.lit].filter(Boolean).join(' · ')}
+                    tone="blue"
+                    extra={resident.batiment ?? undefined}
+                />
                 <StatCard compact label="Loyer mensuel" value={resident.loyer} tone="green" />
                 <StatCard compact
                     label="Reste à payer"

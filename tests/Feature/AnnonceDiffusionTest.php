@@ -60,6 +60,7 @@ class AnnonceDiffusionTest extends TestCase
             $t->string('statut'); $t->timestamp('date_assignation'); $t->timestamp('date_fin')->nullable();
         });
         (require database_path('migrations/2026_09_20_000004_create_annonce_deliveries.php'))->up();
+        (require database_path('migrations/2026_12_16_000003_add_date_modification_to_annonces.php'))->up();
         DB::table('config_app')->insert([
             'config_id' => 'test', 'sms_api_url' => 'https://sms.example.test/send',
             'sms_provider' => 'helper_json', 'sms_api_key' => 'test-key', 'sms_sender' => 'CROU', 'mail_driver' => 'array',
@@ -217,6 +218,40 @@ class AnnonceDiffusionTest extends TestCase
         $this->assertDatabaseCount('annonce_deliveries', 1);
     }
 
+    /** « Modifiée » côté étudiant : seulement si ce qu'il lit change après la publication. */
+    public function test_editing_a_published_announcement_marks_it_as_modified(): void
+    {
+        $this->student('a');
+        $data = ['titre' => 'Coupure d’eau', 'contenu' => '<p>Demain matin.</p>', 'canaux' => ['flux'], 'audience' => 'all', 'statut' => 'brouillon', 'priorite' => 'normale'];
+        $annonce = $this->annonce($data);
+        $modifier = function (array $changements) use ($annonce, &$data) {
+            $this->travel(5)->minutes();
+            $data = array_replace($data, $changements);
+            $this->putJson(route('admin.hebergement.annonce.update', $annonce->id_annonce), $data)->assertSuccessful();
+
+            return $annonce->refresh();
+        };
+
+        // Brouillon corrigé puis publié : l'étudiant n'a vu aucune version précédente.
+        $this->assertFalse($modifier(['titre' => 'Coupure d’eau prévue'])->est_modifiee);
+        $this->assertFalse($modifier(['statut' => 'publie'])->est_modifiee);
+        // Enregistrée sans changement visible, aimée : toujours pas « modifiée ».
+        $this->assertFalse($modifier(['canaux' => ['flux', 'email']])->est_modifiee);
+        Annonce::query()->whereKey($annonce->getKey())->increment('reactions');
+        $this->assertFalse($annonce->refresh()->est_modifiee);
+
+        $this->assertTrue($modifier(['contenu' => '<p>Après-demain matin.</p>'])->est_modifiee);
+        $this->assertSame(now()->format('Y-m-d H:i:s'), $annonce->date_modification->format('Y-m-d H:i:s'));
+        // Réponse de l'API mobile (modèle sérialisé) inchangée.
+        $this->assertArrayNotHasKey('date_modification', $annonce->toArray());
+
+        // Nouvelle publication après retour en brouillon : annonce de nouveau à jour.
+        $modifier(['statut' => 'brouillon']);
+        $this->travel(5)->minutes();
+        $annonce->publier();
+        $this->assertFalse($annonce->refresh()->est_modifiee);
+    }
+
     /** Page React : création, modification et suppression reviennent à la liste avec un message (plus de JSON brut). */
     public function test_page_actions_redirect_back_with_a_message(): void
     {
@@ -238,6 +273,22 @@ class AnnonceDiffusionTest extends TestCase
 
         $this->from($liste)->delete(route('admin.hebergement.annonce.destroy', $annonce->id_annonce))->assertRedirect($liste)->assertSessionHas('success', 'Annonce supprimée.');
         $this->assertSoftDeleted('annonces', ['id_annonce' => $annonce->id_annonce]);
+    }
+
+    public function test_admin_can_open_attachments_of_any_announcement(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        \Illuminate\Support\Facades\Storage::disk('public')->put('annonce/affiche.png', 'contenu-image');
+        $brouillon = $this->annonce(['statut' => 'brouillon', 'pieces_jointes' => ['/annonce/affiche.png', '/annonce/absent.pdf']]);
+        $route = 'admin.hebergement.annonce.piece-jointe';
+
+        $this->assertSame([
+            ['url' => route($route, [$brouillon->id_annonce, 0]), 'nom' => 'affiche.png', 'image' => true],
+            ['url' => route($route, [$brouillon->id_annonce, 1]), 'nom' => 'absent.pdf', 'image' => false],
+        ], app(\App\Services\AnnoncePiecesJointes::class)->liste($brouillon, $route));
+        $this->assertSame('contenu-image', $this->get(route($route, [$brouillon->id_annonce, 0]))->assertOk()->streamedContent());
+        $this->get(route($route, [$brouillon->id_annonce, 1]))->assertNotFound();
+        $this->assertSame('hebergement.annonces.view', config('admin_permissions.routes')[$route] ?? null);
     }
 
     public function test_index_page_sends_explicit_props_and_action_urls(): void

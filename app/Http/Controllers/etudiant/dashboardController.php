@@ -335,6 +335,20 @@ class dashboardController extends Controller
         return back()->with('success', $aimee ? 'Vous avez aimé cette annonce.' : 'J’aime retiré.');
     }
 
+    /** Image ou document joint à une annonce que l'étudiant peut voir. */
+    public function pieceJointeAnnonce(string $annonce, int $index): \Symfony\Component\HttpFoundation\Response
+    {
+        return app(\App\Services\EtudiantAnnonces::class)->pieceJointe(Auth::guard('etudiant')->user(), $annonce, $index);
+    }
+
+    /** Annonce ouverte (appel en arrière-plan de Etudiant/Annonces) : elle ne compte plus dans le badge du menu. */
+    public function marquerAnnonceLue(string $annonce): \Illuminate\Http\Response
+    {
+        app(\App\Services\EtudiantAnnonces::class)->marquerLue(Auth::guard('etudiant')->user(), $annonce);
+
+        return response()->noContent();
+    }
+
     /**
      * Afficher la page de validation de demande
      * GET /etudiant/demande/{idDemande}

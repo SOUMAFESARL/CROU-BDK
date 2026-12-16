@@ -12,6 +12,7 @@ import {
     SidebarGroupLabel,
     SidebarInset,
     SidebarMenu,
+    SidebarMenuBadge,
     SidebarMenuButton,
     SidebarMenuItem,
     SidebarProvider,
@@ -23,6 +24,24 @@ import type { SharedProps } from '@/types/global';
 /** Entrée sélectionnée (et survol) en orange #FAAB04, comme <x-etudiant-shell>. */
 const BUTTON_CLASS =
     'rounded-none border-r-3 border-transparent hover:bg-[#FFF5DD] hover:text-[#A86400] data-[active=true]:border-accent data-[active=true]:bg-[#FFF5DD] data-[active=true]:font-medium data-[active=true]:text-[#A86400]';
+
+/** Compteur à droite de l'entrée ; barre latérale repliée : simple point sur l'icône (nombre dans l'infobulle). */
+function BadgeNonLues({ nombre }: { nombre: number }) {
+    return (
+        <>
+            <SidebarMenuBadge
+                aria-hidden
+                className="right-3 rounded-sm bg-primary text-white peer-hover/menu-button:text-white peer-data-[active=true]/menu-button:text-white peer-data-[size=default]/menu-button:top-2.5"
+            >
+                {nombre > 99 ? '99+' : nombre}
+            </SidebarMenuBadge>
+            <span
+                aria-hidden
+                className="pointer-events-none absolute top-1.5 right-1.5 hidden size-2 rounded-full bg-primary group-data-[collapsible=icon]:block"
+            />
+        </>
+    );
+}
 
 type EtudiantLayoutProps = {
     title: string;
@@ -55,13 +74,21 @@ export function EtudiantLayout({ title, children }: EtudiantLayoutProps) {
                                 <SidebarMenu className="gap-1">
                                     {groupe.items.map((item) => (
                                         <SidebarMenuItem key={item.href}>
-                                            <SidebarMenuButton asChild isActive={item.active} tooltip={item.label} className={BUTTON_CLASS}>
+                                            <SidebarMenuButton asChild isActive={item.active} tooltip={item.badge > 0 ? `${item.label} (${item.badge})` : item.label} className={BUTTON_CLASS}>
                                                 {/* Toutes les entrées du menu sont des pages Inertia : navigation sans rechargement complet. */}
                                                 <Link href={item.href} aria-current={item.active ? 'page' : undefined}>
                                                     <MenuIcon name={item.icon} />
-                                                    <span>{item.label}</span>
+                                                    <span>
+                                                        {item.label}
+                                                        {item.badge > 0 && (
+                                                            <span className="sr-only">
+                                                                {` (${item.badge} non lue${item.badge > 1 ? 's' : ''})`}
+                                                            </span>
+                                                        )}
+                                                    </span>
                                                 </Link>
                                             </SidebarMenuButton>
+                                            {item.badge > 0 && <BadgeNonLues nombre={item.badge} />}
                                         </SidebarMenuItem>
                                     ))}
                                 </SidebarMenu>

@@ -76,6 +76,9 @@ Route::middleware(['etudiants'])->group(function () {
         Route::get('/annonce',  'annonces')->name('annonces');
         Route::post('/annonce/{annonce}/jaime', 'toggleJaimeAnnonce')
             ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:30,1'])->name('annonce.jaime');
+        Route::get('/annonce/{annonce}/piece-jointe/{index}', 'pieceJointeAnnonce')->whereNumber('index')->name('annonce.piece-jointe');
+        Route::post('/annonce/{annonce}/lecture', 'marquerAnnonceLue')
+            ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:60,1'])->name('annonce.lecture');
     });
 
 
