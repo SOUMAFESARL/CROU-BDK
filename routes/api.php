@@ -55,7 +55,8 @@ Route::prefix('V1')->group(function () {
     Route::prefix('auth')->group(function () {
         Route::controller(authController::class)->group(function () {
 
-            Route::post('register',"postRegister");
+            Route::get('admission', 'admission')->middleware('throttle:60,1')->name('api.student.admission.form');
+            Route::post('register', 'postRegister')->middleware('throttle:10,1')->name('api.student.admission.store');
             Route::post('authenticate',"authenticate");
             Route::post('logout', 'logout')->middleware('student.api');
 

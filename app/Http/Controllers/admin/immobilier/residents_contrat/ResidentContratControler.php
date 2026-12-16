@@ -85,7 +85,7 @@ class ResidentContratControler extends Controller
         $recherche = trim((string) $request->query('q', ''));
         $page = $repository->getAdmissionsPage(self::STATUTS[$etat], 10, $recherche, null, null, $campagneId);
         $page->getCollection()->load(['assignationsChambre' => fn ($q) => $q->where('statut', 'confirmee')
-            ->with(['chambre.batiment', 'chambre.cite'])]);
+            ->with(['chambre.batiment', 'chambre.cite', 'lit'])]);
 
         // Admis à loger : paiements exigés avant l'attribution (caution et avance, ou avance en réadmission).
         $admis = $etat === 'admis_a_loger';
@@ -117,6 +117,7 @@ class ResidentContratControler extends Controller
                     'demandes' => $historique && $etat === 'residents' ? (int) $etudiant->demandes_count : null,
                     'chambre' => $assignation ? [
                         'numero' => $chambre?->numero_chambre,
+                        'lit' => $assignation->lit?->numero,
                         'lieu' => collect([$chambre?->batiment?->name, $chambre?->cite?->name])->filter()->implode(' · ') ?: null,
                     ] : null,
                     // Admis à loger seulement : montants envoyés avec le droit de consulter les paiements.

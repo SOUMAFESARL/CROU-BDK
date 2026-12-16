@@ -28,7 +28,7 @@ type Resident = {
     personnel: { telephone: string | null; date_naissance: string | null } | null;
     /** Résidents logés seulement, comme le contrat. */
     demandes: number | null;
-    chambre: { numero: string | null; lieu: string | null } | null;
+    chambre: { numero: string | null; lit: number | null; lieu: string | null } | null;
     /** Admis à loger seulement : paiements exigés avant l'attribution de la chambre. */
     paiement: { readmission: boolean; types: PaiementExige[] } | null;
     urls: { dossier: string | null; attribuer: string | null; contrat: string | null };
@@ -134,6 +134,7 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
                               <div className="min-w-28">
                                   <span className="inline-flex items-center gap-1.5 rounded-brand bg-soft px-2.5 py-0.5 text-xs font-medium text-primary">
                                       <BedDouble className="size-3.5" aria-hidden /> {r.chambre.numero ?? 'N/A'}
+                                      {r.chambre.lit != null && <span className="whitespace-nowrap">· Lit {r.chambre.lit}</span>}
                                   </span>
                                   {r.chambre.lieu && <p className="mt-1 text-xs text-muted">{r.chambre.lieu}</p>}
                               </div>

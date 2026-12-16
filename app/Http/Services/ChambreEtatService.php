@@ -18,12 +18,15 @@ class ChambreEtatService
                 if (!array_key_exists($etat, Chambre::ETATS)) {
                     throw ValidationException::withMessages(['etat' => 'État de chambre invalide.']);
                 }
+                if (in_array($etat, ['maintenance', 'hors_service', 'fermee'], true)) {
+                    $this->verifierChambreLibre($room, 'etat');
+                }
                 $places = $room->assignations()->mobilisantPlace()->lockForUpdate()->get();
                 $occupants = $room->getNombrePlacesOccupees();
                 if ($etat === 'occupee' && $occupants === 0) {
                     throw ValidationException::withMessages(['etat' => 'Une chambre sans occupant ne peut pas être marquée occupée.']);
                 }
-                if ($etat === 'disponible' && $places->count() >= (int) $room->capacite_max) {
+                if (in_array($etat, ['disponible', 'reservee'], true) && $places->count() >= (int) $room->capacite_max) {
                     throw ValidationException::withMessages(['etat' => 'Toutes les places sont occupées ou réservées.']);
                 }
                 if (in_array($etat, ['disponible', 'occupee'], true)
@@ -36,5 +39,14 @@ class ChambreEtatService
             $room->update($data);
             return $room;
         }, 3);
+    }
+
+    public function verifierChambreLibre(Chambre $chambre, string $champ): void
+    {
+        if ($chambre->assignations()->mobilisantPlace()->lockForUpdate()->first(['id_assignation'])) {
+            throw ValidationException::withMessages([
+                $champ => 'Des étudiants sont encore logés ou ont une place réservée dans cette chambre. Finalisez leur mise en sortie ou libérez les réservations avant de poursuivre.',
+            ]);
+        }
     }
 }

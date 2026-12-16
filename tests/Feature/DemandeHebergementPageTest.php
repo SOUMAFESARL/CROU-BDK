@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Http\Middleware\EnforceSystemSecurity;
 use App\Http\Middleware\LogUserActivity;
 use Illuminate\Database\Schema\Blueprint;
-use App\Http\Controllers\web\frontedController;
+use App\Http\Services\DepotAdmission;
 use App\Models\Etudiant;
 use App\Notifications\EtudiantIdentifiantsNotification;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +115,111 @@ class DemandeHebergementPageTest extends TestCase
             ['id_document_campagne' => 'dc1', 'id_campagne' => 'c1', 'document_id' => 'd1'],
             ['id_document_campagne' => 'dc2', 'id_campagne' => 'c1', 'document_id' => 'd2'],
         ]);
+    }
+
+    public function test_api_mobile_expose_le_formulaire_et_exige_les_pieces_de_la_campagne(): void
+    {
+        $this->withoutMiddleware([EnforceSystemSecurity::class, LogUserActivity::class]);
+
+        $this->getJson('/api/V1/auth/admission')->assertOk()->assertJsonPath('data.campagne', null);
+        $this->campagneOuverte();
+        DB::table('document')->insert([
+            'id_document' => 'mobile-doc', 'name' => 'Inscription', 'slug' => 'inscription',
+            'format_accepte' => 'pdf', 'champs_requis' => true,
+        ]);
+        DB::table('document_campagne')->insert([
+            'id_document_campagne' => 'mobile-link', 'id_campagne' => 'c1', 'document_id' => 'mobile-doc',
+        ]);
+        $this->getJson('/api/V1/auth/admission')->assertOk()
+            ->assertJsonPath('data.campagne.id', 'c1')
+            ->assertJsonFragment(['slug' => 'inscription', 'formats' => ['pdf'], 'requis' => true])
+            ->assertJsonFragment(['id' => 'technique', 'bareme' => 480]);
+
+        $this->postJson('/api/V1/auth/register', ['id_campagne' => 'c1', 'niveau_precedent' => 'l1', 'niveau' => 'l1'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['nom', 'prenoms', 'matricule', 'inscription']);
+    }
+
+    public function test_api_mobile_enregistre_un_bachelier_et_ses_pieces_sur_la_demande(): void
+    {
+        $this->withoutMiddleware([EnforceSystemSecurity::class, LogUserActivity::class]);
+        Notification::fake();
+        $this->campagneOuverte();
+        DB::table('niveau_etude')->where('id_niveau_etude', 'l1')->update(['ordre' => 2]);
+        DB::table('niveau_etude')->insert(['id_niveau_etude' => 'tle', 'name' => 'Terminale']);
+        DB::table('document')->insert([
+            'id_document' => 'bac', 'name' => 'Relevé du bac', 'slug' => 'releve-notes-bac',
+            'format_accepte' => 'pdf',
+        ]);
+        $disque = \Illuminate\Support\Facades\Storage::fake('admission-test');
+        config(['student_documents.upload_root' => $disque->path('')]);
+
+        Schema::create('etudiants', function (Blueprint $t) {
+            $t->string('id_etudiant')->primary();
+            foreach ([
+                'name', 'nom', 'prenoms', 'date_naissance', 'lieu_naissance', 'nationalite', 'genre_id',
+                'email1', 'telephone1', 'regions_id', 'ville_id', 'adresse', 'matricule', 'distance',
+                'autiste', 'type_piece_id', 'numero_piece', 'date_expiration', 'groupe_sanguin_id',
+                'date_inscription', 'statut_inscription', 'is_validation', 'is_rejet', 'created_by', 'updated_by',
+                'allergies', 'maladies_chroniques', 'boursier',
+            ] as $colonne) {
+                $t->string($colonne)->nullable();
+            }
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        Schema::create('demande', function (Blueprint $t) {
+            $t->string('id_demande')->primary();
+            foreach ([
+                'etudiant_id', 'niveau_etude_precedent_code', 'annee_academique_precedent', 'annee_academique_actuel',
+                'niveau_etude_actuel_code', 'filiere_code', 'commentaires', 'boursier', 'type_hebergement_souhaite',
+                'periode', 'statut_demande', 'date_demande', 'credit_valider', 'campagne_id',
+                'ville_bac', 'num_table_bac', 'type_bac', 'etat_dossier', 'assignation_id', 'created_by', 'numero_demande',
+            ] as $colonne) {
+                $t->string($colonne)->nullable();
+            }
+            $t->decimal('moyenne', 5, 2)->nullable();
+            $t->timestamps();
+        });
+        Schema::create('dossier_transitions', function (Blueprint $t) {
+            $t->id();
+            foreach (['demande_id', 'ancien_etat', 'nouvel_etat', 'acteur_type', 'acteur_id', 'motif'] as $colonne) {
+                $t->string($colonne)->nullable();
+            }
+            $t->timestamp('created_at');
+        });
+        Schema::create('document_etudiant', function (Blueprint $t) {
+            $t->string('id_document')->primary();
+            foreach (['chemin_fichier', 'extension', 'taille_octets', 'type_document', 'statut', 'etudiant_id', 'id_campagne', 'demande_id', 'created_by'] as $colonne) {
+                $t->string($colonne)->nullable();
+            }
+            $t->timestamps();
+        });
+
+        $pdf = fn (string $nom) => \Illuminate\Http\UploadedFile::fake()->createWithContent($nom, "%PDF-1.4\n%%EOF\n");
+        $reponse = $this->post('/api/V1/auth/register', [
+            'id_campagne' => 'c1', 'genre' => '1', 'nom' => 'Kouassi', 'prenoms' => 'Aya',
+            'date_naissance' => '2008-01-02', 'lieu_naissance' => 'Bondoukou', 'nationalite' => 'Ivoirienne',
+            'telephone' => '0700000000', 'email' => 'aya@example.test', 'type_piece' => 'd1',
+            'num_piece' => 'PJ-112', 'date_exp_piece' => '2030-01-01',
+            'region' => '7', 'ville' => '3', 'adresse' => 'Bondoukou',
+            'niveau_precedent' => 'tle', 'niveau' => 'l1', 'filiere' => 'info',
+            'type_bac' => 'technique', 'moyenne' => '300', 'ville_bac' => 'Bondoukou', 'num_table_bac' => ' 26ab123 ',
+            'extrait-de-naissance' => $pdf('extrait.pdf'), 'releve-notes-bac' => $pdf('releve.pdf'),
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('etat_dossier', 'soumis');
+
+        $demande = $reponse->json('demande_id');
+        $this->assertDatabaseHas('demande', [
+            'id_demande' => $demande, 'campagne_id' => 'c1', 'moyenne' => 12.5, 'num_table_bac' => '26AB123',
+            'annee_academique_actuel' => '2026-2027', 'annee_academique_precedent' => '2025-2026',
+        ]);
+        $this->assertDatabaseHas('etudiants', ['nom' => 'Kouassi', 'prenoms' => 'Aya', 'matricule' => null]);
+        $this->assertSame(2, DB::table('document_etudiant')->where('demande_id', $demande)->count());
+        $this->assertCount(2, $disque->allFiles());
+        $this->assertTrue(\Illuminate\Support\Facades\URL::hasValidSignature(
+            \Illuminate\Http\Request::create($reponse->json('fiche_url')), false,
+        ));
+        Notification::assertNothingSent();
     }
 
     public function test_formulaire_recoit_la_campagne_ouverte_et_ses_documents(): void
@@ -357,7 +462,7 @@ class DemandeHebergementPageTest extends TestCase
         DB::table('etudiants')->insert(['id_etudiant' => 'e1', 'email1' => 'aya@exemple.com']);
         $etudiant = Etudiant::findOrFail('e1');
 
-        $envoyer = fn (string $etat) => (new \ReflectionMethod(frontedController::class, 'envoyerIdentifiants'))->invoke(app(frontedController::class), $etudiant, $etat);
+        $envoyer = fn (string $etat) => (new \ReflectionMethod(DepotAdmission::class, 'suite'))->invoke(app(DepotAdmission::class), $etudiant, $etat, false);
         // Demande soumise : aucun identifiant, le résultat se consulte après la publication de la liste définitive.
         $this->assertStringContainsString('consulter votre résultat', $envoyer('soumis'));
         Notification::assertNothingSent();

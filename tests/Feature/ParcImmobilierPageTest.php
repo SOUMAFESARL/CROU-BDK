@@ -311,7 +311,36 @@ class ParcImmobilierPageTest extends TestCase
         $reponse = $this->basculerStatut('cite', 'cA', 422);
 
         $this->assertFalse($reponse['success']);
+        $this->assertStringContainsString('mise en sortie', $reponse['message']);
         $this->assertSame('actif', DB::table('cite')->where('id_cite', 'cA')->value('statut'));
+    }
+
+    public function test_suppression_cite_occupee_demande_la_mise_en_sortie(): void
+    {
+        app(ParcImmobilierController::class)->destroy('cite', 'cA');
+
+        $this->assertStringContainsString('mise en sortie', session('error'));
+        $this->assertNotNull(\App\Models\Cite::find('cA'));
+    }
+
+    public function test_batiment_occupe_ne_peut_pas_etre_desactive_ni_supprime(): void
+    {
+        $response = $this->basculerStatut('batiment', 'b1', 422);
+        $this->assertStringContainsString('mise en sortie', $response['message']);
+
+        app(ParcImmobilierController::class)->destroy('batiment', 'b1');
+        $this->assertStringContainsString('mise en sortie', session('error'));
+        $this->assertSame('actif', DB::table('batiment')->where('id_batiment', 'b1')->value('statut'));
+    }
+
+    public function test_chambre_occupee_ne_peut_pas_etre_desactivee_ni_supprimee(): void
+    {
+        $response = $this->basculerStatut('chambre', 'r1', 422);
+        $this->assertStringContainsString('mise en sortie', $response['message']);
+
+        app(ParcImmobilierController::class)->destroy('chambre', 'r1');
+        $this->assertStringContainsString('mise en sortie', session('error'));
+        $this->assertNotNull(\App\Models\Chambre::find('r1'));
     }
 
     private function basculerStatut(string $type, string $code, int $statutHttp = 200): array

@@ -415,10 +415,10 @@ class PaiementsPageTest extends TestCase
     {
         $base = ['resident_id' => 'e1', 'contrat_id' => null, 'methode_paiement' => 'especes', 'statut_paiement' => 'valide', 'created_at' => now()];
         DB::table('paiements')->insert([
-            $base + ['id_paiement' => 'g1', 'numero_paiement' => 'PAY-011', 'type_paiement' => 'loyer', 'montant' => 16000, 'mois' => json_encode(['12-2026', '01-2027']), 'encaissement_id' => 'enc'],
-            $base + ['id_paiement' => 'g2', 'numero_paiement' => 'PAY-012', 'type_paiement' => 'caution', 'montant' => 24000, 'mois' => '[]', 'encaissement_id' => 'enc'],
+            $base + ['id_paiement' => 'g1', 'numero_paiement' => 'PAY-011', 'numero_quittance' => '0', 'type_paiement' => 'loyer', 'montant' => 16000, 'mois' => json_encode(['12-2026', '01-2027']), 'encaissement_id' => 'enc'],
+            $base + ['id_paiement' => 'g2', 'numero_paiement' => 'PAY-012', 'numero_quittance' => '0', 'type_paiement' => 'caution', 'montant' => 24000, 'mois' => '[]', 'encaissement_id' => 'enc'],
             // Même instant, mais enregistré seul : pas sur ce reçu.
-            $base + ['id_paiement' => 'g3', 'numero_paiement' => 'PAY-013', 'type_paiement' => 'autre', 'montant' => 5000, 'mois' => '[]', 'encaissement_id' => null],
+            $base + ['id_paiement' => 'g3', 'numero_paiement' => 'PAY-013', 'numero_quittance' => null, 'type_paiement' => 'autre', 'montant' => 5000, 'mois' => '[]', 'encaissement_id' => null],
         ]);
         $vue = null;
         \Illuminate\Support\Facades\View::composer('pdf.recu-paiement', function ($v) use (&$vue) {
@@ -432,6 +432,7 @@ class PaiementsPageTest extends TestCase
             $this->assertSame(1, preg_match_all('~/Type\s*/Page\b(?!s)~', $reponse->getContent()));
             $this->assertSame(['PAY-011', 'PAY-012'], array_column($vue['details'], 'numero'));
             $this->assertSame(formatSystemAmount(40000), $vue['montant']);
+            $this->assertSame('0', $vue['quittance']);
         }
         $this->controleur()->recu('g3');
         $this->assertSame(['PAY-013'], array_column($vue['details'], 'numero'));

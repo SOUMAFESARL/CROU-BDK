@@ -169,6 +169,24 @@ class ParcImmobilierFormTest extends TestCase
         $this->assertSame(2, DB::table('cite')->count());
     }
 
+    public function test_une_cite_occupee_ne_peut_pas_passer_a_un_statut_non_ouvert(): void
+    {
+        $this->structureB1();
+        DB::table('assignation_chambres')->insert([
+            'id_assignation' => 'resident-1', 'chambre_id' => 'c1', 'statut' => 'confirmee',
+        ]);
+
+        foreach (['ferme', 'en_renovation', 'en_construction'] as $statut) {
+            try {
+                app(\App\Http\Services\CiteService::class)->updateCite('cH', ['statut' => $statut]);
+                $this->fail('Le changement de statut aurait du etre refuse.');
+            } catch (ValidationException $e) {
+                $this->assertStringContainsString('mise en sortie', $e->errors()['statut'][0]);
+            }
+            $this->assertSame('ouvert', DB::table('cite')->where('id_cite', 'cH')->value('statut'));
+        }
+    }
+
     public function test_cite_enregistree_sans_plan_et_telephones_normalises(): void
     {
         $reponse = app(ParcImmobilierController::class)->storeCite($this->requete('POST', [
@@ -329,6 +347,61 @@ class ParcImmobilierFormTest extends TestCase
             ['id_chambre' => 'c2', 'niveau_aile_code' => 'N0', 'code_aile' => 'A1', 'batiment_id' => 'b1', 'cite_id' => 'cH', 'occupants_actuels' => 0, 'etat' => 'disponible'],
             ['id_chambre' => 'c3', 'niveau_aile_code' => 'N1', 'code_aile' => 'A1', 'batiment_id' => 'b1', 'cite_id' => 'cH', 'occupants_actuels' => 1, 'etat' => 'occupee'],
         ]);
+    }
+
+    public function test_batiment_occupe_ne_peut_pas_passer_en_renovation(): void
+    {
+        $this->structureB1();
+        DB::table('assignation_chambres')->insert([
+            'id_assignation' => 'resident-1', 'chambre_id' => 'c1', 'statut' => 'confirmee',
+        ]);
+        $request = $this->requete('PUT', [
+            'code' => 'b1',
+            'batiment_data' => json_encode([
+                'code_cite' => 'cH', 'name' => 'BAT A', 'type_occupation' => 'th', 'etat_initial' => 'renovation',
+            ]),
+        ]);
+
+        $response = app(ParcImmobilierController::class)->updateBatiment($request);
+        $this->assertSame(422, $response->getStatusCode());
+        $this->assertStringContainsString('mise en sortie', $response->getData(true)['errors']['etat_initial'][0]);
+        $this->assertSame('operationnel', DB::table('batiment')->where('id_batiment', 'b1')->value('etat_initial'));
+    }
+
+    public function test_chambre_reservee_ne_peut_pas_etre_fermee_ni_mise_hors_service(): void
+    {
+        $this->structureB1();
+        DB::table('assignation_chambres')->insert([
+            'id_assignation' => 'reservation-1', 'chambre_id' => 'c1', 'statut' => 'en_attente',
+        ]);
+
+        foreach (['maintenance', 'hors_service', 'fermee'] as $etat) {
+            try {
+                app(\App\Http\Services\ChambreEtatService::class)->modifier('c1', ['etat' => $etat]);
+                $this->fail('Une chambre reservee doit rester disponible pour son affectation.');
+            } catch (ValidationException $e) {
+                $this->assertStringContainsString('mise en sortie', $e->errors()['etat'][0]);
+            }
+            $this->assertSame('disponible', DB::table('chambre')->where('id_chambre', 'c1')->value('etat'));
+        }
+    }
+
+    public function test_une_chambre_pleine_ne_peut_pas_etre_marquee_reservee(): void
+    {
+        $this->structureB1();
+        DB::table('chambre')->where('id_chambre', 'c1')->update(['capacite_max' => 1, 'etat' => 'occupee']);
+        DB::table('assignation_chambres')->insert([
+            'id_assignation' => 'resident-1', 'chambre_id' => 'c1', 'statut' => 'confirmee',
+        ]);
+
+        try {
+            app(\App\Http\Services\ChambreEtatService::class)->modifier('c1', ['etat' => 'reservee']);
+            $this->fail('La chambre pleine ne peut pas etre reservee.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('etat', $e->errors());
+        }
+
+        $this->assertSame('occupee', DB::table('chambre')->where('id_chambre', 'c1')->value('etat'));
     }
 
     private function updateB1(array $ailes)

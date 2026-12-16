@@ -15,7 +15,6 @@ use Illuminate\Support\Str;
  * si la campagne n'en exige aucun, il propose les types de pièce d'identité du référentiel `type_piece`.
  * Le choix reste enregistré dans `etudiants.type_piece_id` : un document choisi est rattaché au type de pièce
  * de même nom (ou de même libellé), créé au besoin, pour que l'affichage côté administration reste inchangé.
- * L'API mobile n'utilise pas ce service.
  */
 class PiecesIdentiteDemande
 {
