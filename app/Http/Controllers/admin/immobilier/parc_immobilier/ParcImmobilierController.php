@@ -21,6 +21,7 @@ use App\Http\Services\CampusService;
 use App\Http\Services\CiteService;
 use App\Http\Services\BatimentService;
 use App\Http\Services\ChambreService;
+use App\Http\Services\ChambreEtatService;
 use App\Http\Services\UserService;
 use App\Models\ReglementInterieur;
 use App\Services\AdminAccess;
@@ -1050,49 +1051,61 @@ class ParcImmobilierController extends Controller
             }
 
             $data = json_decode($request->input('batiment_data'), true, 512, JSON_THROW_ON_ERROR);
-            $batiment = Batiment::findOrFail($request->input('code'));
+            return DB::transaction(function () use ($request, $data) {
+                $batiment = Batiment::whereKey($request->input('code'))->lockForUpdate()->firstOrFail();
 
-            if ($refus = $this->validerBatiment($data, (string) $batiment->id_batiment)) {
-                return $refus;
-            }
-            $planFilePath = $batiment->plan_file;
+                if ($refus = $this->validerBatiment($data, (string) $batiment->id_batiment)) {
+                    return $refus;
+                }
+                if (($data['etat_initial'] ?? 'operationnel') !== 'operationnel') {
+                    $this->verifierBatimentLibre($batiment, 'etat_initial');
+                }
 
-            if ($request->hasFile('plan_file')) {
-                $planFilePath = upload('batiment', 'png', $request, 'plan_file');
-            } elseif ($request->boolean('remove_plan')) {
-                $planFilePath = null;
-            }
+                $planFilePath = $batiment->plan_file;
 
-            $batiment->update([
-                'name' => $data['name'] ?? $batiment->name,
-                'cite_id' => $data['code_cite'] ?? $batiment->cite_id,
-                'type_architecture' => $data['type_architecture'] ?? $batiment->type_architecture,
-                'type_occupation_id' => $data['type_occupation'] ?? $batiment->type_occupation_id,
-                'etat_initial' => $data['etat_initial'] ?? $batiment->etat_initial,
-                'description' => $data['description'] ?? $batiment->description,
-                'plan_file' => $planFilePath,
-                'responsable_id' => $data['responsable_id'] ?? null,
-                'total_chambres' => $data['total_chambres'] ?? $batiment->total_chambres,
-                'total_etages' => $data['total_etages'] ?? $batiment->total_etages,
-                'total_ailes' => $data['total_ailes'] ?? $batiment->total_ailes,
-                'services_acces_handicape' => $data['services']['acces_handicape'] ?? false,
-                'services_ascenseur' => $data['services']['ascenseur'] ?? false,
-                'services_gardiennage' => $data['services']['gardiennage'] ?? false,
-                'longitude' => isset($data['longitude']) ? (float) $data['longitude'] : $batiment->longitude,
-                'latitude' => isset($data['latitude']) ? (float) $data['latitude'] : $batiment->latitude,
-                'updated_by' => getInfoAdmin()->users->id_user ?? null,
-            ]);
+                if ($request->hasFile('plan_file')) {
+                    $planFilePath = upload('batiment', 'png', $request, 'plan_file');
+                } elseif ($request->boolean('remove_plan')) {
+                    $planFilePath = null;
+                }
 
-            // Structure : nouveaux niveaux / ailes et chambres ajoutées (les totaux sont recalculés depuis la base).
-            if (is_array($data['structure_data']['ailes'] ?? null)) {
-                DB::transaction(fn () => Batiment::appliquerStructureModifiee($batiment->refresh(), $data['structure_data']['ailes']));
-            }
+                $batiment->update([
+                    'name' => $data['name'] ?? $batiment->name,
+                    'cite_id' => $data['code_cite'] ?? $batiment->cite_id,
+                    'type_architecture' => $data['type_architecture'] ?? $batiment->type_architecture,
+                    'type_occupation_id' => $data['type_occupation'] ?? $batiment->type_occupation_id,
+                    'etat_initial' => $data['etat_initial'] ?? $batiment->etat_initial,
+                    'description' => $data['description'] ?? $batiment->description,
+                    'plan_file' => $planFilePath,
+                    'responsable_id' => $data['responsable_id'] ?? null,
+                    'total_chambres' => $data['total_chambres'] ?? $batiment->total_chambres,
+                    'total_etages' => $data['total_etages'] ?? $batiment->total_etages,
+                    'total_ailes' => $data['total_ailes'] ?? $batiment->total_ailes,
+                    'services_acces_handicape' => $data['services']['acces_handicape'] ?? false,
+                    'services_ascenseur' => $data['services']['ascenseur'] ?? false,
+                    'services_gardiennage' => $data['services']['gardiennage'] ?? false,
+                    'longitude' => isset($data['longitude']) ? (float) $data['longitude'] : $batiment->longitude,
+                    'latitude' => isset($data['latitude']) ? (float) $data['latitude'] : $batiment->latitude,
+                    'updated_by' => getInfoAdmin()->users->id_user ?? null,
+                ]);
 
+                // Structure : nouveaux niveaux / ailes et chambres ajoutées (les totaux sont recalculés depuis la base).
+                if (is_array($data['structure_data']['ailes'] ?? null)) {
+                    Batiment::appliquerStructureModifiee($batiment->refresh(), $data['structure_data']['ailes']);
+                }
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Bâtiment modifié avec succès.',
+                    'redirect' => route('admin.hebergement.parc-immobilier.index', ['cite' => $batiment->cite_id]),
+                ]);
+            });
+        } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
-                'success' => true,
-                'message' => 'Bâtiment modifié avec succès.',
-                'redirect' => route('admin.hebergement.parc-immobilier.index', ['cite' => $batiment->cite_id]),
-            ]);
+                'success' => false,
+                'message' => $e->errors()['etat_initial'][0] ?? $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
@@ -2196,7 +2209,7 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
                 $updateData['etat'] = $validated['etat'];
             }
 
-            $chambre = app(\App\Http\Services\ChambreEtatService::class)
+            $chambre = app(ChambreEtatService::class)
                 ->modifier($chambre->getKey(), $updateData);
 
             return response()->json([
@@ -2361,12 +2374,9 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
                                 ->orWhereIn('batiment_id', $batimentIds);
                         });
 
-                        if ($isDeactivating && (clone $chambresDeLaCite)
-                            ->whereHas('assignations', fn ($query) => $query->mobilisantPlace())
-                            ->exists()) {
-                            throw new \RuntimeException('Impossible de désactiver cette cité car elle contient un étudiant.');
+                        if ($isDeactivating) {
+                            $this->citeService->verifierFermeture($cite);
                         }
-
                         $newStatus = $isDeactivating ? Cite::STATUT_FERME : Cite::STATUT_OUVERT;
                         $cite->update(['statut' => $newStatus]);
                         if ($isDeactivating) {
@@ -2379,12 +2389,9 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
                         $batiment = Batiment::where('id_batiment', $code)->lockForUpdate()->firstOrFail();
                         $isDeactivating = $batiment->statut !== $inactiveStatus;
 
-                        if ($isDeactivating && Chambre::where('batiment_id', $batiment->id_batiment)
-                            ->whereHas('assignations', fn ($query) => $query->mobilisantPlace())
-                            ->exists()) {
-                            throw new \RuntimeException('Impossible de désactiver ce bâtiment car il contient un étudiant.');
+                        if ($isDeactivating) {
+                            $this->verifierBatimentLibre($batiment, 'statut');
                         }
-
                         $newStatus = $isDeactivating ? $inactiveStatus : $activeStatus;
                         $batiment->update(['statut' => $newStatus]);
                         if ($isDeactivating) {
@@ -2396,8 +2403,8 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
                         $chambre = Chambre::where('id_chambre', $code)->lockForUpdate()->firstOrFail();
                         $isDeactivating = $chambre->statut !== $inactiveStatus;
 
-                        if ($isDeactivating && $chambre->assignations()->mobilisantPlace()->exists()) {
-                            throw new \RuntimeException('Impossible de désactiver cette chambre car elle contient un étudiant.');
+                        if ($isDeactivating) {
+                            app(ChambreEtatService::class)->verifierChambreLibre($chambre, 'statut');
                         }
 
                         $newStatus = $isDeactivating ? $inactiveStatus : $activeStatus;
@@ -2421,6 +2428,12 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
 
             return redirect()->route('admin.hebergement.parc-immobilier.index')
                 ->with('success', 'Statut mis à jour avec succès.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $message = $e->errors()['statut'][0] ?? $e->getMessage();
+
+            return request()->expectsJson()
+                ? response()->json(['success' => false, 'message' => $message], 422)
+                : back()->with('status_error', $message);
         } catch (\Throwable $e) {
             if (request()->expectsJson()) {
                 return response()->json([
@@ -2455,58 +2468,82 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
 
     private function destroyCite($id)
     {
-        $cite = Cite::where('id_cite', $id)->firstOrFail();
+        return DB::transaction(function () use ($id) {
+            $cite = Cite::whereKey($id)->lockForUpdate()->firstOrFail();
+            $this->citeService->verifierFermeture($cite);
 
-        // Vérifier les dépendances
-        $batimentsCount = Batiment::where('cite_id', $cite->id_cite)->count();
-        if ($batimentsCount > 0) {
-            return back()->with('error',
-                'Impossible de supprimer cette cité car elle contient des bâtiments. ' .
-                'Veuillez d\'abord supprimer tous les bâtiments associés.');
+            // Vérifier les dépendances
+            $batimentsCount = Batiment::where('cite_id', $cite->id_cite)->count();
+            if ($batimentsCount > 0) {
+                return back()->with('error',
+                    'Impossible de supprimer cette cité car elle contient des bâtiments. ' .
+                    'Veuillez d\'abord supprimer tous les bâtiments associés.');
+            }
+
+            $cite->delete();
+
+            return redirect()
+                ->route('admin.hebergement.parc-immobilier.index')
+                ->with('success', 'Cité supprimée avec succès !');
+        });
+    }
+
+    private function verifierBatimentLibre(Batiment $batiment, string $champ): void
+    {
+        $chambres = Chambre::where('batiment_id', $batiment->getKey())->select('id_chambre');
+        $placeMobilisee = AssignationChambre::mobilisantPlace()
+            ->whereIn('chambre_id', $chambres)
+            ->lockForUpdate()
+            ->first(['id_assignation']);
+
+        if ($placeMobilisee) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                $champ => 'Des étudiants sont encore logés ou ont une place réservée dans ce bâtiment. Finalisez leur mise en sortie ou libérez les réservations avant de poursuivre.',
+            ]);
         }
-
-        $cite->delete();
-
-        return redirect()
-            ->route('admin.hebergement.parc-immobilier.index')
-            ->with('success', 'Cité supprimée avec succès !');
     }
 
     private function destroyBatiment($id)
     {
-        $batiment = Batiment::where('id_batiment', $id)->firstOrFail();
+        return DB::transaction(function () use ($id) {
+            $batiment = Batiment::whereKey($id)->lockForUpdate()->firstOrFail();
+            $this->verifierBatimentLibre($batiment, 'statut');
 
-        // Vérifier les dépendances
-        $chambresCount = Chambre::where('batiment_id', $batiment->id_batiment)->count();
-        if ($chambresCount > 0) {
-            return back()->with('error',
-                'Impossible de supprimer ce bâtiment car il contient des chambres. ' .
-                'Veuillez d\'abord supprimer toutes les chambres associées.');
-        }
+            // Vérifier les dépendances
+            $chambresCount = Chambre::where('batiment_id', $batiment->id_batiment)->count();
+            if ($chambresCount > 0) {
+                return back()->with('error',
+                    'Impossible de supprimer ce bâtiment car il contient des chambres. ' .
+                    'Veuillez d\'abord supprimer toutes les chambres associées.');
+            }
 
-        $batiment->delete();
+            $batiment->delete();
 
-        return redirect()
-            ->route('admin.hebergement.parc-immobilier.index')
-            ->with('success', 'Bâtiment supprimé avec succès !');
+            return redirect()
+                ->route('admin.hebergement.parc-immobilier.index')
+                ->with('success', 'Bâtiment supprimé avec succès !');
+        });
     }
 
     private function destroyChambre($id)
     {
-        $chambre = Chambre::where('id_chambre', $id)->firstOrFail();
+        return DB::transaction(function () use ($id) {
+            $chambre = Chambre::whereKey($id)->lockForUpdate()->firstOrFail();
+            app(ChambreEtatService::class)->verifierChambreLibre($chambre, 'statut');
 
-        // Vérifier si la chambre est occupée
-        if ($chambre->statut === 'occupée' || $chambre->lits_disponibles < $chambre->lits_total) {
-            return back()->with('error',
-                'Impossible de supprimer cette chambre car elle est occupée. ' .
-                'Veuillez d\'abord libérer la chambre.');
-        }
+            // Vérifier si la chambre est occupée
+            if ($chambre->statut === 'occupée' || $chambre->lits_disponibles < $chambre->lits_total) {
+                return back()->with('error',
+                    'Impossible de supprimer cette chambre car elle est occupée. ' .
+                    'Veuillez d\'abord libérer la chambre.');
+            }
 
-        $chambre->delete();
+            $chambre->delete();
 
-        return redirect()
-            ->route('admin.hebergement.parc-immobilier.index')
-            ->with('success', 'Chambre supprimée avec succès !');
+            return redirect()
+                ->route('admin.hebergement.parc-immobilier.index')
+                ->with('success', 'Chambre supprimée avec succès !');
+        });
     }
 
 

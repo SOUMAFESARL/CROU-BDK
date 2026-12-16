@@ -183,6 +183,16 @@ class Campagne extends Model
         return $query->where('annee_campagne', getAnneeUniversitaire());
     }
 
+    public function scopeDepotsAdmissionOuverts($query)
+    {
+        return $query->admissionsOuvertes()
+            ->when(
+                \Illuminate\Support\Facades\Schema::hasColumn('campagne', 'date_echeance_demande'),
+                fn ($q) => $q->where(fn ($q) => $q->whereNull('date_echeance_demande')
+                    ->orWhereDate('date_echeance_demande', '>=', today())),
+            );
+    }
+
     /** Campagnes dont la période d'admission est réellement ouverte. */
     public function scopeAdmissionsOuvertes($query)
     {
@@ -203,7 +213,7 @@ class Campagne extends Model
      */
     public function scopeLienDemandeVisible($query)
     {
-        return $query->admissionsOuvertes()->when(
+        return $query->depotsAdmissionOuverts()->when(
             \Illuminate\Support\Facades\Schema::hasColumn('campagne', 'lien_demande_masque'),
             fn ($q) => $q->where(fn ($q) => $q->whereNull('lien_demande_masque')->orWhere('lien_demande_masque', false)),
         )->when(

@@ -60,14 +60,14 @@ class EtudiantRequest extends FormRequest
         ];
 
         // Pièces jointes de la campagne, envoyées sous le slug du document.
-        // Les pièces obligatoires ne sont exigées que sur le formulaire web : le contrat de l'API mobile reste inchangé.
-        $exigerPieces = $this->routeIs('register.post');
+        // Exiger les documents sur les deux points de depot du formulaire.
+        $exigerPieces = $this->routeIs('register.post', 'api.student.admission.store');
         foreach ($this->documentsCampagne() as $document) {
             $rules[$document->slug] = [
                 $exigerPieces && $document->champs_requis ? 'required' : 'nullable',
                 'file',
                 'max:2048',
-                'mimes:'.implode(',', $this->formatsAcceptes($document)),
+                'mimes:'.implode(',', self::formatsAcceptes($document)),
             ];
         }
 
@@ -90,7 +90,7 @@ class EtudiantRequest extends FormRequest
     }
 
     /** Formats déclarés sur le document, limités à PDF/JPG/PNG (ceux que le stockage accepte). */
-    private function formatsAcceptes(\App\Models\Document $document): array
+    public static function formatsAcceptes(\App\Models\Document $document): array
     {
         $formats = collect(preg_split('/[\s,;|]+/', (string) $document->format_accepte))
             ->map(fn ($format) => strtolower(ltrim($format, '.')))

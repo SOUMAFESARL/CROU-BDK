@@ -2,20 +2,16 @@
 namespace App\Http\Controllers\api\etudiant\auth;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use App\Repositories\Interfaces\EtudiantRepositoryInterface;
-use App\Repositories\Interfaces\DemandeRepositoryInterface;
-use App\Repositories\Interfaces\DocumentEtudiantRepositoryInterface;
-use App\Repositories\CampagneRepository;
-use App\Http\Services\CampagneService;
-use App\Http\Services\DemandeService;
-use App\Http\Services\DocumentEtudiantService;
-use App\Http\Services\CampagneValidationService;
-use App\Http\Requests\DemandeRequest;
-use App\Http\Requests\DocumentEtudiantRequest;
-use App\Http\Requests\EtudiantRequest;
+use App\Http\Requests\DemandeHebergementRequest;
+use App\Http\Services\AdmissionFormulaire;
+use App\Http\Services\DepotAdmission;
 use App\Http\Services\EtudiantService;
-use Illuminate\Http\RedirectResponse;
+use App\Http\Services\CampagneService;
+use App\Http\Services\CampagneValidationService;
+use App\Repositories\CampagneRepository;
+use App\Repositories\Interfaces\EtudiantRepositoryInterface;
+use App\Support\TypeBac;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Models\Etudiant;
 use App\Models\StudentApiToken;
@@ -24,62 +20,24 @@ use Illuminate\Support\Str;
 class authController extends Controller
 {
 
-    public function postRegister(EtudiantRequest $request)
+    public function admission(AdmissionFormulaire $formulaire)
     {
-        try {
-
-          //  return response()->json($request, 400);
-            $etudiantService = new EtudiantService(
-                app()->make(EtudiantRepositoryInterface::class),
-                app()->make(CampagneValidationService::class)
-            );
-            // Le service va traiter la création du dossier
-            $result = $etudiantService->creerDossier($request);
-
-
-            $demandeService = new DemandeService(
-                app()->make(DemandeRepositoryInterface::class)
-
-            );
-
-            $documentService = new DocumentEtudiantService(
-                app()->make(DocumentEtudiantRepositoryInterface::class)
-            );
-
-            $requestData = $request->all();
-            $requestData['id_etudiant'] = $result['data']['id_etudiant'];
-
-            $demandeRequest = new DemandeRequest();
-            $documentRequest = new DocumentEtudiantRequest();
-            $demandeRequest->merge($requestData);
-            $documentRequest->merge($requestData);
-            // dd($demandeRequest);
-            $demande = $demandeService->creerDemande($demandeRequest);
-
-            $document = $documentService->uploadDocument($documentRequest);
-
-            $finalisation = $etudiantService->finaliserInscriptionAutomatique(
-                $result['data']['id_etudiant'],
-                $demande['data']['id_demande'] ?? null
-            );
-
-            if ($result['success']) {
-                return response()->json([
-                    'message' => $finalisation['message'] ?? $result['message'],
-                    'eligible' => $finalisation['eligible'] ?? false,
-                    'etat_dossier' => $finalisation['data']['etat_dossier'] ?? null,
-                    'demande_id' => $demande['data']['id_demande'] ?? null,
-                ], 200);
-            } else {
-
-                return response()->json(['message' => $result['message'] ], 400);
-
-            }
-        } catch (\Exception $e) {
-            return response()->json(['message' => "Erreur survenue lors de l'enregistrement."], 400);
-
-        }
+        return response()->json(['data' => [
+            ...$formulaire->donnees(),
+            'typesBac' => collect(TypeBac::valeurs())->map(fn ($type) => [
+                'id' => $type,
+                'libelle' => TypeBac::libelle($type),
+                'bareme' => TypeBac::bareme($type),
+            ]),
+            'tailleMaxDocumentOctets' => 2 * 1024 * 1024,
+        ]]);
     }
+
+    public function postRegister(DemandeHebergementRequest $request, DepotAdmission $depot)
+    {
+        return response()->json($depot->enregistrer($request));
+    }
+
 
     public function authenticate(Request $request)
     {

@@ -7,7 +7,11 @@ use App\Repositories\Interfaces\CiteRepositoryInterface;
 use App\Repositories\Interfaces\OccupationServiceInterface;
 
 use Illuminate\Support\Facades\DB;
+use App\Models\AssignationChambre;
+use App\Models\Batiment;
+use App\Models\Chambre;
 use App\Models\Cite;
+use Illuminate\Validation\ValidationException;
 
 class CiteService
 {
@@ -42,7 +46,10 @@ class CiteService
 
         return DB::transaction(function () use ($code, $data) {
 
-            $cite = $this->citeRepository->findByCode($code);
+            if (($data['statut'] ?? Cite::STATUT_OUVERT) !== Cite::STATUT_OUVERT) {
+                $cite = Cite::whereKey($code)->lockForUpdate()->firstOrFail();
+                $this->verifierFermeture($cite);
+            }
 
             $ancienType  = $this->citeRepository->getTypeOccupation($code);
 
@@ -58,6 +65,25 @@ class CiteService
 
             return $cite;
         });
+    }
+
+    public function verifierFermeture(Cite $cite): void
+    {
+        $batiments = Batiment::where('cite_id', $cite->getKey())->select('id_batiment');
+        $chambres = Chambre::where('cite_id', $cite->getKey())
+            ->orWhereIn('batiment_id', $batiments)
+            ->select('id_chambre');
+
+        $placeMobilisee = AssignationChambre::mobilisantPlace()
+            ->whereIn('chambre_id', $chambres)
+            ->lockForUpdate()
+            ->first(['id_assignation']);
+
+        if ($placeMobilisee) {
+            throw ValidationException::withMessages([
+                'statut' => 'Des étudiants sont encore logés ou ont une place réservée dans cette cité. Finalisez leur mise en sortie ou libérez les réservations avant de poursuivre.',
+            ]);
+        }
     }
 
     /**

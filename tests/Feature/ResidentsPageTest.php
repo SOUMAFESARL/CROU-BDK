@@ -61,6 +61,9 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
     {
         $this->agent(['hebergement.residents.view', 'hebergement.residents.attribuer']);
 
+        $lit = DB::table('lits')->insertGetId(['chambre_id' => 'room', 'numero' => 2]);
+        DB::table('assignation_chambres')->where('id_assignation', 'a1')->update(['lit_id' => $lit]);
+
         $page = $this->page('residents', ['campagne' => 'toutes']);
 
         $this->assertSame('Admin/Hebergement/Residents/Index', $page['component']);
@@ -72,6 +75,7 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
 
         $lignes = collect($props['residents']['data'])->keyBy('id');
         $this->assertSame('room', $lignes['student']['chambre']['numero']);
+        $this->assertSame(2, $lignes['student']['chambre']['lit']);
         $this->assertNull($lignes['other']['chambre']);
         $this->assertNull($lignes['student']['personnel']);
 

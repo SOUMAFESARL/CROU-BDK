@@ -114,7 +114,7 @@
                     <tr><td class="terme">Mois concernés</td><td style="text-transform: capitalize;">{{ $details[0]['mois'] }}</td></tr>
                 @endif
             @endunless
-            @if ($quittance)
+            @if (filled($quittance))
                 <tr><td class="terme">N° de quittance</td><td>{{ $quittance }}</td></tr>
             @endif
             <tr><td class="terme">Mode de règlement</td><td>{{ $paiement->methode_label }}</td></tr>

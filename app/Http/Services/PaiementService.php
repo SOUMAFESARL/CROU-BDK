@@ -309,7 +309,7 @@ public function creerPaiements(array $commun, array $lignes): array
 
     return DB::transaction(function () use ($commun, $lignes) {
         // Dernier contrôle, sous verrou, juste avant l'enregistrement : le numéro a pu être pris depuis la saisie.
-        if (!empty($commun['numero_quittance']) && Paiement::quittanceUtilisee($commun['numero_quittance'], true)) {
+        if (filled($commun['numero_quittance'] ?? null) && Paiement::quittanceUtilisee($commun['numero_quittance'], true)) {
             throw \Illuminate\Validation\ValidationException::withMessages(['numero_quittance' => self::QUITTANCE_UTILISEE]);
         }
 

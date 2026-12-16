@@ -17,7 +17,7 @@ use Illuminate\Validation\Rule;
 /**
  * Formulaire public de demande d'hébergement (/register, frontedController::postRegister) : mêmes règles qu'EtudiantRequest,
  * mais un étudiant qui a déjà un compte peut déposer une demande à chaque nouvelle campagne s'il saisit
- * l'e-mail et le matricule de son compte. L'API mobile garde EtudiantRequest.
+ * l'e-mail et le matricule de son compte.
  */
 class DemandeHebergementRequest extends EtudiantRequest
 {
@@ -27,9 +27,11 @@ class DemandeHebergementRequest extends EtudiantRequest
     public function compteExistant(): ?Etudiant
     {
         if ($this->compteExistant === false) {
-            $this->compteExistant = app(NouvelleDemandeService::class)->compteExistant(
-                $this->input('email'), $this->input('matricule'), $this->input('telephone'),
+            $identifiants = array_map(
+                fn ($champ) => is_string($valeur = $this->input($champ)) ? $valeur : null,
+                ['email', 'matricule', 'telephone'],
             );
+            $this->compteExistant = app(NouvelleDemandeService::class)->compteExistant(...$identifiants);
         }
 
         return $this->compteExistant;
@@ -58,7 +60,11 @@ class DemandeHebergementRequest extends EtudiantRequest
         $nom = NomEtudiant::normaliserNom(is_string($this->input('nom')) ? $this->input('nom') : '');
         $prenoms = NomEtudiant::nettoyer(is_string($this->input('prenoms')) ? $this->input('prenoms') : '');
         $donnees += ['nom' => $nom, 'prenoms' => $prenoms, 'name' => NomEtudiant::composer($nom, $prenoms)];
-        if (preg_match('/^(\d{4})-(\d{4})$/', (string) $this->input('annee_academique_actuel', ''), $annee)) {
+        $anneeCampagne = $this->campagne()?->annee_campagne;
+        if ($anneeCampagne) {
+            $donnees['annee_academique_actuel'] = $anneeCampagne;
+        }
+        if (preg_match('/^(\d{4})-(\d{4})$/', (string) ($anneeCampagne ?? $this->input('annee_academique_actuel', '')), $annee)) {
             $donnees['annee_academique_precedent'] = ($annee[1] - 1).'-'.($annee[2] - 1);
         }
         if ($this->apresTerminale()) {
@@ -129,7 +135,7 @@ class DemandeHebergementRequest extends EtudiantRequest
         // Le champ n'est affiché qu'une fois le niveau précédent choisi.
         $rules['matricule'] = [$this->filled('niveau_precedent') && ! $this->apresTerminale() ? 'required' : 'nullable', 'string', 'max:50', 'unique:etudiants,matricule'];
         // La Terminale n'est pas un niveau d'études « actuel » possible, et le niveau actuel ne peut pas être inférieur au précédent.
-        $rules['niveau'] = ['required', function ($attribut, $valeur, $echec) {
+        $rules['niveau'] = ['bail', 'required', 'string', 'exists:niveau_etude,id_niveau_etude', function ($attribut, $valeur, $echec) {
             if (self::estTerminale((string) $valeur)) {
                 $echec('La Terminale ne peut pas être votre niveau d’étude actuel.');
 
@@ -142,7 +148,7 @@ class DemandeHebergementRequest extends EtudiantRequest
                 $echec('Le niveau d’étude actuel ne peut pas être inférieur au niveau d’étude précédent.');
             }
         }];
-        $rules['niveau_precedent'] = ['required'];
+        $rules['niveau_precedent'] = ['required', 'string', 'exists:niveau_etude,id_niveau_etude'];
         // Type de pièce : un des choix proposés par le formulaire (documents obligatoires de la campagne, ou types de pièce).
         $rules['type_piece'] = ['required', 'string', Rule::in(app(PiecesIdentiteDemande::class)->valeursAcceptees($this->campagne()))];
         // Après la Terminale : type de bac obligatoire, note au bac sur son barème (400 en enseignement général, 480 en
@@ -155,6 +161,7 @@ class DemandeHebergementRequest extends EtudiantRequest
         $rules['num_table_bac'] = $this->apresTerminale() ? ['required', 'string', 'max:50'] : ['nullable'];
         // Relevé de notes du bac : obligatoire après la Terminale (document du référentiel, s'il est actif), même si la
         // campagne ne l'a pas retenu ; jamais exigé sinon, même si la campagne le retient.
+        unset($rules[ReleveNotesBac::SLUG]);
         if ($releve = ReleveNotesBac::document()) {
             $rules[ReleveNotesBac::SLUG] = $this->apresTerminale()
                 ? ['required', 'file', 'max:2048', 'mimes:'.implode(',', ReleveNotesBac::formats($releve))]

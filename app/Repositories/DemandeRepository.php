@@ -45,11 +45,10 @@ class DemandeRepository implements DemandeRepositoryInterface
                 'campagne_id' => $datas['id_campagne'],
 
             ];
-            // Ville d'obtention du bac : envoyée par le formulaire public uniquement (pas par l'API mobile).
+            // Informations du bac : uniquement pour les nouveaux bacheliers.
             if (filled($datas['ville_bac'] ?? null)) {
                 $data['ville_bac'] = trim((string) $datas['ville_bac']);
             }
-            // Numéro de table au bac : idem, nouveaux bacheliers uniquement.
             if (filled($datas['num_table_bac'] ?? null)) {
                 $data['num_table_bac'] = trim((string) $datas['num_table_bac']);
             }
