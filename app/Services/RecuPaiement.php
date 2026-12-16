@@ -51,6 +51,7 @@ class RecuPaiement
                 ];
             })->all(),
             'references' => $paiements->pluck('reference_transaction')->filter()->unique()->join(', '),
+            'quittance' => $paiements->pluck('numero_quittance')->filter()->unique()->join(', '),
             'notes' => $paiements->pluck('notes')->filter()->unique()->join(' '),
             // Filière et niveau de la demande de la campagne de l'attribution (`contrat_id`), à défaut la dernière demande.
             'civilite' => app(ParcoursEtudiant::class)->civilite($paiement->resident),

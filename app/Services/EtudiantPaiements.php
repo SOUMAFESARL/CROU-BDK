@@ -131,11 +131,7 @@ class EtudiantPaiements
      */
     public function moisNonFactures(string $etudiantId, ?string $campagneId = null): array
     {
-        $releve = $this->releve($etudiantId);
-        if (! $releve['sejour'] || ($campagneId && (string) $releve['sejour']->campagne_id !== $campagneId)) {
-            return ['montant' => 0.0, 'nombre' => 0, 'enRetard' => 0];
-        }
-        $mois = $releve['mois']->filter(fn (array $m) => ! $m['paye'] && ! $m['loyer']);
+        $mois = $this->sejourNonFacture($etudiantId, $campagneId)['mois'];
 
         return [
             'montant' => (float) $mois->sum(fn (array $m) => $m['montant'] ?? 0),
@@ -152,16 +148,103 @@ class EtudiantPaiements
     public function moisNonFacturesDesResidents(?string $campagneId = null): array
     {
         $total = ['montant' => 0.0, 'nombre' => 0, 'enRetard' => 0];
-        AssignationChambre::where('statut', 'confirmee')->where('date_assignation', '<=', now())
-            ->when($campagneId, fn ($q, $id) => $q->where('campagne_id', $id))
-            ->distinct()->pluck('etudiant_id')
-            ->each(function ($id) use (&$total, $campagneId) {
-                foreach ($this->moisNonFactures((string) $id, $campagneId) as $cle => $valeur) {
-                    $total[$cle] += $valeur;
-                }
-            });
+        $this->residents($campagneId)->each(function ($id) use (&$total, $campagneId) {
+            foreach ($this->moisNonFactures((string) $id, $campagneId) as $cle => $valeur) {
+                $total[$cle] += $valeur;
+            }
+        });
 
         return $total;
+    }
+
+    /**
+     * Lignes de la page « Loyers impayés » (indicateur « Impayés » de Paiements), un résident par ligne (du plus gros montant au plus petit) :
+     * soldes des loyers facturés non annulés et mois écoulés non facturés, les deux sources du total de la carte.
+     *
+     * @return list<array{id: string, nom: ?string, prenoms: ?string, matricule: ?string, telephone: ?string, residence: ?string, batiment: ?string, chambre: ?string, lit: ?int, mois: list<array>, en_retard: int, montant: float}>
+     */
+    public function impayesDesResidents(?string $campagneId = null): array
+    {
+        // Mois impayés par étudiant, et l'attribution qui donne son logement (séjour en cours de préférence).
+        $mois = [];
+        $attributions = [];
+
+        Loyer::where('statut', '!=', 'annule')->where('solde_restant', '>', 0)
+            ->when($campagneId, fn ($q, $id) => $q->deCampagne($id))
+            ->orderBy('annee_facturation')->orderBy('mois_facturation')->get()
+            ->each(function (Loyer $loyer) use (&$mois, &$attributions) {
+                $id = (string) $loyer->etudiant_id;
+                $attributions[$id] = $loyer->assignation_id;
+                $mois[$id][] = [
+                    'cle' => sprintf('%04d-%02d', $loyer->annee_facturation, $loyer->mois_facturation),
+                    'periode' => $this->periode($loyer),
+                    'montant' => (float) $loyer->solde_restant,
+                    'echeance' => $loyer->date_limit_paiement?->format('Y-m-d'),
+                    'en_retard' => $loyer->statut === 'en_retard' || (bool) $loyer->date_limit_paiement?->isBefore(today()),
+                ];
+            });
+
+        foreach ($this->residents($campagneId) as $id) {
+            $nonFacture = $this->sejourNonFacture((string) $id, $campagneId);
+            foreach ($nonFacture['mois'] as $m) {
+                $attributions[(string) $id] = $nonFacture['sejour']->getKey();
+                $mois[(string) $id][] = [
+                    'cle' => $m['cle'],
+                    'periode' => $m['periode'],
+                    'montant' => (float) ($m['montant'] ?? 0),
+                    'echeance' => $m['echeance']?->format('Y-m-d'),
+                    'en_retard' => $m['enRetard'],
+                ];
+            }
+        }
+
+        $etudiants = Etudiant::whereIn('id_etudiant', array_keys($mois))->get()->keyBy('id_etudiant');
+        $logements = AssignationChambre::with(['chambre.batiment', 'chambre.cite', 'lit'])
+            ->whereIn('id_assignation', array_filter($attributions))->get()->keyBy('id_assignation');
+
+        return collect($mois)->map(function (array $liste, string $id) use ($etudiants, $logements, $attributions) {
+            $etudiant = $etudiants->get($id);
+            $attribution = $logements->get($attributions[$id]);
+            $chambre = $attribution?->chambre;
+            $lit = $attribution?->lit;
+
+            return [
+                'id' => $id,
+                ...($etudiant?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
+                'matricule' => $etudiant?->matricule,
+                'telephone' => $etudiant?->telephone1 ?: $etudiant?->telephone2,
+                'residence' => $chambre?->cite?->name,
+                'batiment' => $chambre?->batiment?->name,
+                'chambre' => $chambre?->numero_chambre,
+                'lit' => $lit && (string) $lit->chambre_id === (string) $attribution->chambre_id ? (int) $lit->numero : null,
+                'mois' => collect($liste)->sortBy('cle')->values()->all(),
+                'en_retard' => collect($liste)->where('en_retard', true)->count(),
+                'montant' => (float) collect($liste)->sum('montant'),
+            ];
+        })->sortBy([['montant', 'desc'], ['nom', 'asc'], ['prenoms', 'asc']])->values()->all();
+    }
+
+    /** Étudiants dont le séjour confirmé a commencé (d'une campagne, ou de toutes). */
+    private function residents(?string $campagneId): Collection
+    {
+        return AssignationChambre::where('statut', 'confirmee')->where('date_assignation', '<=', now())
+            ->when($campagneId, fn ($q, $id) => $q->where('campagne_id', $id))
+            ->distinct()->pluck('etudiant_id');
+    }
+
+    /**
+     * Séjour de l'étudiant et ses mois non payés sans loyer facturé ; aucun mois si le séjour n'est pas de `$campagneId`.
+     *
+     * @return array{sejour: ?AssignationChambre, mois: Collection<int, array>}
+     */
+    private function sejourNonFacture(string $etudiantId, ?string $campagneId): array
+    {
+        $releve = $this->releve($etudiantId);
+        if (! $releve['sejour'] || ($campagneId && (string) $releve['sejour']->campagne_id !== $campagneId)) {
+            return ['sejour' => null, 'mois' => collect()];
+        }
+
+        return ['sejour' => $releve['sejour'], 'mois' => $releve['mois']->filter(fn (array $m) => ! $m['paye'] && ! $m['loyer'])];
     }
 
     /** Réseaux réellement utilisables par l'étudiant (identifiants complets) : code et nom seulement, jamais les clés. */

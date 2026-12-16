@@ -105,7 +105,9 @@ class PaiementController extends Controller
             ...($paiement->resident?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null]),
             'telephone' => $paiement->resident?->telephone1 ?? $paiement->resident?->telephone2,
             'residence' => $paiement->cite?->name,
+            'batiment' => $paiement->chambre?->batiment?->name,
             'chambre' => $paiement->chambre?->numero_chambre,
+            'lit' => $this->numeroLit($paiement),
             'mois' => $paiement->mois ? formatPaiementMois($paiement->mois, 0, true) : null,
             'montant' => (float) $paiement->montant,
             'methode' => $paiement->methode_label,
@@ -134,17 +136,13 @@ class PaiementController extends Controller
         'residences' => $residences->map(fn (Cite $cite) => ['id' => (string) $cite->id_cite, 'name' => $cite->name])->values(),
         // Types actifs du paramétrage (Paramétrage hébergement › Types de paiement), proposés dans « Nouveau paiement ».
         'typesPaiement' => TypePaiement::options(),
-        'campagnes' => $campagnes->map(fn (Campagne $option) => [
-            'id' => (string) $option->id_campagne,
-            'libelle' => $option->libelle ?: $option->annee_campagne,
-            'annee' => $option->annee_campagne,
-            'active' => $option->statut === 'active',
-        ])->values(),
+        'campagnes' => $this->optionsCampagnes($campagnes),
         'filters' => [
             'campagne' => $choixCampagne,
             'residence' => (string) ($filters['residence'] ?? ''),
             'statut' => (string) ($filters['statut'] ?? ''),
             'mois' => (string) ($filters['mois'] ?? ''),
+            'recherche' => trim((string) ($filters['recherche'] ?? '')),
         ],
         'onglet' => $request->query('onglet') === 'calendrier' ? 'calendrier' : 'paiements',
         'calendrier' => $calendrier,
@@ -154,13 +152,96 @@ class PaiementController extends Controller
             'export' => $url('admin.hebergement.paiements.export', ['campagne' => $choixCampagne] + $request->query()),
             'store' => $url('admin.hebergement.paiements.store'),
             'recherche' => $url('admin.hebergement.paiements.recherche'),
+            'quittance' => $url('admin.hebergement.paiements.quittance'),
             'relances' => $url('admin.hebergement.paiements.relances.envoyer'),
+            // Page « Loyers impayés », ouverte au clic sur l'indicateur « Impayés », sur la campagne affichée.
+            'impayes' => $url('admin.hebergement.paiements.impayes', ['campagne' => $choixCampagne]),
             // Le rapport s'ouvre sur la campagne affichée.
             // Bouton « Remboursement de caution » (remplace « Rapport financier », toujours accessible par son adresse).
             'remboursements' => $url('admin.hebergement.paiements.remboursements.index'),
         ],
     ]);
 }
+
+    /**
+     * Page « Loyers impayés » : un résident par ligne, filtrée par campagne, par mois de loyer (`?mois=aaaa-mm`) et par
+     * recherche. Avec un mois choisi, seuls ce mois et son montant sont comptés.
+     */
+    public function impayes(Request $request)
+    {
+        $campagnes = Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'libelle', 'annee_campagne', 'statut']);
+        $campagne = $this->campagneChoisie($request, $campagnes);
+        $residents = collect(app(\App\Services\EtudiantPaiements::class)->impayesDesResidents($campagne?->id_campagne));
+
+        // Mois proposés : ceux qui ont au moins un impayé dans la campagne, plus le mois demandé (il peut être soldé depuis).
+        $mois = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $request->query('mois')) ? (string) $request->query('mois') : '';
+        $optionsMois = $residents->flatMap(fn (array $resident) => $resident['mois'])->pluck('cle')
+            ->when($mois !== '', fn ($cles) => $cles->push($mois))->unique()->sort()->values()
+            ->map(fn (string $cle) => ['value' => $cle, 'label' => ucfirst(CalendrierLoyer::libelle($cle))]);
+
+        if ($mois !== '') {
+            $residents = $residents->map(function (array $resident) use ($mois) {
+                $lignes = collect($resident['mois'])->where('cle', $mois)->values();
+
+                return ['mois' => $lignes->all(), 'en_retard' => $lignes->where('en_retard', true)->count(), 'montant' => (float) $lignes->sum('montant')] + $resident;
+            })->filter(fn (array $resident) => $resident['mois'] !== [])->sortByDesc('montant')->values();
+        }
+
+        // Chaque mot saisi doit se trouver dans le nom, les prénoms, le matricule, le téléphone ou le logement (sans accents).
+        $recherche = mb_substr(trim((string) $request->query('recherche')), 0, 100);
+        $normaliser = fn (string $texte) => mb_strtolower(\Illuminate\Support\Str::ascii($texte));
+        $mots = preg_split('/\s+/u', $normaliser($recherche), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if ($mots) {
+            $residents = $residents->filter(function (array $resident) use ($mots, $normaliser) {
+                $texte = $normaliser(implode(' ', array_filter(\Illuminate\Support\Arr::only($resident, ['nom', 'prenoms', 'matricule', 'telephone', 'residence', 'batiment', 'chambre']))));
+
+                return collect($mots)->every(fn (string $mot) => str_contains($texte, $mot));
+            })->values();
+        }
+
+        $parPage = 20;
+        $page = max(1, min($request->integer('page', 1), (int) ceil($residents->count() / $parPage)));
+        $index = route('admin.hebergement.paiements.impayes');
+        $choixCampagne = $campagne ? (string) $campagne->id_campagne : self::TOUTES_CAMPAGNES;
+
+        return Inertia::render('Admin/Hebergement/Paiements/Impayes', [
+            'residents' => (new \Illuminate\Pagination\LengthAwarePaginator($residents->forPage($page, $parPage)->values(), $residents->count(), $parPage, $page, ['path' => $index]))
+                ->appends(array_filter(['campagne' => $choixCampagne, 'mois' => $mois, 'recherche' => $recherche])),
+            // Indicateurs de la liste affichée (toutes ses pages).
+            'kpis' => [
+                'montant' => (float) $residents->sum('montant'),
+                'residents' => $residents->count(),
+                'loyers' => $residents->sum(fn (array $resident) => count($resident['mois'])),
+                'en_retard' => (int) $residents->sum('en_retard'),
+            ],
+            'campagnes' => $this->optionsCampagnes($campagnes),
+            'mois' => $optionsMois,
+            'filters' => ['campagne' => $choixCampagne, 'mois' => $mois, 'recherche' => $recherche],
+            'urls' => [
+                'index' => $index,
+                'paiements' => $this->urlSiAutorise($request)('admin.hebergement.paiements.index', ['campagne' => $choixCampagne]),
+            ],
+        ]);
+    }
+
+    /** Campagnes proposées dans le choix « Campagne affichée ». */
+    private function optionsCampagnes(\Illuminate\Support\Collection $campagnes): \Illuminate\Support\Collection
+    {
+        return $campagnes->map(fn (Campagne $option) => [
+            'id' => (string) $option->id_campagne,
+            'libelle' => $option->libelle ?: $option->annee_campagne,
+            'annee' => $option->annee_campagne,
+            'active' => $option->statut === 'active',
+        ])->values();
+    }
+
+    /** N° du lit de l'attribution payée, seulement s'il se trouve dans la chambre du paiement. */
+    private function numeroLit(Paiement $paiement): ?int
+    {
+        $lit = $paiement->contrat?->lit;
+
+        return $lit && (string) $lit->chambre_id === (string) $paiement->chambre_id ? (int) $lit->numero : null;
+    }
 
     /** Valeur du paramètre `campagne` qui affiche toutes les campagnes. */
     private const TOUTES_CAMPAGNES = 'toutes';
@@ -354,7 +435,7 @@ class PaiementController extends Controller
      */
     public function export(Request $request)
     {
-        $filters = $request->only(['residence', 'statut', 'type', 'mois', 'date_debut', 'date_fin']);
+        $filters = $request->only(['residence', 'statut', 'type', 'mois', 'recherche', 'date_debut', 'date_fin']);
         // Même campagne que la liste affichée (`campagne` = identifiant, ou `toutes`).
         if ($request->filled('campagne')) {
             $filters['campagne'] = $this->campagneChoisie($request, Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'statut']))?->id_campagne;
@@ -368,7 +449,7 @@ class PaiementController extends Controller
 
         $callback = function() use ($paiements) {
             $file = fopen('php://output', 'w');
-            fputcsv($file, ['N° Paiement', 'Date', 'Résident', 'Résidence', 'Chambre', 'Type', 'Montant', 'Montant Dû', 'Méthode', 'Statut', 'Date Échéance']);
+            fputcsv($file, ['N° Paiement', 'Date', 'Résident', 'Cité', 'Chambre', 'Type', 'Montant', 'Montant Dû', 'Méthode', 'Statut', 'Date Échéance']);
 
             foreach ($paiements as $paiement) {
                 fputcsv($file, [
@@ -415,7 +496,7 @@ class PaiementController extends Controller
               ->orWhereHas('demandes', fn ($d) => $d->where('num_table_bac', 'LIKE', "%{$query}%"));
         };
 
-        $residents = Etudiant::with(['assignationActive.campagne', 'assignationActive.chambre.cite', 'assignationActive.chambre.batiment', 'assignationActive.chambre.typeChambre'])
+        $residents = Etudiant::with(['assignationActive.campagne', 'assignationActive.chambre.cite', 'assignationActive.chambre.batiment', 'assignationActive.chambre.typeChambre', 'assignationActive.lit'])
             ->whereHas('assignationActive')
             ->where($correspond)
             ->limit(self::RECHERCHE_MAX)
@@ -475,6 +556,7 @@ class PaiementController extends Controller
                 'batiment_id' => $batiment?->id_batiment,
                 'chambre' => $chambre?->numero_chambre,
                 'chambre_id' => $chambre?->id_chambre,
+                'lit' => $assignation?->lit?->numero,
                 'contrat_id' => $assignation?->id_assignation,
                 // Loyer mensuel du type de chambre (Paramétrage hébergement › Types de chambre) : base des montants.
                 'loyer_mensuel' => $this->loyerMensuelChambre($chambre),
@@ -584,6 +666,17 @@ class PaiementController extends Controller
         return response()->json($stats);
     }
 
+    /**
+     * Formulaire « Nouveau paiement » : contrôle du n° de quittance pendant la saisie (le contrôle qui fait foi est
+     * celui de l'enregistrement).
+     */
+    public function verifierQuittance(Request $request)
+    {
+        $donnees = $request->validate(['numero' => 'required|string|max:50']);
+
+        return response()->json(['disponible' => ! Paiement::quittanceUtilisee($donnees['numero'])]);
+    }
+
      /**
      * Enregistre un nouveau paiement
      */
@@ -610,6 +703,12 @@ class PaiementController extends Controller
             'contrat_id' => 'nullable|exists:assignation_chambres,id_assignation',
             'batiment_id'=> 'nullable|required_with:chambre_id|exists:batiment,id_batiment',
             'type_chambre_id' => 'nullable|string',
+            // Un numéro par paiement enregistré, contrôlé de nouveau sous verrou par `PaiementService::creerPaiements`.
+            'numero_quittance' => ['bail', 'required', 'string', 'max:50', function ($attribut, $valeur, $echec) {
+                if (Paiement::quittanceUtilisee($valeur)) {
+                    $echec(PaiementService::QUITTANCE_UTILISEE);
+                }
+            }],
             'notes' => 'nullable|string',
             // Mois cochés pour le loyer et l'avance (mm-aaaa), contrôlés plus bas.
             'mois_concernes' => 'nullable|array',
@@ -628,6 +727,8 @@ class PaiementController extends Controller
             'lignes.*.mois.max' => sprintf('%d mois au maximum.', self::MOIS_MAX),
             'batiment_id.required_with' => 'Le bâtiment de cet étudiant est introuvable.',
             'mois_depart.regex' => 'Le premier mois à payer est invalide.',
+            'numero_quittance.required' => 'Indiquez le numéro de quittance.',
+            'numero_quittance.max' => 'Le numéro de quittance est limité à 50 caractères.',
         ]);
 
         $avantAttribution = empty($validated['chambre_id']);
@@ -1007,8 +1108,9 @@ public function show(Request $request, string $id)
 {
     $paiement = Paiement::with([
         'resident',
-        'chambre',
+        'chambre.batiment',
         'cite',
+        'contrat.lit',
         'createdBy'
     ])->findOrFail($id);
 
@@ -1030,6 +1132,7 @@ public function show(Request $request, string $id)
             'date_paiement' => $paiement->date_paiement?->format('Y-m-d H:i'),
             'date_echeance' => $paiement->date_echeance?->toDateString(),
             'reference' => $paiement->reference_transaction,
+            'numero_quittance' => $paiement->numero_quittance,
             'cree_par' => $paiement->createdBy?->name,
             'notes' => $paiement->notes,
             'mois' => $paiement->mois ? array_values(array_map('strval', (array) $moisListe)) : [],
@@ -1040,7 +1143,9 @@ public function show(Request $request, string $id)
                 'telephone' => $paiement->resident?->telephone1,
                 'email' => $paiement->resident?->email1,
                 'residence' => $paiement->cite?->name,
+                'batiment' => $paiement->chambre?->batiment?->name,
                 'chambre' => $paiement->chambre?->numero_chambre,
+                'lit' => $this->numeroLit($paiement),
             ],
         ],
         'urls' => [

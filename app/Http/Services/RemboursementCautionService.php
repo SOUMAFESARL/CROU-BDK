@@ -223,7 +223,7 @@ class RemboursementCautionService
 
     /**
      * Validation du remboursement par l'étudiant, après celle du service : il accepte le montant du décompte, remis en
-     * espèces. Le dossier passe « Validé, à verser ».
+     * espèces. Le dossier passe « À verser ».
      *
      * @param  array{observations?: ?string}  $donnees
      */

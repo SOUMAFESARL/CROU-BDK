@@ -22,7 +22,7 @@ class PaiementRepository implements PaiementRepositoryInterface
 
     public function getAllPaginated(array $filters = [], int $perPage = 20): LengthAwarePaginator
     {
-        $query = $this->model->with(['resident', 'chambre.cite', 'contrat']);
+        $query = $this->model->with(['resident', 'cite', 'chambre.cite', 'chambre.batiment', 'contrat.lit']);
         
         if (!empty($filters['residence'])) {
             $query->where('cite_id', $filters['residence']);
@@ -47,14 +47,21 @@ class PaiementRepository implements PaiementRepositoryInterface
         }
         
         if (!empty($filters['recherche'])) {
-            $search = $filters['recherche'];
-            $query->where(function ($q) use ($search) {
+            $search = trim($filters['recherche']);
+            $mots = preg_split('/\s+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $query->where(function ($q) use ($search, $mots) {
                 $q->where('numero_paiement', 'LIKE', "%{$search}%")
+                  ->orWhere('numero_quittance', 'LIKE', "%{$search}%")
                   ->orWhere('reference_transaction', 'LIKE', "%{$search}%")
-                  ->orWhereHas('resident', function ($sq) use ($search) {
-                      $sq->where('nom', 'LIKE', "%{$search}%")
-                         ->orWhere('prenom', 'LIKE', "%{$search}%")
-                         ->orWhere('matricule', 'LIKE', "%{$search}%");
+                  ->orWhereHas('resident', fn ($sq) => $sq->where('matricule', 'LIKE', "%{$search}%"))
+                  // Nom et prénoms dans n'importe quel ordre : chaque mot saisi doit s'y trouver
+                  // (`name` : fiches sans nom ni prénoms séparés).
+                  ->orWhereHas('resident', function ($sq) use ($mots) {
+                      foreach ($mots as $mot) {
+                          $sq->where(fn ($nom) => $nom->where('nom', 'LIKE', "%{$mot}%")
+                              ->orWhere('prenoms', 'LIKE', "%{$mot}%")
+                              ->orWhere('name', 'LIKE', "%{$mot}%"));
+                      }
                   });
             });
         }

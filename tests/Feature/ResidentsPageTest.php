@@ -273,7 +273,7 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
         $props = $this->page('residents')['props'];
         $this->assertSame('campaign', $props['filters']['campagne']);
         $this->assertSame('campaign', $props['campagneActive']['id']);
-        $this->assertSame(['ancienne'], collect($props['campagnes'])->pluck('id')->diff(['campaign'])->values()->all());
+        $this->assertArrayNotHasKey('campagnes', $props);
         $this->assertSame(['student'], collect($props['residents']['data'])->pluck('id')->all());
         $this->assertSame(1, $props['stats']['residents']);
         $this->assertStringNotContainsString('campagne=', $props['urls']['filtres']['residents']);

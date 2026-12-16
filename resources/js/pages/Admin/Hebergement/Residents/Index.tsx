@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { BedDouble, CirclePlay, Eye, FileText, Search, UserPlus, Users, X } from 'lucide-react';
+import { BedDouble, Eye, FileText, Search, UserPlus, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -10,7 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard } from '@/components/ui/stat-card';
 import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
@@ -50,23 +49,13 @@ type Props = {
     residents: Paginated<Resident>;
     stats: { residents: number; admis_a_loger: number };
     etat: Filtre;
-    /** `campagne` : campagne choisie dans le bandeau (`toutes` : aucun filtre). */
+    /** `campagne` : campagne affichée (`toutes` : aucun filtre). */
     filters: { q: string; campagne: string };
     colonnes: { personnel: boolean; historique: boolean };
-    /** Campagnes proposées dans le bandeau, la plus récente d'abord. */
-    campagnes: CampagneOption[];
-    /** Campagne choisie (par défaut la campagne active ; `null` : toutes les campagnes). */
+    /** Campagne affichée (par défaut la campagne active ; `null` : toutes les campagnes). */
     campagneActive: { id: string; annee: string } | null;
     urls: { admissionDirecte: string | null; filtres: Record<Filtre, string> | null };
 };
-
-type CampagneOption = { id: string; libelle: string | null; annee: string | null; active: boolean };
-
-/** Valeur du bandeau pour « Toutes les campagnes ». */
-const TOUTES = 'toutes';
-
-/** Libellé et année d'une campagne (liste du bandeau). */
-const nomCampagne = (campagne: CampagneOption) => [campagne.libelle || 'Campagne', campagne.annee].filter(Boolean).join(' ');
 
 const TITRES: Record<Filtre, string> = {
     admis_a_loger: 'Admis à loger (liste définitive publiée)',
@@ -74,16 +63,16 @@ const TITRES: Record<Filtre, string> = {
 };
 
 /** Résidents et contrats (remplace `resident_contrat/index.blade.php`). */
-export default function ResidentsIndex({ residents, stats, etat, filters, colonnes, campagnes, campagneActive, urls }: Props) {
+export default function ResidentsIndex({ residents, stats, etat, filters, colonnes, campagneActive, urls }: Props) {
     const [recherche, setRecherche] = useState(filters.q);
     const premierRendu = useRef(true);
-    // Rechargement de la liste en cours (indicateur, recherche, campagne) : le tableau s'estompe le temps de la réponse.
+    // Rechargement de la liste en cours (indicateur, recherche) : le tableau s'estompe le temps de la réponse.
     const [chargement, setChargement] = useState(false);
     const suiviChargement = { onStart: () => setChargement(true), onFinish: () => setChargement(false) };
 
-    // Rechargement de la liste (retour en page 1, filtre conservé) avec la recherche et la campagne choisie.
-    const appliquer = (valeurs: { q: string; campagne: string }) => {
-        const parametres = Object.fromEntries(Object.entries({ q: valeurs.q.trim(), campagne: valeurs.campagne }).filter(([, valeur]) => valeur !== ''));
+    // Rechargement de la liste (retour en page 1, filtre conservé) avec la recherche ; la campagne affichée est gardée.
+    const rechercher = (q: string) => {
+        const parametres = Object.fromEntries(Object.entries({ q: q.trim(), campagne: filters.campagne }).filter(([, valeur]) => valeur !== ''));
         router.get(window.location.pathname, parametres, { preserveState: true, preserveScroll: true, replace: true, ...suiviChargement });
     };
 
@@ -99,7 +88,7 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
             premierRendu.current = false;
             return;
         }
-        const minuteur = window.setTimeout(() => appliquer({ q: recherche, campagne: filters.campagne }), 350);
+        const minuteur = window.setTimeout(() => rechercher(recherche), 350);
         return () => window.clearTimeout(minuteur);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recherche]);
@@ -184,34 +173,10 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
                 description="Suivez les étudiants logés, leur chambre et leur contrat."
                 separator
                 aside={
-                    (campagnes.length > 0 || urls.admissionDirecte) && (
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                            {/* Les indicateurs et la liste suivent la campagne choisie (par défaut la campagne active). */}
-                            {campagnes.length > 0 && (
-                                <Select value={filters.campagne || TOUTES} onValueChange={(campagne) => appliquer({ q: recherche, campagne })}>
-                                    <SelectTrigger aria-label="Campagne affichée" className="h-9 w-full border-[#C6E3A6] bg-soft text-[#004D00] sm:w-72">
-                                        <span className="flex min-w-0 items-center gap-1.5">
-                                            <CirclePlay className="size-4 shrink-0" aria-hidden />
-                                            <SelectValue />
-                                        </span>
-                                    </SelectTrigger>
-                                    <SelectContent align="end">
-                                        <SelectItem value={TOUTES}>Toutes les campagnes</SelectItem>
-                                        {campagnes.map((option) => (
-                                            <SelectItem key={option.id} value={option.id}>
-                                                {nomCampagne(option)}
-                                                {option.active && <span className="text-muted"> · active</span>}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            )}
-                            {urls.admissionDirecte && (
-                                <Link href={urls.admissionDirecte} className={cn(buttonVariants({ size: 'sm' }), 'h-9 px-4')}>
-                                    <UserPlus {...ICON} aria-hidden /> Enregistrer un étudiant déjà logé
-                                </Link>
-                            )}
-                        </div>
+                    urls.admissionDirecte && (
+                        <Link href={urls.admissionDirecte} className={cn(buttonVariants({ size: 'sm' }), 'h-9 px-4')}>
+                            <UserPlus {...ICON} aria-hidden /> Enregistrer un étudiant déjà logé
+                        </Link>
                     )
                 }
             />

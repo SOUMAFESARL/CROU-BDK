@@ -46,6 +46,7 @@ class Paiement extends Model
         'valide_par',
         'transaction_id',
         'encaissement_id',
+        'numero_quittance',
         'created_by',
         'updated_by',
         'deleted_by',
@@ -54,8 +55,8 @@ class Paiement extends Model
         'updated_at',
     ];
 
-    /** Interne (reçu unique) : absent des réponses JSON. */
-    protected $hidden = ['encaissement_id'];
+    /** Internes à l'administration (reçu unique, n° de quittance) : absents des réponses JSON. */
+    protected $hidden = ['encaissement_id', 'numero_quittance'];
 
     protected $casts = [
         'montant' => 'decimal:2',
@@ -187,6 +188,18 @@ class Paiement extends Model
             ->get();
     }
 
+    /**
+     * N° de quittance déjà porté par un paiement, annulé ou supprimé compris : un numéro ne sert qu'une fois.
+     * `$verrouiller` : dans une transaction, empêche un autre agent d'enregistrer le même numéro au même moment.
+     */
+    public static function quittanceUtilisee(string $numero, bool $verrouiller = false): bool
+    {
+        return self::withTrashed()
+            ->where('numero_quittance', trim($numero))
+            ->when($verrouiller, fn ($query) => $query->lockForUpdate())
+            ->first(['id_paiement']) !== null;
+    }
+
     // ============================================
     // SCOPES
     // ============================================
@@ -298,35 +311,19 @@ class Paiement extends Model
     // MÉTHODES
     // ============================================
      */
+/**
+ * Numéro du paiement : PAY-jjmmaa-0001, à la suite de ceux du jour. Les paiements supprimés comptent : leur ligne reste en
+ * base et l'index unique de `numero_paiement` refuserait de reprendre leur numéro.
+ */
 public static function genererNumeroPaiement(): string
 {
-    $prefix = 'PAY';
-    $date = now()->format('dmy'); // 24072026
-    
-    // Récupérer le nombre de paiements du jour
-    $count = self::whereDate('created_at', now()->toDateString())
-        ->count() + 1;
-    
-    // Formater le compteur sur 4 chiffres
-    $sequence = str_pad($count, 4, '0', STR_PAD_LEFT);
-    
-    // Format: PAY-24072026-0001
-    $numero = $prefix . '-' . $date . '-' . $sequence;
-    
-    // Vérifier si le numéro existe déjà (sécurité)
-    $exists = self::where('numero_paiement', $numero)->exists();
-    if ($exists) {
-        // En cas de collision, incrémenter jusqu'à trouver un numéro libre
-        $counter = 1;
-        while ($exists && $counter < 100) {
-            $count = self::whereDate('created_at', now()->toDateString())->count() + $counter + 1;
-            $sequence = str_pad($count, 4, '0', STR_PAD_LEFT);
-            $numero = $prefix . '-' . $date . '-' . $sequence;
-            $exists = self::where('numero_paiement', $numero)->exists();
-            $counter++;
-        }
-    }
-    
+    $prefixe = 'PAY-' . now()->format('dmy') . '-';
+    $rang = self::withTrashed()->whereDate('created_at', now()->toDateString())->count();
+
+    do {
+        $numero = $prefixe . str_pad((string) ++$rang, 4, '0', STR_PAD_LEFT);
+    } while (self::withTrashed()->where('numero_paiement', $numero)->exists());
+
     return $numero;
 }
 

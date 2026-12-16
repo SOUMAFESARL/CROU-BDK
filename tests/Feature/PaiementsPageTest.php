@@ -86,6 +86,8 @@ class PaiementsPageTest extends TestCase
             $t->timestamps();
             $t->softDeletes();
         });
+        // N° de quittance saisi dans « Nouveau paiement ».
+        (require database_path('migrations/2026_12_16_000001_add_numero_quittance_to_paiements.php'))->up();
         // Types de paiement paramétrables (types système semés) proposés dans « Nouveau paiement ».
         (require database_path('migrations/2026_11_23_000002_create_types_paiement_table.php'))->up();
         Schema::create('paiement_repartitions', function (Blueprint $t) {
@@ -229,7 +231,7 @@ class PaiementsPageTest extends TestCase
         DB::table('demande')->where('id_demande', 'd0')->delete();
         $this->assertSame('paiements', $props['onglet']);
         // Sans choix explicite : la campagne active.
-        $this->assertSame(['campagne' => 'k1', 'residence' => '', 'statut' => 'en_attente', 'mois' => '2026-10'], $props['filters']);
+        $this->assertSame(['campagne' => 'k1', 'residence' => '', 'statut' => 'en_attente', 'mois' => '2026-10', 'recherche' => ''], $props['filters']);
         $this->assertSame('k1', $this->campagneStats);
         // Le récapitulatif par résidence a été retiré de la page.
         $this->assertArrayNotHasKey('statsParResidence', $props);
@@ -280,6 +282,34 @@ class PaiementsPageTest extends TestCase
         $this->assertSame(['p2'], Paiement::query()->deCampagne('k0')->pluck('id_paiement')->all());
     }
 
+    public function test_recherche_dans_la_liste_des_paiements(): void
+    {
+        DB::table('paiements')->where('id_paiement', 'p1')->update(['numero_quittance' => 'Q-100']);
+        // Fiche avec nom et prénoms séparés.
+        DB::table('etudiants')->insert(['id_etudiant' => 'e2', 'name' => 'Yao Koffi Serge', 'nom' => 'Yao', 'prenoms' => 'Koffi Serge', 'matricule' => 'M002']);
+        DB::table('paiements')->insert([
+            'id_paiement' => 'p2', 'numero_paiement' => 'PAY-002', 'resident_id' => 'e2', 'montant' => 10000, 'numero_quittance' => 'Q-200', 'methode_paiement' => 'especes',
+            'statut_paiement' => 'valide', 'created_at' => now()->subDay(),
+        ]);
+        $trouves = fn (string $recherche, array $filtres = []) => collect(app(\App\Repositories\PaiementRepository::class)
+            ->getAllPaginated(['recherche' => $recherche] + $filtres)->items())->pluck('id_paiement')->all();
+
+        $this->assertSame(['p2'], $trouves('yao'));
+        $this->assertSame(['p2'], $trouves('Serge'));
+        // Nom et prénoms dans n'importe quel ordre, espaces superflus ignorés.
+        $this->assertSame(['p2'], $trouves('  serge   yao '));
+        $this->assertSame(['p1'], $trouves('Koné Awa'));
+        $this->assertSame([], $trouves('Awa Yao'));
+        $this->assertSame(['p1'], $trouves('Q-100'));
+        $this->assertSame(['p2'], $trouves('PAY-002'));
+        $this->assertSame(['p1', 'p2'], $trouves('PAY-'));
+        // La recherche se combine aux autres filtres.
+        $this->assertSame(['p2'], $trouves('PAY-', ['statut' => 'valide']));
+        $this->assertSame([], $trouves('introuvable'));
+
+        $this->assertSame('yao', $this->page('index', 'Admin/Hebergement/Paiements/Index', ['recherche' => 'yao'])['filters']['recherche']);
+    }
+
     public function test_detail_d_un_paiement(): void
     {
         // « Créé par » : nom de l'administrateur qui a enregistré le paiement.
@@ -295,6 +325,41 @@ class PaiementsPageTest extends TestCase
         $this->assertArrayNotHasKey('repartitions', $paiement);
         $this->assertSame('Koffi Yao', $paiement['cree_par']);
         $this->assertNull($props['urls']['valider']);
+        // Attribution sans lit.
+        $this->assertNull($paiement['resident']['lit']);
+    }
+
+    public function test_detail_d_un_paiement_affiche_le_batiment_et_le_numero_de_lit(): void
+    {
+        Schema::create('batiment', function (Blueprint $t) {
+            $t->string('id_batiment')->primary();
+            $t->string('name');
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        Schema::table('chambre', fn (Blueprint $t) => $t->string('batiment_id')->nullable());
+        DB::table('batiment')->insert(['id_batiment' => 'b1', 'name' => 'Bâtiment A']);
+        DB::table('chambre')->where('id_chambre', 'ch1')->update(['batiment_id' => 'b1']);
+        $this->assertSame('Bâtiment A', $this->page('show', 'Admin/Hebergement/Paiements/Show', [], ['id' => 'p1'])['paiement']['resident']['batiment']);
+
+        Schema::table('assignation_chambres', fn (Blueprint $t) => $t->unsignedBigInteger('lit_id')->nullable());
+        Schema::create('lits', function (Blueprint $t) {
+            $t->id();
+            $t->string('chambre_id');
+            $t->integer('numero');
+            $t->timestamps();
+        });
+        DB::table('lits')->insert(['id' => 1, 'chambre_id' => 'ch1', 'numero' => 2]);
+        DB::table('assignation_chambres')->where('id_assignation', 'a1')->update(['lit_id' => 1]);
+        $lit = fn () => $this->page('show', 'Admin/Hebergement/Paiements/Show', [], ['id' => 'p1'])['paiement']['resident']['lit'];
+        $this->assertEquals(2, $lit());
+        // Même logement dans la liste des paiements.
+        $ligne = $this->page('index', 'Admin/Hebergement/Paiements/Index')['paiements']['data'][0];
+        $this->assertSame(['Cité Bondoukou', 'Bâtiment A', 'A-12', 2], [$ligne['residence'], $ligne['batiment'], $ligne['chambre'], $ligne['lit']]);
+
+        // Lit d'une autre chambre que celle du paiement : non affiché.
+        DB::table('lits')->where('id', 1)->update(['chambre_id' => 'ch2']);
+        $this->assertNull($lit());
     }
 
     public function test_recu_pdf_d_un_paiement_sur_une_seule_page(): void
@@ -500,7 +565,7 @@ class PaiementsPageTest extends TestCase
      * « Nouveau paiement » : contrôleur dont le service de paiement enregistre les lignes reçues. `$calendrier` : la campagne
      * k1 a un calendrier des loyers configuré (sans lui, aucun mois de loyer ni d'avance n'est payable).
      */
-    private function enregistrer(array $lignes, array $verification = ['suffisant' => true, 'arriere_total' => 0, 'montant_mois' => 12000, 'reste_apres_arriere' => 0, 'reste_apres_mois' => 0], bool $readmission = false, ?array $moisConcernes = null, ?array $sansChambre = null, bool $calendrier = true, ?string $depart = null, bool $departModifiable = true): array
+    private function enregistrer(array $lignes, array $verification = ['suffisant' => true, 'arriere_total' => 0, 'montant_mois' => 12000, 'reste_apres_arriere' => 0, 'reste_apres_mois' => 0], bool $readmission = false, ?array $moisConcernes = null, ?array $sansChambre = null, bool $calendrier = true, ?string $depart = null, bool $departModifiable = true, ?string $quittance = 'Q-100'): array
     {
         if ($calendrier) {
             DB::table('campagne')->where('id_campagne', 'k1')->update(['calendrier_loyer' => json_encode($this->calendrierSaisi())]);
@@ -558,7 +623,7 @@ class PaiementsPageTest extends TestCase
             ? ['type_chambre_id' => $sansChambre['typeChambre'] ?? 't1']
             : ['chambre_id' => 'ch1', 'batiment_id' => 'b1', 'cite_id' => 'c1'];
         $request = Request::create('/admin/gestion-hebergement/paiements', 'POST', $logement + [
-            'resident_id' => 'e1', 'methode_paiement' => 'especes', 'montant' => 1, 'lignes' => $lignes, 'mois_concernes' => $moisConcernes,
+            'resident_id' => 'e1', 'methode_paiement' => 'especes', 'numero_quittance' => $quittance, 'montant' => 1, 'lignes' => $lignes, 'mois_concernes' => $moisConcernes,
         ] + ($depart !== null ? ['mois_depart' => $depart] : []));
         $this->app->instance('request', $request);
         $controleur->store($request);
@@ -688,6 +753,41 @@ class PaiementsPageTest extends TestCase
         // Dossier « Recevable », pas encore admis à loger : pas proposé.
         $this->etudiantAdmisALoger(false);
         $this->assertSame([], $this->rechercher());
+    }
+
+    public function test_nouveau_paiement_transmet_le_numero_de_quittance(): void
+    {
+        $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]], quittance: 'Q-200');
+
+        $this->assertSame('Q-200', $this->communEnregistre['numero_quittance']);
+    }
+
+    public function test_nouveau_paiement_exige_un_numero_de_quittance(): void
+    {
+        try {
+            $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]], quittance: null);
+            $this->fail('Le numéro de quittance est obligatoire.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertSame(['numero_quittance' => ['Indiquez le numéro de quittance.']], $e->errors());
+        }
+    }
+
+    public function test_nouveau_paiement_refuse_un_numero_de_quittance_deja_utilise(): void
+    {
+        DB::table('paiements')->where('id_paiement', 'p1')->update(['numero_quittance' => 'Q-100']);
+
+        // Contrôle pendant la saisie…
+        $disponible = fn (string $numero) => $this->controleur()->verifierQuittance(Request::create('/x', 'GET', ['numero' => $numero]))->getData(true)['disponible'];
+        $this->assertFalse($disponible('Q-100'));
+        $this->assertTrue($disponible('Q-101'));
+
+        // … et à l'enregistrement.
+        try {
+            $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 1]]);
+            $this->fail('Un numéro de quittance déjà utilisé doit être refusé.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertSame(['numero_quittance' => [PaiementService::QUITTANCE_UTILISEE]], $e->errors());
+        }
     }
 
     public function test_nouveau_paiement_montant_calcule_depuis_le_type_de_chambre(): void
@@ -967,11 +1067,67 @@ class PaiementsPageTest extends TestCase
         $this->assertEquals([96000, 5, 29.41], [$kpis['impayes'], $kpis['nombre_retard'], $kpis['taux_recouvrement']]);
 
         // Octobre facturé (compté par la table `loyers`) et novembre payé : seul décembre reste un mois non facturé.
-        DB::table('paiements')->insert(['id_paiement' => 'p-nov', 'resident_id' => 'e1', 'montant' => 12000, 'type_paiement' => 'loyer',
+        DB::table('paiements')->insert(['id_paiement' => 'p-nov', 'resident_id' => 'e1', 'montant' => 12000, 'type_paiement' => 'loyer', 'methode_paiement' => 'especes',
             'statut_paiement' => 'valide', 'mois' => json_encode(['11-2026']), 'created_at' => now()]);
         DB::table('loyers')->insert(['id_loyer' => 'l-oct', 'etudiant_id' => 'e1', 'assignation_id' => 'a1', 'statut' => 'actif',
             'mois_facturation' => 10, 'annee_facturation' => 2026, 'montant_total' => 12000, 'solde_restant' => 12000]);
         $this->assertSame(['montant' => 12000.0, 'nombre' => 1, 'enRetard' => 1], $releve->moisNonFactures('e1'));
+
+        // Page « Loyers impayés », ouverte au clic sur l'indicateur « Impayés » : octobre (facturé, sans date limite) et
+        // décembre (non facturé, en retard) sur la ligne du résident, avec son logement.
+        Schema::create('batiment', function (Blueprint $t) {
+            $t->string('id_batiment')->primary();
+            $t->string('name');
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        Schema::create('lits', function (Blueprint $t) {
+            $t->id();
+            $t->string('chambre_id');
+            $t->integer('numero');
+            $t->timestamps();
+        });
+        Schema::table('chambre', function (Blueprint $t) {
+            $t->string('batiment_id')->nullable();
+            $t->string('cite_id')->nullable();
+        });
+        Schema::table('assignation_chambres', fn (Blueprint $t) => $t->unsignedBigInteger('lit_id')->nullable());
+        DB::table('batiment')->insert(['id_batiment' => 'b1', 'name' => 'Bâtiment A']);
+        DB::table('lits')->insert(['id' => 1, 'chambre_id' => 'ch1', 'numero' => 2]);
+        DB::table('chambre')->where('id_chambre', 'ch1')->update(['batiment_id' => 'b1', 'cite_id' => 'c1']);
+        DB::table('assignation_chambres')->where('id_assignation', 'a1')->update(['lit_id' => 1]);
+
+        $impayes = fn (array $query = []) => $this->page('impayes', 'Admin/Hebergement/Paiements/Impayes', $query);
+        $props = $impayes();
+        $this->assertSame(1, $props['residents']['total']);
+        $ligne = $props['residents']['data'][0];
+        $this->assertEquals(['M001', 'Cité Bondoukou', 'Bâtiment A', 'A-12', 2, 1, 24000], [
+            $ligne['matricule'], $ligne['residence'], $ligne['batiment'], $ligne['chambre'], $ligne['lit'], $ligne['en_retard'], $ligne['montant'],
+        ]);
+        $this->assertSame(['Octobre 2026', 'Décembre 2026'], array_column($ligne['mois'], 'periode'));
+        $this->assertSame([false, true], array_column($ligne['mois'], 'en_retard'));
+        $this->assertEquals(['montant' => 24000, 'residents' => 1, 'loyers' => 2, 'en_retard' => 1], $props['kpis']);
+        $this->assertSame(['2026-10', '2026-12'], array_column($props['mois'], 'value'));
+        $this->assertSame(['campagne' => 'k1', 'mois' => '', 'recherche' => ''], $props['filters']);
+
+        // Filtre par mois : seul ce mois et son montant sont comptés ; mois sans impayé ou invalide.
+        $props = $impayes(['mois' => '2026-12']);
+        $this->assertSame(['Décembre 2026'], array_column($props['residents']['data'][0]['mois'], 'periode'));
+        $this->assertEquals([12000, 12000], [$props['residents']['data'][0]['montant'], $props['kpis']['montant']]);
+        $this->assertStringContainsString('mois=2026-12', $props['residents']['first_page_url']);
+        $props = $impayes(['mois' => '2026-11']);
+        $this->assertSame([0, '2026-11'], [$props['residents']['total'], $props['filters']['mois']]);
+        $this->assertSame('', $impayes(['mois' => '2026-13'])['filters']['mois']);
+
+        // Recherche sans accents, dans n'importe quel ordre ; autre campagne.
+        $this->assertSame(1, $impayes(['recherche' => 'kone awa'])['residents']['total']);
+        $this->assertSame(0, $impayes(['recherche' => 'introuvable'])['residents']['total']);
+        $this->assertSame(0, $impayes(['campagne' => 'k0'])['residents']['total']);
+
+        // Autre campagne : aucun impayé ; un loyer soldé disparaît du tableau.
+        $this->assertSame([], $releve->impayesDesResidents('k0'));
+        DB::table('loyers')->where('id_loyer', 'l-oct')->update(['statut' => 'termine', 'solde_restant' => 0]);
+        $this->assertSame(['Décembre 2026'], array_column($releve->impayesDesResidents('k1')[0]['mois'], 'periode'));
     }
 
     public function test_recherche_propose_les_mois_restants_du_calendrier(): void

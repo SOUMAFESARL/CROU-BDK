@@ -316,14 +316,15 @@ class RemboursementCautionTest extends TestCase
     {
         $this->demander('e1', ['mode_versement' => 'especes']);
 
-        // Onglet par défaut « Cautions versées » : un étudiant par ligne, avec son dernier dossier.
+        // Onglet par défaut « Cautions encaissées » : un étudiant par ligne, avec son dernier dossier.
         $props = $this->page();
         $this->assertSame('cautions', $props['filters']['onglet']);
         $this->assertNull($props['remboursements']);
         $this->assertSame(['cautions' => 2, 'rembourses' => 0, 'demandes' => 1], $props['compteurs']);
         $etudiants = collect($props['etudiants']['data'])->keyBy('etudiant');
         $this->assertSame(20000.0, (float) $etudiants['Awa Koné']['caution']);
-        $this->assertSame('demande', $etudiants['Awa Koné']['situation']['code']);
+        $this->assertSame('non_rembourse', $etudiants['Awa Koné']['situation']['code']);
+        $this->assertSame(['rembourse', 'non_rembourse'], collect($props['statuts'])->pluck('value')->all());
         // Le décompte de e2 (sans demande de l'étudiant) ouvre un dossier « à vérifier ».
         $yao = $etudiants['Yao Kouassi']['dossier'];
         $this->assertSame('a_verifier', $yao['statut']);
@@ -331,17 +332,18 @@ class RemboursementCautionTest extends TestCase
         $this->assertSame(15000.0, (float) $yao['montant']);
         $this->assertNotNull($yao['urls']['valider']);
         $this->assertNull($yao['urls']['verser']);
-        // KPI de l'onglet « Cautions versées » : en étudiants, comme la liste.
+        // KPI de l'onglet « Cautions encaissées » : en étudiants, comme la liste.
         $this->assertSame(2, $props['kpis']['etudiants']);
         $this->assertSame(0, $props['kpis']['sans_dossier']);
         $this->assertSame(2, $props['kpis']['en_cours']);
         $this->assertSame(15000.0, (float) $props['kpis']['montant_du']);
         $this->assertSame(0, $props['kpis']['rembourses']);
-        $this->assertCount(1, $this->page(['statut' => 'a_verifier'])['etudiants']['data']);
+        $this->assertCount(2, $this->page(['statut' => 'non_rembourse'])['etudiants']['data']);
+        $this->assertCount(0, $this->page(['statut' => 'rembourse'])['etudiants']['data']);
         $this->assertCount(1, $this->page(['recherche' => 'M001'])['etudiants']['data']);
         DB::table('etudiants')->insert(['id_etudiant' => 'e3', 'name' => 'Ama Diallo']);
         DB::table('paiements')->insert(['id_paiement' => 'p-e3', 'resident_id' => 'e3', 'type_paiement' => 'caution', 'statut_paiement' => 'valide', 'montant' => 20000, 'methode_paiement' => 'especes']);
-        $this->assertSame(['Ama Diallo'], collect($this->page(['statut' => 'sans_dossier'])['etudiants']['data'])->pluck('etudiant')->all());
+        $this->assertSame(1, $this->page()['kpis']['sans_dossier']);
 
         // Onglet « Demandes des étudiants » : seul le dossier où l'étudiant a déposé sa demande.
         $demandes = $this->page(['onglet' => 'demandes']);
@@ -349,7 +351,20 @@ class RemboursementCautionTest extends TestCase
         $this->assertSame(['Awa Koné'], collect($demandes['remboursements']['data'])->pluck('etudiant')->all());
         $this->assertSame('demande', $demandes['remboursements']['data'][0]['statut']);
         $this->assertNull($demandes['remboursements']['data'][0]['montant']);
-        $this->assertCount(0, $this->page(['onglet' => 'demandes', 'statut' => 'a_verifier'])['remboursements']['data']);
+        // Cinq statuts affichés, étapes du circuit regroupées.
+        $this->assertSame(['en_attente', 'a_valider', 'a_verser', 'rembourse', 'clos'], collect($demandes['statuts'])->pluck('value')->all());
+        $this->assertSame(['code' => 'en_attente', 'label' => 'En attente', 'precision' => 'État des lieux à faire'], $demandes['remboursements']['data'][0]['groupe']);
+        $groupes = ['demande' => 'en_attente', 'a_confirmer' => 'en_attente', 'a_verifier' => 'a_valider', 'valide' => 'a_verser', 'verse' => 'rembourse', 'rejete' => 'clos', 'sans_objet' => 'clos', 'reporte' => 'clos'];
+        $this->assertSame([], array_diff(array_keys(RemboursementCaution::STATUTS), array_keys($groupes)));
+        $demande = DB::table('remboursements_caution')->where('etudiant_id', 'e1');
+        foreach ($groupes as $statut => $groupe) {
+            (clone $demande)->update(['statut' => $statut]);
+            foreach (array_unique($groupes) as $filtre) {
+                $lignes = $this->page(['onglet' => 'demandes', 'statut' => $filtre])['remboursements']['data'];
+                $this->assertCount($filtre === $groupe ? 1 : 0, $lignes, "{$statut} / {$filtre}");
+            }
+        }
+        (clone $demande)->update(['statut' => 'demande']);
         // KPI de l'onglet « Demandes des étudiants » : seuls les dossiers déposés par les étudiants.
         $this->assertSame(1, $demandes['kpis']['en_attente_edl']);
         $this->assertSame(0, $demandes['kpis']['a_traiter']);
@@ -372,6 +387,55 @@ class RemboursementCautionTest extends TestCase
         $this->assertSame(2, RemboursementCaution::count());
     }
 
+    public function test_filtre_rembourse_ou_non_et_export_des_cautions_encaissees(): void
+    {
+        app(RemboursementCautionService::class)->synchroniser();
+        // Ancien dossier versé de e2 : seul le dernier (« à vérifier ») compte, la caution n'est pas remboursée.
+        $dernier = (array) DB::table('remboursements_caution')->where('etudiant_id', 'e2')->first();
+        DB::table('remboursements_caution')->insert(['id_remboursement' => 'ancien', 'reference' => 'RC-ANCIEN', 'demande_sortie_id' => 'r0', 'decompte_id' => null, 'statut' => 'verse', 'date_versement' => now()->subYear(), 'created_at' => now()->subYear()] + $dernier);
+        $this->assertCount(0, $this->page(['statut' => 'rembourse'])['etudiants']['data']);
+        $this->assertNull($this->page(['statut' => 'rembourse'])['exports']);
+
+        // Dernier dossier versé : remboursé, jusqu'au paiement d'une nouvelle caution (réadmission).
+        DB::table('remboursements_caution')->where('etudiant_id', 'e2')->where('id_remboursement', '!=', 'ancien')->update(['statut' => 'verse', 'montant_verse' => 15000, 'date_versement' => now()->subDay()]);
+        $rembourses = $this->page(['statut' => 'rembourse'])['etudiants']['data'];
+        $this->assertSame(['Yao Kouassi'], collect($rembourses)->pluck('etudiant')->all());
+        $this->assertSame('Remboursé', $rembourses[0]['situation']['label']);
+        $this->assertSame(1, $this->page()['kpis']['rembourses']);
+        DB::table('paiements')->insert(['id_paiement' => 'p-e2-bis', 'resident_id' => 'e2', 'type_paiement' => 'caution', 'statut_paiement' => 'valide', 'montant' => 20000, 'date_paiement' => now()]);
+        $this->assertCount(0, $this->page(['statut' => 'rembourse'])['etudiants']['data']);
+        DB::table('paiements')->where('id_paiement', 'p-e2-bis')->delete();
+
+        $props = $this->page(['statut' => 'rembourse', 'recherche' => 'Yao']);
+        $this->assertSame(['Yao Kouassi'], collect($props['etudiants']['data'])->pluck('etudiant')->all());
+        $this->assertStringContainsString('/export/excel?statut=rembourse&recherche=Yao', $props['exports']['excel']);
+        $this->assertNull($this->page(['onglet' => 'demandes'])['exports']);
+
+        $exporter = function (string $format, array $query = []) {
+            $request = Request::create('/admin/gestion-hebergement/paiements/remboursements-caution/export/'.$format, 'GET', $query);
+
+            return app(AdminController::class)->export($request, $format);
+        };
+        $lire = function ($reponse): array {
+            $zip = new \ZipArchive;
+            $zip->open($reponse->getFile()->getPathname());
+            $feuille = $zip->getFromName('xl/worksheets/sheet1.xml');
+            $zip->close();
+
+            return [$feuille, substr_count($feuille, '<row ')];
+        };
+        [$feuille, $lignes] = $lire($exporter('excel'));
+        $this->assertSame(3, $lignes); // en-têtes + 2 étudiants
+        $this->assertStringContainsString('<v>20000</v>', $feuille);
+        [$feuille, $lignes] = $lire($exporter('excel', ['statut' => 'rembourse']));
+        $this->assertSame(2, $lignes);
+        $this->assertStringContainsString('M002', $feuille);
+        $this->assertStringContainsString('Remboursé', $feuille);
+        $this->assertStringContainsString('<v>15000</v>', $feuille);
+
+        $this->assertStringStartsWith('%PDF', $exporter('pdf', ['statut' => 'rembourse'])->getContent());
+    }
+
     public function test_l_etudiant_valide_un_dossier_ouvert_par_le_service(): void
     {
         // Dossier ouvert par le service (décompte sans demande) : plus de « Compléter mes coordonnées ».
@@ -386,7 +450,7 @@ class RemboursementCautionTest extends TestCase
 
         // Après « Valider le remboursement » du service, l'étudiant indique où recevoir le versement en validant.
         $this->admin('valider', $dossier->getKey());
-        $this->assertSame(['Yao Kouassi'], collect($this->page(['statut' => 'a_confirmer'])['etudiants']['data'])->pluck('etudiant')->all());
+        $this->assertSame(['Yao Kouassi'], collect($this->page(['statut' => 'non_rembourse', 'recherche' => 'Yao'])['etudiants']['data'])->pluck('etudiant')->all());
         $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'));
         $this->assertSame('a_confirmer', $props['dossier']['statut']['code']);
         $this->assertArrayHasKey('certification', $this->erreur(fn () => $this->valider('e2', $dossier->getKey(), ['certification' => 0])));

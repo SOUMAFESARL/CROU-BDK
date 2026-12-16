@@ -1,3 +1,4 @@
+import { Link } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
@@ -52,6 +53,8 @@ type StatCardProps = {
     compact?: boolean;
     /** Carte cliquable (ouvre le détail de l’indicateur) : rendue comme un bouton. */
     onClick?: () => void;
+    /** Carte menant à la page de détail de l’indicateur : rendue comme un lien. */
+    href?: string | null;
     /**
      * Carte servant de filtre (le tableau affiche les données de l’indicateur) : état sélectionné.
      * Sans valeur, la carte cliquable ouvre une fenêtre de détail.
@@ -60,7 +63,7 @@ type StatCardProps = {
 };
 
 /** Carte KPI compacte et teintée, utilisée en tête des pages d’administration. */
-export function StatCard({ label, value, tone, extra, highlight = false, children, className, compact = false, onClick, selected }: StatCardProps) {
+export function StatCard({ label, value, tone, extra, highlight = false, children, className, compact = false, onClick, href, selected }: StatCardProps) {
     const colors = KPI_TONES[tone];
     const classes = cn('flex items-center rounded-md border p-3.5', colors.card, className);
 
@@ -68,7 +71,7 @@ export function StatCard({ label, value, tone, extra, highlight = false, childre
         <div className="flex w-full min-w-0 flex-col gap-2">
             <small className="flex min-w-0 items-center justify-between gap-2 text-xs leading-4 font-medium">
                 <span className="truncate">{label}</span>
-                {onClick && (
+                {(onClick || href) && (
                     <ChevronRight size={16} strokeWidth={1.25} className="shrink-0 opacity-70 transition-transform group-hover:translate-x-0.5" aria-hidden />
                 )}
             </small>
@@ -89,6 +92,17 @@ export function StatCard({ label, value, tone, extra, highlight = false, childre
         </div>
     );
 
+    const cliquable =
+        'group w-full cursor-pointer text-left transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none';
+
+    if (href) {
+        return (
+            <Link href={href} title={`Voir le détail : ${label}`} className={cn(classes, cliquable)}>
+                {contenu}
+            </Link>
+        );
+    }
+
     if (onClick) {
         const filtre = selected !== undefined;
 
@@ -100,7 +114,7 @@ export function StatCard({ label, value, tone, extra, highlight = false, childre
                 title={filtre ? `Afficher : ${label}` : `Voir le détail : ${label}`}
                 className={cn(
                     classes,
-                    'group w-full cursor-pointer text-left transition-[box-shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
+                    cliquable,
                     selected && 'shadow-md ring-2 ring-current/40',
                 )}
             >

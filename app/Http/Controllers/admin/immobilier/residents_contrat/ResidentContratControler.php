@@ -71,7 +71,7 @@ class ResidentContratControler extends Controller
         $etat = in_array($filtre, self::FILTRES, true) ? $filtre : 'residents';
         $url = fn (string $route, array $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
         $repository = app(EtudiantRepository::class);
-        // Campagne choisie dans le bandeau (`?campagne=`) : par défaut la campagne active, `toutes` = aucun filtre.
+        // Campagne affichée : la campagne active, ou celle de l'adresse (`?campagne=`), `toutes` = aucun filtre.
         $campagnes = Campagne::query()->orderByDesc('created_at')->get();
         $choix = (string) $request->query('campagne', '');
         $toutes = $choix === 'toutes';
@@ -79,7 +79,7 @@ class ResidentContratControler extends Controller
             ?? app(CampagneValidationService::class)->getCampagneActive()
             ?? $campagnes->first());
         $campagneId = $campagne ? (string) $campagne->getKey() : null;
-        // Choix conservé par les liens des indicateurs quand il a été fait dans le bandeau.
+        // Choix conservé par les liens des indicateurs quand il figure dans l'adresse.
         $choixCampagne = $request->filled('campagne') ? ['campagne' => $toutes ? 'toutes' : $campagneId] : [];
 
         $recherche = trim((string) $request->query('q', ''));
@@ -150,14 +150,7 @@ class ResidentContratControler extends Controller
             'etat' => $etat,
             'filters' => ['q' => $recherche, 'campagne' => $toutes ? 'toutes' : (string) $campagneId],
             'colonnes' => ['personnel' => $personnel, 'historique' => $historique],
-            // Campagnes proposées dans le bandeau (libellé et année), la plus récente d'abord.
-            'campagnes' => $campagnes->map(fn (Campagne $option) => [
-                'id' => (string) $option->getKey(),
-                'libelle' => $option->libelle,
-                'annee' => $option->annee_campagne,
-                'active' => $option->statut === 'active',
-            ])->values()->all(),
-            // Campagne choisie (`null` : toutes les campagnes).
+            // Campagne affichée (`null` : toutes les campagnes).
             'campagneActive' => $campagne ? ['id' => $campagneId, 'annee' => $campagne->annee_campagne] : null,
             'urls' => [
                 'admissionDirecte' => $url('admin.etudiant.admission_directe'),

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
-import { StatutPaiementBadge } from '@/components/paiements/shared';
+import { libelleLogement, StatutPaiementBadge } from '@/components/paiements/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -24,10 +24,12 @@ type Props = {
         date_paiement: string | null;
         date_echeance: string | null;
         reference: string | null;
+        /** Vide pour les paiements antérieurs au champ ou créés hors de « Nouveau paiement ». */
+        numero_quittance: string | null;
         cree_par: string | null;
         notes: string | null;
         mois: string[];
-        resident: { name: string | null; nom: string | null; prenoms: string | null; matricule: string | null; telephone: string | null; email: string | null; residence: string | null; chambre: string | null };
+        resident: { name: string | null; nom: string | null; prenoms: string | null; matricule: string | null; telephone: string | null; email: string | null; residence: string | null; batiment: string | null; chambre: string | null; lit: number | null };
     };
     /** `recu` : reçu PDF du paiement (document dédié, une page A4). */
     urls: { index: string | null; valider: string | null; recu: string | null };
@@ -104,6 +106,7 @@ export default function PaiementShow({ paiement, urls }: Props) {
                     </div>
                     <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
                         <Info terme="Numéro de paiement" valeur={paiement.numero} mono />
+                        <Info terme="Numéro de quittance" valeur={paiement.numero_quittance} mono />
                         <Info terme="Montant" valeur={<span className="text-lg text-primary">{paiement.montant}</span>} />
                         <Info terme="Méthode de paiement" valeur={paiement.methode} />
                         <Info terme="Date de paiement" valeur={date} />
@@ -126,7 +129,7 @@ export default function PaiementShow({ paiement, urls }: Props) {
                         <Info terme="Matricule" valeur={paiement.resident.matricule} />
                         <Info terme="Téléphone" valeur={paiement.resident.telephone} />
                         <Info terme="E-mail" valeur={paiement.resident.email} />
-                        <Info terme="Logement" valeur={[paiement.resident.residence, paiement.resident.chambre && `Chambre ${paiement.resident.chambre}`].filter(Boolean).join(' · ') || null} />
+                        <Info terme="Logement" valeur={libelleLogement(paiement.resident)} />
                     </dl>
                 </Carte>
             </div>

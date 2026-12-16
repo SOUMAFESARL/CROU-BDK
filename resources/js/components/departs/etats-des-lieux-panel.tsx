@@ -88,7 +88,7 @@ export function EtatsDesLieuxPanel({ residents, cites, grille, preavisJours, url
         { cle: '', label: 'Résidents suivis', valeur: residents.length, tone: 'blue', extra: `${nombre(residents.filter(filtreStatut.aucun).length)} sans constat` },
         { cle: 'a_signer', label: 'Entrées à signer', valeur: residents.filter(aSigner).length, tone: 'amber', extra: 'Signature du CROU', highlight: residents.some(aSigner) },
         { cle: 'a_realiser', label: 'Sorties à réaliser', valeur: residents.filter(aRealiser).length, tone: 'plum', extra: 'Demandes approuvées', highlight: residents.some(aRealiser) },
-        { cle: 'sortie', label: 'Sorties réalisées', valeur: residents.filter(filtreStatut.sortie).length, tone: 'green', extra: 'Séjours clôturés' },
+        { cle: 'sortie', label: 'Sorties réalisées', valeur: residents.filter(filtreStatut.sortie).length, tone: 'green' },
     ];
 
     const etat = (r: ResidentEdl, type: 'entree' | 'sortie') => {

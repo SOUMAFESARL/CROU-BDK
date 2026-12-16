@@ -24,7 +24,7 @@ class PaiementHorsLoyerTest extends TestCase
 
         Schema::create('paiements', function (Blueprint $t) {
             $t->string('id_paiement')->primary();
-            foreach (['numero_paiement', 'resident_id', 'contrat_id', 'chambre_id', 'batiment_id', 'cite_id', 'loyer_id', 'type_paiement', 'devise', 'methode_paiement', 'reference_transaction', 'statut_paiement', 'created_by', 'updated_by', 'encaissement_id'] as $champ) {
+            foreach (['numero_paiement', 'resident_id', 'contrat_id', 'chambre_id', 'batiment_id', 'cite_id', 'loyer_id', 'type_paiement', 'devise', 'methode_paiement', 'reference_transaction', 'statut_paiement', 'created_by', 'updated_by', 'encaissement_id', 'numero_quittance'] as $champ) {
                 $t->string($champ)->nullable();
             }
             $t->text('mois')->nullable();
@@ -124,6 +124,45 @@ class PaiementHorsLoyerTest extends TestCase
             [['caution', 30000, 'e1', 'especes'], ['frais_de_dossier', 5000, 'e1', 'especes']],
             Paiement::orderBy('montant', 'desc')->get()->map(fn ($p) => [$p->type_paiement, (float) $p->montant, $p->resident_id, $p->methode_paiement])->all()
         );
+    }
+
+    public function test_un_numero_de_quittance_ne_sert_qu_a_un_paiement(): void
+    {
+        $service = $this->service(Mockery::mock(LoyerRepositoryInterface::class));
+        $commun = collect($this->donnees('autre'))->except(['type_paiement', 'montant'])->all() + ['numero_quittance' => 'Q-001'];
+
+        // Types cochés ensemble : même quittance sur chacun.
+        $service->creerPaiements($commun, [['type_paiement' => 'caution', 'montant' => 30000], ['type_paiement' => 'autre', 'montant' => 5000]]);
+        $this->assertSame(['Q-001', 'Q-001'], Paiement::pluck('numero_quittance')->all());
+        // Numéro interne à l'administration : absent des réponses de l'API.
+        $this->assertArrayNotHasKey('numero_quittance', Paiement::first()->toArray());
+
+        // Le numéro reste pris, même une fois les paiements annulés ou supprimés.
+        DB::table('paiements')->update(['statut_paiement' => 'annule', 'deleted_at' => now()]);
+        try {
+            $service->creerPaiements($commun, [['type_paiement' => 'caution', 'montant' => 30000]]);
+            $this->fail('Un numéro de quittance déjà utilisé doit être refusé.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertSame(['numero_quittance' => [PaiementService::QUITTANCE_UTILISEE]], $e->errors());
+        }
+        $this->assertSame(0, Paiement::count());
+
+        $service->creerPaiements(['numero_quittance' => 'Q-002'] + $commun, [['type_paiement' => 'caution', 'montant' => 30000]]);
+        $this->assertSame(['Q-002'], Paiement::pluck('numero_quittance')->all());
+    }
+
+    public function test_le_numero_d_un_paiement_supprime_n_est_pas_repris(): void
+    {
+        // Comme en MySQL : numéro unique, paiements supprimés compris (leur ligne reste en base).
+        Schema::table('paiements', fn (Blueprint $t) => $t->unique('numero_paiement'));
+        $service = $this->service(Mockery::mock(LoyerRepositoryInterface::class));
+        $premier = $service->creerPaiement($this->donnees('caution'));
+        $service->creerPaiement($this->donnees('autre'))->delete();
+
+        $suivant = $service->creerPaiement($this->donnees('caution'));
+
+        $this->assertStringEndsWith('-0001', $premier->numero_paiement);
+        $this->assertStringEndsWith('-0003', $suivant->numero_paiement);
     }
 
     public function test_un_echec_sur_un_type_annule_tous_les_paiements(): void

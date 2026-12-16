@@ -1,9 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Loader2, Search, TriangleAlert, UserRound, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { fcfa } from '@/components/paiements/shared';
+import { fcfa, libelleLogement } from '@/components/paiements/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -32,6 +32,8 @@ type EtudiantTrouve = {
     batiment_id: string | null;
     chambre: string | null;
     chambre_id: string | null;
+    /** N° du lit attribué ; absent pour un étudiant sans chambre. */
+    lit?: number | null;
     contrat_id: string | null;
     loyer_mensuel: number;
     arriere: number;
@@ -135,6 +137,8 @@ const schema = z.object({
         )
         .min(1, 'Cochez au moins un type de paiement.'),
     methode_paiement: z.enum(['orange_money', 'mtn_money', 'moov_money', 'especes', 'autre'], { error: 'Choisissez une méthode de paiement.' }),
+    /** Unique : contrôlé en base pendant la saisie, puis à l'enregistrement. */
+    numero_quittance: z.string().trim().min(1, 'Indiquez le numéro de quittance.').max(50, '50 caractères au maximum.'),
     notes: z.string().trim().max(2000, '2 000 caractères au maximum.'),
 });
 
@@ -142,11 +146,12 @@ type Saisie = z.input<typeof schema>;
 type Valeurs = z.output<typeof schema>;
 
 const ETAPES = ['Étudiant', 'Paiement', 'Vérification'];
-const CHAMPS_ETAPE: (keyof Saisie)[][] = [['resident_id', 'chambre_id', 'batiment_id'], ['type_chambre_id', 'lignes', 'methode_paiement', 'notes'], []];
+const CHAMPS_ETAPE: (keyof Saisie)[][] = [['resident_id', 'chambre_id', 'batiment_id'], ['type_chambre_id', 'lignes', 'methode_paiement', 'numero_quittance', 'notes'], []];
 const LIBELLES: Record<string, string> = {
     resident_id: 'Étudiant',
     lignes: 'Type de paiement',
     methode_paiement: 'Méthode de paiement',
+    numero_quittance: 'Numéro de quittance',
 };
 const VIDE: Saisie = {
     resident_id: '',
@@ -157,6 +162,7 @@ const VIDE: Saisie = {
     type_chambre_id: '',
     lignes: [],
     methode_paiement: 'especes',
+    numero_quittance: '',
     notes: '',
 };
 
@@ -165,6 +171,8 @@ type Props = {
     onClose: () => void;
     urlStore: string;
     urlRecherche: string;
+    /** Contrôle du n° de quittance pendant la saisie ; null : contrôle à l'enregistrement seulement. */
+    urlQuittance: string | null;
     types: OptionTypePaiement[];
 };
 
@@ -173,7 +181,7 @@ type Props = {
  * le montant vaut mois × loyer mensuel du type de chambre (Paramétrage hébergement › Types de chambre), recalculé par le serveur,
  * qui crée un paiement par type (répartition et contrôles restent côté serveur).
  */
-export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, types }: Props) {
+export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, urlQuittance, types }: Props) {
     const [etape, setEtape] = useState(0);
     const [etudiant, setEtudiant] = useState<EtudiantTrouve | null>(null);
     const [erreurServeur, setErreurServeur] = useState<string | null>(null);
@@ -289,6 +297,8 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
 
     const valeurs = useWatch({ control }) as Saisie;
     const lignes = valeurs.lignes ?? [];
+    const quittance = useQuittance(open ? urlQuittance : null, valeurs.numero_quittance ?? '');
+    const erreurQuittance = errors.numero_quittance?.message ?? (quittance === 'utilisee' ? QUITTANCE_UTILISEE : undefined);
     const libelleType = (code: string) => types.find((type) => type.value === code)?.label ?? code;
     // Avant l'attribution de la chambre, l'avance (loyer payé d'avance) porte les mois cochés, sans arriérés à solder.
     const avantAttribution = etudiant?.sans_chambre === true;
@@ -651,6 +661,31 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
                                         )}
                                     />
                                 </Field>
+                                <Field
+                                    id="np-quittance"
+                                    label="Numéro de quittance"
+                                    required
+                                    error={erreurQuittance}
+                                    hint={
+                                        quittance === 'libre' ? (
+                                            <span className="inline-flex items-center gap-1 font-medium text-primary">
+                                                <Check className="size-3.5" aria-hidden /> Numéro valable : jamais utilisé pour un autre paiement.
+                                            </span>
+                                        ) : (
+                                            'Numéro unique, propre à ce paiement.'
+                                        )
+                                    }
+                                >
+                                    <Input
+                                        id="np-quittance"
+                                        autoComplete="off"
+                                        maxLength={50}
+                                        placeholder="Numéro inscrit sur la quittance"
+                                        invalid={!!erreurQuittance}
+                                        trailing={quittance === 'verification' ? <Loader2 className="mr-2 size-4 animate-spin text-muted" aria-hidden /> : undefined}
+                                        {...register('numero_quittance')}
+                                    />
+                                </Field>
                                 <Field id="np-notes" label="Notes" error={errors.notes?.message} hint="Facultatif.">
                                     <Textarea id="np-notes" rows={3} maxLength={2000} placeholder="Commentaires éventuels…" {...register('notes')} />
                                 </Field>
@@ -663,6 +698,12 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
                                     Vérifiez les informations avant d’enregistrer.{' '}
                                     {avecLoyer && 'Le loyer et l’avance sont d’abord affectés aux arriérés, puis aux mois cochés, dans l’ordre.'}
                                 </p>
+                                {erreurQuittance && (
+                                    <p role="alert" className="flex items-center gap-2 rounded-brand border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                                        <CircleAlert className="size-4 shrink-0" aria-hidden />
+                                        {erreurQuittance}
+                                    </p>
+                                )}
                                 <dl className="divide-y rounded-brand border text-sm">
                                     <Recap terme="Étudiant" valeur={etudiant ? `${etudiant.name}${etudiant.matricule ? ` (${etudiant.matricule})` : ''}` : null} />
                                     <Recap
@@ -670,10 +711,11 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
                                         valeur={
                                             sansChambre
                                                 ? `Pas encore de chambre${baseChoisie ? ` · base : ${baseChoisie.name}` : ''}`
-                                                : [etudiant?.residence, etudiant?.batiment, etudiant?.chambre && `Chambre ${etudiant.chambre}`].filter(Boolean).join(' · ')
+                                                : libelleLogement(etudiant)
                                         }
                                     />
                                     <Recap terme="Méthode" valeur={METHODES.find((methode) => methode.value === valeurs.methode_paiement)?.label} />
+                                    <Recap terme="N° de quittance" valeur={valeurs.numero_quittance?.trim() || null} />
                                     {lignes.length === 0 && <Recap terme="Type de paiement" valeur={null} />}
                                     {lignes.map((ligne) => (
                                         <Recap
@@ -708,7 +750,7 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
                                     Suivant <ArrowRight className="size-4" aria-hidden />
                                 </Button>
                             ) : (
-                                <Button key="envoyer" type="submit" size="sm" className="h-10" disabled={isSubmitting || manquants.length > 0 || sansLoyer || sansCalendrier || depasseCalendrier}>
+                                <Button key="envoyer" type="submit" size="sm" className="h-10" disabled={isSubmitting || manquants.length > 0 || sansLoyer || sansCalendrier || depasseCalendrier || quittance === 'utilisee' || quittance === 'verification'}>
                                     {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" aria-hidden />}
                                     Enregistrer le paiement
                                 </Button>
@@ -719,6 +761,44 @@ export function NouveauPaiementDialog({ open, onClose, urlStore, urlRecherche, t
             </DialogContent>
         </Dialog>
     );
+}
+
+const QUITTANCE_UTILISEE = 'Ce numéro de quittance est déjà utilisé par un autre paiement.';
+
+/**
+ * Contrôle en base du n° de quittance, 400 ms après la frappe. Si le contrôle échoue (réseau), la saisie n'est pas
+ * bloquée (`inconnu`) : le serveur vérifie toujours le numéro à l'enregistrement.
+ */
+function useQuittance(url: string | null, saisie: string): 'inconnu' | 'verification' | 'libre' | 'utilisee' {
+    const numero = saisie.trim();
+    const [resultat, setResultat] = useState<{ numero: string; etat: 'inconnu' | 'libre' | 'utilisee' } | null>(null);
+
+    useEffect(() => {
+        setResultat(null);
+        if (!url || numero === '' || numero.length > 50) return;
+        const controleur = new AbortController();
+        const minuteur = window.setTimeout(async () => {
+            try {
+                const reponse = await fetch(`${url}?numero=${encodeURIComponent(numero)}`, {
+                    headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    signal: controleur.signal,
+                });
+                if (!reponse.ok) throw new Error(String(reponse.status));
+                const { disponible } = (await reponse.json()) as { disponible: boolean };
+                setResultat({ numero, etat: disponible ? 'libre' : 'utilisee' });
+            } catch (erreur) {
+                if ((erreur as Error).name !== 'AbortError') setResultat({ numero, etat: 'inconnu' });
+            }
+        }, 400);
+        return () => {
+            window.clearTimeout(minuteur);
+            controleur.abort();
+        };
+    }, [url, numero]);
+
+    if (!url || numero === '' || numero.length > 50) return 'inconnu';
+    // Résultat d'un numéro précédent : celui affiché est encore à vérifier.
+    return resultat?.numero === numero ? resultat.etat : 'verification';
 }
 
 /** Recherche dynamique (2 caractères minimum, 300 ms après la frappe) sur l'endpoint JSON existant. */
@@ -880,7 +960,7 @@ function FicheEtudiant({ etudiant }: { etudiant: EtudiantTrouve }) {
             {/* Séparateurs : logement et loyer, puis mois payés, puis mois en retard. */}
             <dl className="divide-y rounded-brand border bg-surface text-sm">
                 <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 p-4 sm:grid-cols-2">
-                    <Info terme="Résidence" valeur={etudiant.residence} />
+                    <Info terme="Cité" valeur={etudiant.residence} />
                     <Info terme="Bâtiment" valeur={etudiant.batiment} />
                     <Info terme="Chambre" valeur={etudiant.chambre} />
                     <Info terme="Loyer mensuel (type de chambre)" valeur={etudiant.loyer_mensuel ? fcfa(etudiant.loyer_mensuel) : null} />
@@ -941,7 +1021,7 @@ function Info({ terme, valeur }: { terme: string; valeur: string | null | undefi
     );
 }
 
-function Recap({ terme, valeur, fort = false }: { terme: string; valeur: string | null | undefined; fort?: boolean }) {
+function Recap({ terme, valeur, fort = false }: { terme: string; valeur: ReactNode; fort?: boolean }) {
     return (
         <div className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:justify-between sm:gap-4">
             <dt className="text-muted">{terme}</dt>

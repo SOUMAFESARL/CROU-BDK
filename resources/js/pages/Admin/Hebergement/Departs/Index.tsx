@@ -97,7 +97,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
         { cle: '', label: 'Demandes en cours', valeur: stats.ouvertes, tone: 'blue', extra: `${nombre(stats.semaine)} sous 7 jours`, highlight: stats.semaine > 0 },
         { cle: 'en_attente', label: 'À traiter', valeur: stats.aTraiter, tone: 'amber', extra: stats.aTraiter > 0 ? 'Décision attendue' : 'Aucune', highlight: stats.aTraiter > 0 },
         { cle: 'approuvee', label: 'Approuvées', valeur: stats.approuvees, tone: 'green', extra: 'État des lieux à faire' },
-        { cle: 'cloturee', label: 'Cautions à restituer', valeur: stats.cautions, tone: 'plum', extra: 'Séjours clôturés' },
+        { cle: 'cloturee', label: 'Cautions à restituer', valeur: stats.cautions, tone: 'plum' },
     ];
 
     const pagesDemandes = usePaginationLocale(enCours);
@@ -122,9 +122,9 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
                 return (
                     <div>
                         <p className="tabular-nums">{dateFr(d.date_sortie)}</p>
-                        {jours !== null && (
-                            <p className={cn('text-xs', jours < 0 ? 'font-medium text-red-700' : jours <= 7 ? 'font-medium text-amber-800' : 'text-muted')}>
-                                {jours < 0 ? `Dépassée de ${-jours} j` : jours === 0 ? 'Aujourd’hui' : `Dans ${jours} j`}
+                        {jours !== null && jours >= 0 && (
+                            <p className={cn('text-xs', jours <= 7 ? 'font-medium text-amber-800' : 'text-muted')}>
+                                {jours === 0 ? 'Aujourd’hui' : `Dans ${jours} j`}
                             </p>
                         )}
                     </div>

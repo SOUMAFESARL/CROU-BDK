@@ -436,6 +436,7 @@ Route::middleware(['admin'])->group(function () {
         ->controller(\App\Http\Controllers\admin\immobilier\vie_residentielle\RemboursementCautionController::class)
         ->group(function () {
             Route::get('/', 'index')->name('index');
+            Route::get('/export/{format}', 'export')->whereIn('format', ['excel', 'pdf'])->name('export');
             Route::post('/{id}/valider', 'valider')->name('valider');
             Route::post('/{id}/rejeter', 'rejeter')->name('rejeter');
             Route::post('/{id}/versement', 'verser')->name('verser');
@@ -456,6 +457,10 @@ Route::middleware(['admin'])->group(function () {
             Route::post('relance',  'envoyerRelances')->name('relances.envoyer');
             Route::get('/export',  'export')->name('export');
             Route::get('/recherche-residents', 'rechercheResidents')->name('recherche');
+            // Loyers impayés par résident (clic sur l'indicateur « Impayés »).
+            Route::get('/impayes', 'impayes')->name('impayes');
+            // « Nouveau paiement » : n° de quittance encore libre ?
+            Route::get('/verifier-quittance', 'verifierQuittance')->name('quittance');
             Route::get('/detail/{id}',  'show')->name('show');
             // Reçu PDF d'un paiement (document dédié, une page A4).
             Route::get('/recu/{id}', 'recu')->name('recu');

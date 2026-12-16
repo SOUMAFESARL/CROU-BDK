@@ -11,9 +11,14 @@ use App\Models\Etudiant;
 use App\Models\Paiement;
 use App\Models\RemboursementCaution;
 use App\Services\AdminAccess;
+use App\Support\SimpleXlsx;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
@@ -29,8 +34,21 @@ class RemboursementCautionController extends Controller
     /** Onglets de la page : étudiants ayant versé une caution, cautions remboursées, demandes déposées par les étudiants. */
     public const ONGLETS = ['cautions', 'rembourses', 'demandes'];
 
-    /** Situation d'un étudiant dont la caution n'a encore fait l'objet d'aucun dossier de remboursement. */
-    private const SANS_DOSSIER = 'sans_dossier';
+    /** Onglet « Cautions encaissées » : la caution d'un étudiant est remboursée ou ne l'est pas (étapes du circuit : détail du dossier). */
+    private const REMBOURSE = 'rembourse';
+
+    private const NON_REMBOURSE = 'non_rembourse';
+
+    private const SITUATIONS = [self::REMBOURSE => 'Remboursé', self::NON_REMBOURSE => 'Non remboursé'];
+
+    /** Statuts affichés et filtrés dans l'onglet « Demandes des étudiants » : étapes du circuit regroupées selon ce qu'il reste à faire. */
+    private const GROUPES = [
+        'en_attente' => ['label' => 'En attente', 'statuts' => [RemboursementCaution::DEMANDE, RemboursementCaution::A_CONFIRMER]],
+        'a_valider' => ['label' => 'À valider', 'statuts' => [RemboursementCaution::A_VERIFIER]],
+        'a_verser' => ['label' => 'À verser', 'statuts' => [RemboursementCaution::VALIDE]],
+        'rembourse' => ['label' => 'Remboursé', 'statuts' => [RemboursementCaution::VERSE]],
+        'clos' => ['label' => 'Clos sans remboursement', 'statuts' => [RemboursementCaution::REJETE, RemboursementCaution::SANS_OBJET, RemboursementCaution::REPORTE]],
+    ];
 
     public function index(Request $request)
     {
@@ -38,18 +56,15 @@ class RemboursementCautionController extends Controller
 
         $onglet = in_array($request->query('onglet'), self::ONGLETS, true) ? (string) $request->query('onglet') : 'cautions';
         $statuts = $this->statutsOnglet($onglet);
-        $filtres = [
-            'onglet' => $onglet,
-            'statut' => array_key_exists((string) $request->query('statut'), $statuts) ? (string) $request->query('statut') : '',
-            'cite' => (string) $request->query('cite', ''),
-            'recherche' => trim((string) $request->query('recherche', '')),
-        ];
+        $filtres = $this->filtres($request, $onglet);
         $access = app(AdminAccess::class);
         $admin = $request->user('admin');
         $url = fn (string $route, mixed $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
 
+        $etudiants = $onglet === 'cautions' ? $this->listeCautions($filtres, $url) : null;
+
         return Inertia::render('Admin/Hebergement/Paiements/RemboursementsCaution', [
-            'etudiants' => $onglet === 'cautions' ? $this->listeCautions($filtres, $url) : null,
+            'etudiants' => $etudiants,
             'remboursements' => $onglet !== 'cautions' ? $this->listeDossiers($filtres, $url) : null,
             'compteurs' => [
                 'cautions' => $this->cautionsVersees()->distinct()->count('resident_id'),
@@ -64,15 +79,86 @@ class RemboursementCautionController extends Controller
                 'index' => route('admin.hebergement.paiements.remboursements.index'),
                 'paiements' => $url('admin.hebergement.paiements.index'),
             ],
+            // Export de la liste « Étudiants ayant versé une caution » avec les filtres en cours (null : rien à exporter).
+            'exports' => $etudiants?->total() > 0 && $access->allows($admin, 'admin.hebergement.paiements.remboursements.export')
+                ? collect(['excel', 'pdf'])->mapWithKeys(fn (string $format) => [$format => route(
+                    'admin.hebergement.paiements.remboursements.export',
+                    ['format' => $format, ...array_filter(Arr::except($filtres, 'onglet'))],
+                )])->all()
+                : null,
         ]);
+    }
+
+    /**
+     * Export de la liste « Étudiants ayant versé une caution » (toutes les pages, filtres de l'écran appliqués) :
+     * classeur Excel, ou PDF à imprimer ouvert dans un nouvel onglet.
+     */
+    public function export(Request $request, string $format)
+    {
+        $filtres = $this->filtres($request, 'cautions');
+        $excel = $format === 'excel';
+        $etudiants = $this->lignesCautions($this->requeteCautions($filtres)->get());
+        $date = fn (?string $jour) => $jour ? Carbon::parse($jour)->format('d/m/Y') : '';
+        // Excel : montants numériques ; PDF : montants mis en forme.
+        $montant = fn (float $valeur) => $excel ? $valeur : formatSystemAmount($valeur);
+
+        $entetes = ['N°', 'Matricule', 'Nom', 'Prénoms', 'Téléphone', 'Cité', 'Bâtiment', 'Chambre', 'Caution encaissée', 'Payée le', 'Statut du remboursement', 'N° de dossier', 'Montant remboursé'];
+        $lignes = $etudiants->values()->map(fn (array $e, int $index) => [
+            $index + 1,
+            (string) $e['matricule'],
+            (string) ($e['nom'] ?? $e['etudiant']),
+            (string) $e['prenoms'],
+            (string) $e['telephone'],
+            (string) $e['residence'],
+            (string) $e['batiment'],
+            (string) $e['chambre'],
+            $montant($e['caution']),
+            $date($e['date_paiement']),
+            $e['situation']['label'],
+            (string) $e['dossier']?->reference,
+            $e['situation']['code'] === self::REMBOURSE ? $montant((float) $e['dossier']->montant_verse) : '',
+        ])->all();
+
+        $fichier = 'cautions-encaissees-'.now()->format('Ymd');
+        if ($excel) {
+            return SimpleXlsx::download($fichier.'.xlsx', 'Cautions encaissées', $entetes, $lignes);
+        }
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Étudiants ayant versé une caution',
+            'precisions' => implode(' · ', array_filter([
+                'Total encaissé : '.formatSystemAmount($etudiants->sum('caution')),
+                $filtres['statut'] !== '' ? 'Statut du remboursement : '.$this->statutsOnglet('cautions')[$filtres['statut']] : null,
+                $filtres['cite'] !== '' ? 'Cité : '.(Cite::find($filtres['cite'])?->name ?? '—') : null,
+                $filtres['recherche'] !== '' ? 'Recherche « '.$filtres['recherche'].' »' : null,
+            ])),
+            'entetes' => $entetes,
+            'lignes' => $lignes,
+            'resume' => 'étudiant(s)',
+            'vide' => 'Aucun étudiant dans cette liste.',
+            'pied' => 'Cautions encaissées (paiements validés) et situation du remboursement de chaque étudiant.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf');
+    }
+
+    /** Filtres de l'écran et de l'export ; un statut inconnu dans l'onglet est ignoré. */
+    private function filtres(Request $request, string $onglet): array
+    {
+        $statut = (string) $request->query('statut');
+
+        return [
+            'onglet' => $onglet,
+            'statut' => array_key_exists($statut, $this->statutsOnglet($onglet)) ? $statut : '',
+            'cite' => (string) $request->query('cite', ''),
+            'recherche' => trim((string) $request->query('recherche', '')),
+        ];
     }
 
     /** Statuts proposés dans le filtre de l'onglet (aucun pour les cautions remboursées, toutes au même statut). */
     private function statutsOnglet(string $onglet): array
     {
         return match ($onglet) {
-            'cautions' => [self::SANS_DOSSIER => 'Aucun dossier de remboursement'] + RemboursementCaution::STATUTS,
-            'demandes' => RemboursementCaution::STATUTS,
+            'cautions' => self::SITUATIONS,
+            'demandes' => array_map(fn (array $groupe) => $groupe['label'], self::GROUPES),
             default => [],
         };
     }
@@ -88,25 +174,65 @@ class RemboursementCautionController extends Controller
     }
 
     /**
-     * Onglet « Cautions versées » : un étudiant par ligne (total de ses paiements de caution) et la situation
+     * Onglet « Cautions encaissées » : un étudiant par ligne (total de ses paiements de caution) et la situation
      * de son dernier dossier de remboursement.
      */
     private function listeCautions(array $filtres, \Closure $url): LengthAwarePaginator
     {
-        $page = $this->cautionsVersees()
+        $page = $this->requeteCautions($filtres)->paginate(15)->withQueryString();
+
+        return $page->setCollection($this->lignesCautions($page->getCollection())
+            ->map(fn (array $e) => [...$e, 'dossier' => $e['dossier'] ? $this->ligne($e['dossier'], $url) : null]));
+    }
+
+    /** Étudiants ayant versé une caution, filtrés : total, nombre et date du dernier paiement (liste et export). */
+    private function requeteCautions(array $filtres): \Illuminate\Database\Query\Builder
+    {
+        return $this->cautionsVersees()
             ->when($filtres['cite'], fn ($q, $cite) => $q->where(fn ($q) => $q->where('cite_id', $cite)
                 ->orWhereIn('chambre_id', Chambre::where('cite_id', $cite)->select('id_chambre'))))
             ->when($filtres['recherche'], fn ($q, $texte) => $q->where(fn ($q) => $q
                 ->whereIn('resident_id', Etudiant::where(fn ($e) => $e->where('name', 'like', "%{$texte}%")->orWhere('matricule', 'like', "%{$texte}%"))->select('id_etudiant'))
                 ->orWhereIn('resident_id', RemboursementCaution::where('reference', 'like', "%{$texte}%")->select('etudiant_id'))))
-            ->when($filtres['statut'] === self::SANS_DOSSIER, fn ($q) => $q->whereNotIn('resident_id', RemboursementCaution::select('etudiant_id')))
-            ->when($filtres['statut'] && $filtres['statut'] !== self::SANS_DOSSIER, fn ($q) => $q->whereIn('resident_id', RemboursementCaution::where('statut', $filtres['statut'])->select('etudiant_id')))
+            ->when($filtres['statut'] === self::REMBOURSE, fn ($q) => $q->whereIn('resident_id', $this->etudiantsRembourses()))
+            ->when($filtres['statut'] === self::NON_REMBOURSE, fn ($q) => $q->whereNotIn('resident_id', $this->etudiantsRembourses()))
             ->groupBy('resident_id')
             ->selectRaw('resident_id, SUM(montant) as total, COUNT(*) as nombre, MAX(COALESCE(date_paiement, created_at)) as dernier_paiement')
             ->orderByDesc('dernier_paiement')
-            ->paginate(15)->withQueryString();
+            ->orderBy('resident_id');
+    }
 
-        $ids = $page->getCollection()->pluck('resident_id')->all();
+    /**
+     * Étudiants dont la caution est remboursée : dernier dossier versé, sans nouvelle caution payée depuis
+     * (réadmission après remboursement : le CROU détient de nouveau une caution).
+     */
+    private function etudiantsRembourses(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('remboursements_caution as dossier')
+            ->where('dossier.statut', RemboursementCaution::VERSE)
+            ->whereNotExists(fn ($q) => $q->from('remboursements_caution as suivant')
+                ->whereColumn('suivant.etudiant_id', 'dossier.etudiant_id')
+                ->where(fn ($q) => $q->whereColumn('suivant.created_at', '>', 'dossier.created_at')
+                    ->orWhere(fn ($q) => $q->whereColumn('suivant.created_at', 'dossier.created_at')
+                        ->whereColumn('suivant.id_remboursement', '>', 'dossier.id_remboursement'))))
+            ->whereNotExists(fn ($q) => $q->from('paiements as nouvelle')
+                ->whereColumn('nouvelle.resident_id', 'dossier.etudiant_id')
+                ->where('nouvelle.type_paiement', CautionResident::TYPE)
+                ->where('nouvelle.statut_paiement', 'valide')
+                ->whereNull('nouvelle.deleted_at')
+                ->whereRaw('COALESCE(nouvelle.date_paiement, nouvelle.created_at) > dossier.date_versement'))
+            ->select('dossier.etudiant_id');
+    }
+
+    /**
+     * Lignes de la liste : étudiant, logement, caution et dernier dossier de remboursement (modèle, ou null).
+     *
+     * @param  Collection<int, object>  $groupes  résultat de requeteCautions()
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function lignesCautions(Collection $groupes): Collection
+    {
+        $ids = $groupes->pluck('resident_id')->all();
         $etudiants = Etudiant::whereIn('id_etudiant', $ids)->get()->keyBy('id_etudiant');
         // Logement du dernier paiement de caution, à défaut de celui quitté (dossier de remboursement).
         $paiements = Paiement::with(['chambre.cite', 'chambre.batiment', 'cite'])
@@ -114,9 +240,12 @@ class RemboursementCautionController extends Controller
             ->orderByDesc('date_paiement')->orderByDesc('created_at')
             ->get()->unique('resident_id')->keyBy('resident_id');
         $dossiers = RemboursementCaution::with(['etudiant', 'decompte', 'demandeSortie.chambre.cite', 'demandeSortie.chambre.batiment'])
-            ->whereIn('etudiant_id', $ids)->latest()->get()->unique('etudiant_id')->keyBy('etudiant_id');
+            ->whereIn('etudiant_id', $ids)->latest()->latest('id_remboursement')->get()->unique('etudiant_id')->keyBy('etudiant_id');
 
-        return $page->through(function ($ligne) use ($etudiants, $paiements, $dossiers, $url) {
+        $rembourses = $this->etudiantsRembourses()->whereIn('dossier.etudiant_id', $ids)->pluck('etudiant_id')->flip();
+
+        return $groupes->map(function ($ligne) use ($etudiants, $paiements, $dossiers, $rembourses) {
+            $situation = $rembourses->has($ligne->resident_id) ? self::REMBOURSE : self::NON_REMBOURSE;
             $etudiant = $etudiants->get($ligne->resident_id);
             $dossier = $dossiers->get($ligne->resident_id);
             $chambre = $dossier?->demandeSortie?->chambre ?? $paiements->get($ligne->resident_id)?->chambre;
@@ -132,9 +261,9 @@ class RemboursementCautionController extends Controller
                 'chambre' => $chambre?->numero_chambre,
                 'caution' => round((float) $ligne->total, 2),
                 'nombre_paiements' => (int) $ligne->nombre,
-                'date_paiement' => $ligne->dernier_paiement ? \Illuminate\Support\Carbon::parse($ligne->dernier_paiement)->format('Y-m-d') : null,
-                'situation' => $dossier ? ['code' => $dossier->statut, 'label' => $dossier->statut_label] : ['code' => self::SANS_DOSSIER, 'label' => 'Aucun dossier'],
-                'dossier' => $dossier ? $this->ligne($dossier, $url) : null,
+                'date_paiement' => $ligne->dernier_paiement ? Carbon::parse($ligne->dernier_paiement)->format('Y-m-d') : null,
+                'situation' => ['code' => $situation, 'label' => self::SITUATIONS[$situation]],
+                'dossier' => $dossier,
             ];
         });
     }
@@ -150,7 +279,7 @@ class RemboursementCautionController extends Controller
         return RemboursementCaution::query()
             ->with(['etudiant', 'decompte', 'demandeSortie.chambre.cite', 'demandeSortie.chambre.batiment'])
             ->when($rembourses, fn ($q) => $q->where('statut', RemboursementCaution::VERSE), fn ($q) => $q->whereNotNull('date_demande'))
-            ->when(! $rembourses && $filtres['statut'], fn ($q) => $q->where('statut', $filtres['statut']))
+            ->when(! $rembourses && $filtres['statut'], fn ($q) => $q->whereIn('statut', self::GROUPES[$filtres['statut']]['statuts']))
             ->when($filtres['cite'], fn ($q, $cite) => $q->whereHas('demandeSortie.chambre', fn ($c) => $c->where('cite_id', $cite)))
             ->when($filtres['recherche'], fn ($q, $texte) => $q->where(fn ($q) => $q
                 ->where('reference', 'like', "%{$texte}%")
@@ -224,7 +353,7 @@ class RemboursementCautionController extends Controller
     }
 
     /**
-     * Onglet « Cautions versées » : montant encaissé, étudiants sans dossier de remboursement, remboursements en cours
+     * Onglet « Cautions encaissées » : montant encaissé, étudiants sans dossier de remboursement, remboursements en cours
      * et cautions déjà remboursées (en nombre d'étudiants, comme la liste).
      *
      * @return array{encaisse: float, etudiants: int, sans_dossier: int, en_cours: int, montant_du: float, rembourses: int, verse: float}
@@ -242,7 +371,7 @@ class RemboursementCautionController extends Controller
             'sans_dossier' => $this->cautionsVersees()->whereNotIn('resident_id', RemboursementCaution::select('etudiant_id'))->distinct()->count('resident_id'),
             'en_cours' => $ouverts->unique('etudiant_id')->count(),
             'montant_du' => round($ouverts->sum(fn ($r) => (float) ($r->montantDu() ?? 0)), 2),
-            'rembourses' => (clone $verses)->distinct()->count('etudiant_id'),
+            'rembourses' => $this->cautionsVersees()->whereIn('resident_id', $this->etudiantsRembourses())->distinct()->count('resident_id'),
             'verse' => round((float) $verses->sum('montant_verse'), 2),
         ];
     }
@@ -291,6 +420,22 @@ class RemboursementCautionController extends Controller
         ];
     }
 
+    /**
+     * Statut affiché d'un dossier ; l'étape exacte n'est précisée que si le groupe en réunit plusieurs.
+     *
+     * @return array{code: string, label: string, precision: string|null}
+     */
+    private function groupe(RemboursementCaution $r): array
+    {
+        foreach (self::GROUPES as $code => $groupe) {
+            if (in_array($r->statut, $groupe['statuts'], true)) {
+                return ['code' => $code, 'label' => $groupe['label'], 'precision' => count($groupe['statuts']) > 1 ? $r->statut_label : null];
+            }
+        }
+
+        return ['code' => $r->statut, 'label' => $r->statut_label, 'precision' => null];
+    }
+
     private function ligne(RemboursementCaution $r, \Closure $url): array
     {
         $etudiant = $r->etudiant;
@@ -308,7 +453,7 @@ class RemboursementCautionController extends Controller
             'chambre' => $chambre?->numero_chambre,
             'origine' => $r->origine,
             'statut' => $r->statut,
-            'statut_label' => $r->statut_label,
+            'groupe' => $this->groupe($r),
             'date_sortie' => $r->demandeSortie?->date_sortie_prevue?->format('Y-m-d'),
             'date_demande' => ($r->date_demande ?? $r->created_at)?->format('Y-m-d H:i'),
             'montant' => $r->montantDu(),

@@ -295,7 +295,8 @@ if ($paiementsSansMois->isNotEmpty()) {
  * « Nouveau paiement » avec plusieurs types cochés : un paiement par ligne (type + montant), tous ou aucun.
  * Les données communes (résident, logement, méthode, notes) sont reprises sur chaque paiement ; le loyer passe
  * par la répartition habituelle, les autres types sont enregistrés hors loyer.
- * Plusieurs lignes partagent un identifiant d'encaissement : un seul reçu pour l'ensemble (`Paiement::paiementsDuRecu`).
+ * Plusieurs lignes partagent un identifiant d'encaissement : un seul reçu pour l'ensemble (`Paiement::paiementsDuRecu`)
+ * et un seul n° de quittance (`numero_quittance`), refusé s'il est déjà porté par un autre paiement.
  *
  * @param array<int, array{type_paiement: string, montant: float|int|string, mois?: string[]}> $lignes
  * @return Paiement[]
@@ -306,19 +307,32 @@ public function creerPaiements(array $commun, array $lignes): array
         $commun['encaissement_id'] = (string) \Illuminate\Support\Str::uuid();
     }
 
-    return DB::transaction(fn () => array_map(
-        fn (array $ligne) => $this->creerPaiement(array_merge($commun, [
-            'type_paiement' => $ligne['type_paiement'],
-            'montant' => $ligne['montant'],
-        ], isset($ligne['mois']) ? ['mois' => $ligne['mois']] : [])),
-        $lignes,
-    ));
+    return DB::transaction(function () use ($commun, $lignes) {
+        // Dernier contrôle, sous verrou, juste avant l'enregistrement : le numéro a pu être pris depuis la saisie.
+        if (!empty($commun['numero_quittance']) && Paiement::quittanceUtilisee($commun['numero_quittance'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['numero_quittance' => self::QUITTANCE_UTILISEE]);
+        }
+
+        return array_map(
+            fn (array $ligne) => $this->creerPaiement(array_merge($commun, [
+                'type_paiement' => $ligne['type_paiement'],
+                'montant' => $ligne['montant'],
+            ], isset($ligne['mois']) ? ['mois' => $ligne['mois']] : [])),
+            $lignes,
+        );
+    });
 }
 
-/** Encaissement commun à plusieurs paiements ; rien à enregistrer pour un paiement seul. */
+/** Refus d'un n° de quittance déjà enregistré. */
+public const QUITTANCE_UTILISEE = 'Ce numéro de quittance est déjà utilisé par un autre paiement.';
+
+/** Encaissement commun à plusieurs paiements (vide pour un paiement seul) et n° de quittance saisi. */
 private function encaissement(array $data): array
 {
-    return isset($data['encaissement_id']) ? ['encaissement_id' => $data['encaissement_id']] : [];
+    return array_filter([
+        'encaissement_id' => $data['encaissement_id'] ?? null,
+        'numero_quittance' => $data['numero_quittance'] ?? null,
+    ]);
 }
 
 /**
@@ -939,7 +953,7 @@ protected function creerLoyerMoisFutur(object $loyerTemplate, int $mois, int $an
      */
     public function exporterPaiements(array $filters = []): \Illuminate\Support\Collection
     {
-        return $this->paiementRepository->getAllPaginated($filters, 1000);
+        return $this->paiementRepository->getAllPaginated($filters, 1000)->getCollection();
     }
 
 

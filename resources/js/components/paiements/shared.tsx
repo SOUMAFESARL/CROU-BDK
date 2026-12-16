@@ -1,4 +1,7 @@
+import { CirclePlay } from 'lucide-react';
+import { Fragment, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { montant } from '@/lib/systeme';
 import { nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
@@ -11,6 +14,25 @@ export const fcfaCourt = (valeur: number) => {
     if (valeur >= 1_000_000) return `${nombre(valeur / 1_000_000, 1)} M`;
     if (valeur >= 1_000) return `${nombre(valeur / 1_000, 1)} k`;
     return nombre(valeur);
+};
+
+/**
+ * Logement : « Cité > Bâtiment > Chambre CH-02 > Lit 1 », séparateurs en orange ; les informations manquantes sont
+ * omises (null si aucune n'est connue). Passe à la ligne plutôt que d'être coupé.
+ */
+export const libelleLogement = (logement: { residence?: string | null; batiment?: string | null; chambre?: string | null; lit?: number | null } | null | undefined): ReactNode => {
+    const parties = [logement?.residence, logement?.batiment, logement?.chambre && `Chambre ${logement.chambre}`, logement?.lit && `Lit ${logement.lit}`].filter(Boolean);
+    if (parties.length === 0) return null;
+    return (
+        <span className="whitespace-normal">
+            {parties.map((partie, index) => (
+                <Fragment key={index}>
+                    {index > 0 && <span className="font-semibold text-[#FAAB04]">{' > '}</span>}
+                    {partie}
+                </Fragment>
+            ))}
+        </span>
+    );
 };
 
 type Variante = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
@@ -62,6 +84,37 @@ export const couleurTypePaiement = (code: string | null | undefined) => {
 
 export function TypePaiementBadge({ code, label, className }: { code: string | null | undefined; label: string; className?: string }) {
     return <Badge className={cn('border font-semibold', couleurTypePaiement(code), className)}>{label || '—'}</Badge>;
+}
+
+/** Campagne proposée dans le choix « Campagne affichée » des pages de paiements. */
+export type CampagneOption = { id: string; libelle: string; annee: string | null; active: boolean };
+
+/** Valeur du paramètre `campagne` pour afficher toutes les campagnes. */
+export const TOUTES_CAMPAGNES = 'toutes';
+
+export const libelleCampagne = (campagne: CampagneOption) =>
+    `${campagne.libelle}${campagne.annee && campagne.annee !== campagne.libelle ? ` (${campagne.annee})` : ''}${campagne.active ? ' · en cours' : ''}`;
+
+/** Choix de la campagne affichée, en haut à gauche des indicateurs. */
+export function ChoixCampagne({ campagnes, valeur, onChange }: { campagnes: CampagneOption[]; valeur: string; onChange: (valeur: string) => void }) {
+    return (
+        <Select value={valeur || TOUTES_CAMPAGNES} onValueChange={onChange}>
+            <SelectTrigger aria-label="Campagne affichée" className="h-10 w-full border-[#C6E3A6] bg-soft text-[#004D00] sm:mr-auto sm:w-80">
+                <span className="flex min-w-0 items-center gap-1.5">
+                    <CirclePlay className="size-4 shrink-0" aria-hidden />
+                    <SelectValue />
+                </span>
+            </SelectTrigger>
+            <SelectContent align="start">
+                {campagnes.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                        {libelleCampagne(item)}
+                    </SelectItem>
+                ))}
+                <SelectItem value={TOUTES_CAMPAGNES}>Toutes les campagnes</SelectItem>
+            </SelectContent>
+        </Select>
+    );
 }
 
 /** Taux de recouvrement : vert à partir de 90 %, orange en dessous (seuil des anciens écrans). */

@@ -5,8 +5,11 @@ import {
     BadgeCheck,
     Ban,
     Banknote,
+    ChevronDown,
     CircleCheck,
+    Download,
     Eye,
+    FileSpreadsheet,
     FileText,
     Inbox,
     Printer,
@@ -34,6 +37,12 @@ import { fcfa } from "@/components/paiements/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
@@ -99,7 +108,8 @@ type Remboursement = {
     chambre: string | null;
     origine: "etudiant" | "administration";
     statut: string;
-    statut_label: string;
+    /** Statut affiché (étapes du circuit regroupées) et étape exacte quand le groupe en réunit plusieurs. */
+    groupe: { code: string; label: string; precision: string | null };
     date_sortie: string | null;
     date_demande: string | null;
     montant: number | null;
@@ -143,7 +153,7 @@ type Filtres = {
     recherche: string;
 };
 
-/** Onglet « Cautions versées » : un étudiant par ligne, avec la situation de son dernier dossier de remboursement. */
+/** Onglet « Cautions encaissées » : un étudiant par ligne, avec la situation de son dernier dossier de remboursement. */
 type EtudiantCaution = {
     id: string;
     etudiant: string | null;
@@ -157,11 +167,11 @@ type EtudiantCaution = {
     caution: number;
     nombre_paiements: number;
     date_paiement: string | null;
-    situation: { code: string; label: string };
+    situation: { code: "rembourse" | "non_rembourse"; label: string };
     dossier: Remboursement | null;
 };
 
-/** KPI de l'onglet « Cautions versées » (en nombre d'étudiants, comme la liste). */
+/** KPI de l'onglet « Cautions encaissées » (en nombre d'étudiants, comme la liste). */
 type KpisCautions = {
     encaisse: number;
     etudiants: number;
@@ -194,9 +204,9 @@ type KpisDemandes = {
 };
 
 type Props = {
-    /** Liste de l'onglet « Cautions versées » (null dans les autres onglets). */
+    /** Liste de l'onglet « Cautions encaissées » (null dans les autres onglets). */
     etudiants: Paginated<EtudiantCaution> | null;
-    /** Liste des onglets « Cautions remboursées » et « Demandes des étudiants » (null dans l'onglet « Cautions versées »). */
+    /** Liste des onglets « Cautions remboursées » et « Demandes des étudiants » (null dans l'onglet « Cautions encaissées »). */
     remboursements: Paginated<Remboursement> | null;
     compteurs: Record<Onglet, number>;
     /** Indicateurs de l'onglet ouvert (forme selon `filters.onglet`). */
@@ -206,20 +216,19 @@ type Props = {
     statuts: Option[];
     cites: { id: string; name: string }[];
     urls: { index: string; paiements: string | null };
+    /** Export de la liste des cautions encaissées, filtres en cours appliqués (null : rien à exporter). */
+    exports: { excel: string; pdf: string } | null;
 };
 
 const TOUS = "tous";
 
-export const VARIANTES_STATUT: Record<string, Variante> = {
-    demande: "info",
-    a_verifier: "warning",
-    a_confirmer: "warning",
-    valide: "info",
-    verse: "success",
-    rejete: "danger",
-    sans_objet: "neutral",
-    reporte: "neutral",
-    sans_dossier: "neutral",
+/** Orange : une action du service est attendue. */
+const VARIANTES_GROUPE: Record<string, Variante> = {
+    en_attente: "info",
+    a_valider: "warning",
+    a_verser: "warning",
+    rembourse: "success",
+    clos: "neutral",
 };
 
 const ONGLETS: {
@@ -232,7 +241,7 @@ const ONGLETS: {
 }[] = [
     {
         value: "cautions",
-        label: "Cautions versées",
+        label: "Cautions encaissées",
         icon: Wallet,
         titre: "Étudiants ayant versé une caution",
         unite: "étudiant(s)",
@@ -264,7 +273,7 @@ type KpiFiltreProps<K> = {
     basculer: (statut: string) => void;
 };
 
-/** Onglet « Cautions versées » : encaissé, sans dossier, en cours et remboursées (en étudiants). */
+/** Onglet « Cautions encaissées » : encaissé, non remboursées, remboursées et en cours (en étudiants). */
 function KpiCautions({ kpis, statut, basculer }: KpiFiltreProps<KpisCautions>) {
     return (
         <>
@@ -276,25 +285,25 @@ function KpiCautions({ kpis, statut, basculer }: KpiFiltreProps<KpisCautions>) {
             />
             <StatCard
                 tone="amber"
-                label="Sans dossier de remboursement"
-                value={nombre(kpis.sans_dossier)}
-                extra="Caution non réclamée"
-                onClick={() => basculer("sans_dossier")}
-                selected={statut === "sans_dossier"}
-            />
-            <StatCard
-                tone="blue"
-                label="Remboursements en cours"
-                value={nombre(kpis.en_cours)}
-                extra={`${fcfa(kpis.montant_du)} à rembourser`}
+                label="Cautions non remboursées"
+                value={nombre(kpis.etudiants - kpis.rembourses)}
+                extra={`dont ${nombre(kpis.sans_dossier)} sans dossier`}
+                onClick={() => basculer("non_rembourse")}
+                selected={statut === "non_rembourse"}
             />
             <StatCard
                 tone="green"
                 label="Cautions remboursées"
                 value={nombre(kpis.rembourses)}
                 extra={`${fcfa(kpis.verse)} versés`}
-                onClick={() => basculer("verse")}
-                selected={statut === "verse"}
+                onClick={() => basculer("rembourse")}
+                selected={statut === "rembourse"}
+            />
+            <StatCard
+                tone="blue"
+                label="Remboursements en cours"
+                value={nombre(kpis.en_cours)}
+                extra={`${fcfa(kpis.montant_du)} à rembourser`}
             />
         </>
     );
@@ -342,38 +351,33 @@ function KpiDemandes({ kpis, statut, basculer }: KpiFiltreProps<KpisDemandes>) {
         <>
             <StatCard
                 tone="neutral"
-                label="En attente de l’état des lieux"
-                value={nombre(kpis.en_attente_edl)}
-                extra="Montant non encore calculé"
-                onClick={() => basculer("demande")}
-                selected={statut === "demande"}
+                label="En attente"
+                value={nombre(kpis.en_attente_edl + kpis.a_confirmer)}
+                extra={`dont ${nombre(kpis.en_attente_edl)} état(s) des lieux à faire`}
+                onClick={() => basculer("en_attente")}
+                selected={statut === "en_attente"}
             />
             <StatCard
                 tone="amber"
-                label="À vérifier"
+                label="À valider"
                 value={nombre(kpis.a_traiter)}
                 extra="Montant calculé"
                 highlight={kpis.a_traiter > 0}
-                onClick={() => basculer("a_verifier")}
-                selected={statut === "a_verifier"}
+                onClick={() => basculer("a_valider")}
+                selected={statut === "a_valider"}
             />
             <StatCard
                 tone="blue"
-                label="Validées, à verser"
+                label="À verser"
                 value={nombre(kpis.a_verser)}
-                extra={
-                    kpis.a_confirmer > 0
-                        ? `${nombre(kpis.a_confirmer)} en attente de l’étudiant`
-                        : "Validées par l’étudiant"
-                }
-                onClick={() => basculer("valide")}
-                selected={statut === "valide"}
+                extra="Validées par l’étudiant"
+                onClick={() => basculer("a_verser")}
+                selected={statut === "a_verser"}
             />
             <StatCard
                 tone="plum"
                 label="Montant restant dû"
                 value={fcfa(kpis.montant_du)}
-                extra="Montant calculé, non encore versé"
             />
         </>
     );
@@ -394,6 +398,7 @@ export default function RemboursementsCaution({
     statuts,
     cites,
     urls,
+    exports,
 }: Props) {
     const [detail, setDetail] = useState<Remboursement | null>(null);
     const [action, setAction] = useState<Action>(null);
@@ -531,7 +536,6 @@ export default function RemboursementsCaution({
         ...colonnesNomPrenoms<Remboursement>((r) => (r.etudiant ? r : null), {
             sous: (r) => r.matricule ?? "—",
         }),
-        colonneLogement,
         {
             key: "date_demande",
             header: "Demande du",
@@ -572,9 +576,16 @@ export default function RemboursementsCaution({
             key: "statut",
             header: "Statut",
             cell: (r) => (
-                <Badge variant={VARIANTES_STATUT[r.statut] ?? "neutral"}>
-                    {r.statut_label}
-                </Badge>
+                <div className="whitespace-nowrap">
+                    <Badge variant={VARIANTES_GROUPE[r.groupe.code] ?? "neutral"}>
+                        {r.groupe.label}
+                    </Badge>
+                    {r.groupe.precision && (
+                        <p className="mt-1 text-xs text-muted">
+                            {r.groupe.precision}
+                        </p>
+                    )}
+                </div>
             ),
         },
         colonneActions,
@@ -637,7 +648,7 @@ export default function RemboursementsCaution({
         },
         {
             key: "caution",
-            header: "Caution versée",
+            header: "Caution encaissée",
             className: "whitespace-nowrap tabular-nums",
             cell: (e) => (
                 <div>
@@ -658,12 +669,14 @@ export default function RemboursementsCaution({
         },
         {
             key: "remboursement",
-            header: "Remboursement",
+            header: "Statut du remboursement",
             cell: (e) => (
                 <div className="whitespace-nowrap">
                     <Badge
                         variant={
-                            VARIANTES_STATUT[e.situation.code] ?? "neutral"
+                            e.situation.code === "rembourse"
+                                ? "success"
+                                : "neutral"
                         }
                     >
                         {e.situation.label}
@@ -694,13 +707,12 @@ export default function RemboursementsCaution({
 
     const toolbar = (
         <>
-            <div
-                className={cn(
-                    "grid flex-1 grid-cols-1 gap-3",
-                    statuts.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2",
-                )}
-            >
-                <form onSubmit={chercher} role="search">
+            <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <form
+                    onSubmit={chercher}
+                    role="search"
+                    className="w-full sm:w-64"
+                >
                     <Input
                         value={recherche}
                         onChange={(e) => setRecherche(e.target.value)}
@@ -720,10 +732,10 @@ export default function RemboursementsCaution({
                         onValueChange={(valeur) => filtrer({ statut: valeur })}
                     >
                         <SelectTrigger
-                            className="h-10"
+                            className="h-10 w-full sm:w-72"
                             aria-label={
                                 filters.onglet === "cautions"
-                                    ? "Filtrer par situation du remboursement"
+                                    ? "Filtrer par statut du remboursement"
                                     : "Filtrer par statut"
                             }
                         >
@@ -732,7 +744,7 @@ export default function RemboursementsCaution({
                         <SelectContent>
                             <SelectItem value={TOUS}>
                                 {filters.onglet === "cautions"
-                                    ? "Toutes les situations"
+                                    ? "Tous les statuts de remboursement"
                                     : "Tous les statuts"}
                             </SelectItem>
                             {statuts.map((s) => (
@@ -748,7 +760,7 @@ export default function RemboursementsCaution({
                     onValueChange={(valeur) => filtrer({ cite: valeur })}
                 >
                     <SelectTrigger
-                        className="h-10"
+                        className="h-10 w-full sm:w-52"
                         aria-label="Filtrer par cité"
                     >
                         <SelectValue />
@@ -762,23 +774,54 @@ export default function RemboursementsCaution({
                         ))}
                     </SelectContent>
                 </Select>
+                {filtreActif && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-10"
+                        onClick={() => {
+                            setRecherche("");
+                            router.get(
+                                urls.index,
+                                { onglet: filters.onglet },
+                                { preserveScroll: true },
+                            );
+                        }}
+                    >
+                        <X className="size-4" aria-hidden /> Réinitialiser
+                    </Button>
+                )}
             </div>
-            {filtreActif && (
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-10"
-                    onClick={() => {
-                        setRecherche("");
-                        router.get(
-                            urls.index,
-                            { onglet: filters.onglet },
-                            { preserveScroll: true },
-                        );
-                    }}
-                >
-                    <X className="size-4" aria-hidden /> Réinitialiser
-                </Button>
+            {exports && (
+                <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-10 shrink-0 px-4"
+                        >
+                            <Download {...ICON} aria-hidden /> Exporter{" "}
+                            <ChevronDown {...ICON} aria-hidden />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuItem asChild className="cursor-pointer">
+                            <a href={exports.excel}>
+                                <FileSpreadsheet {...ICON} aria-hidden /> Excel
+                                (.xlsx)
+                            </a>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="cursor-pointer">
+                            <a
+                                href={exports.pdf}
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                <Printer {...ICON} aria-hidden /> Imprimer (PDF)
+                            </a>
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
             )}
         </>
     );
@@ -961,15 +1004,21 @@ function DetailRemboursement({
                                         dossier.etudiant ?? "Étudiant supprimé",
                                     )}
                                 </SheetTitle>
-                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                     <Badge
                                         variant={
-                                            VARIANTES_STATUT[dossier.statut] ??
-                                            "neutral"
+                                            VARIANTES_GROUPE[
+                                                dossier.groupe.code
+                                            ] ?? "neutral"
                                         }
                                     >
-                                        {dossier.statut_label}
+                                        {dossier.groupe.label}
                                     </Badge>
+                                    {dossier.groupe.precision && (
+                                        <span className="text-xs text-muted">
+                                            {dossier.groupe.precision}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
                             <SheetClose className="inline-flex size-8 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none">

@@ -56,12 +56,12 @@ class RemboursementCaution extends Model
     public const REPORTE = 'reporte';
 
     public const STATUTS = [
-        self::DEMANDE => 'En attente de l’état des lieux',
-        self::A_VERIFIER => 'À vérifier',
-        self::A_CONFIRMER => 'En attente de l’étudiant',
-        self::VALIDE => 'Validé, à verser',
+        self::DEMANDE => 'État des lieux à faire',
+        self::A_VERIFIER => 'Montant à valider',
+        self::A_CONFIRMER => 'Réponse de l’étudiant attendue',
+        self::VALIDE => 'Versement à effectuer',
         self::VERSE => 'Remboursé',
-        self::REJETE => 'Rejeté',
+        self::REJETE => 'Demande rejetée',
         self::SANS_OBJET => 'Aucun montant dû',
         self::REPORTE => 'Caution reportée (réadmission)',
     ];
