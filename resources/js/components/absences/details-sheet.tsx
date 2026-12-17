@@ -8,14 +8,48 @@ import { dateFr } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { TypeAbsence } from '@/schemas/absence';
 
+type Statut = AbsenceLigne['statut'];
+
 /** Panneau latéral : détails d'une demande d'absence et décision prise. */
 export function AbsenceDetailsSheet({ ligne, types, onClose }: { ligne: AbsenceLigne | null; types: Record<TypeAbsence, string>; onClose: () => void }) {
     return (
-        <Sheet open={ligne !== null} onOpenChange={(ouvert) => !ouvert && onClose()}>
+        <AbsencePanneau ouvert={ligne !== null} onClose={onClose}>
+            {ligne && <Contenu ligne={ligne} types={types} />}
+        </AbsencePanneau>
+    );
+}
+
+/** Cadre du panneau de détails, commun à l'administration et à l'espace étudiant. */
+export function AbsencePanneau({ ouvert, onClose, children }: { ouvert: boolean; onClose: () => void; children: ReactNode }) {
+    return (
+        <Sheet open={ouvert} onOpenChange={(valeur) => !valeur && onClose()}>
             <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-md">
-                {ligne && <Contenu ligne={ligne} types={types} />}
+                {children}
             </SheetContent>
         </Sheet>
+    );
+}
+
+export function AbsenceEntete({ titre, detail, statut, avecIcone = false }: { titre: string; detail: string; statut: Statut; avecIcone?: boolean }) {
+    return (
+        <header className="flex items-start gap-3 border-b px-5 py-4">
+            {avecIcone && (
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-brand bg-soft text-primary" aria-hidden>
+                    <CalendarOff {...ICON} />
+                </span>
+            )}
+            <div className="min-w-0 flex-1">
+                <SheetDescription className="text-xs text-muted">{detail}</SheetDescription>
+                <SheetTitle className="text-lg font-medium break-words text-gray-900">{titre}</SheetTitle>
+                <Badge variant={statut.ton} className="mt-2">
+                    {statut.libelle}
+                </Badge>
+            </div>
+            <SheetClose className="inline-flex size-8 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none">
+                <X {...ICON} aria-hidden />
+                <span className="sr-only">Fermer</span>
+            </SheetClose>
+        </header>
     );
 }
 
@@ -24,24 +58,7 @@ function Contenu({ ligne, types }: { ligne: AbsenceLigne; types: Record<TypeAbse
 
     return (
         <>
-            <header className="flex items-start gap-3 border-b px-5 py-4">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-brand bg-soft text-primary" aria-hidden>
-                    <CalendarOff {...ICON} />
-                </span>
-                <div className="min-w-0 flex-1">
-                    <SheetDescription className="text-xs text-muted">
-                        Demande {ligne.numero} · {dateFr(ligne.date)}
-                    </SheetDescription>
-                    <SheetTitle className="text-lg font-medium break-words text-gray-900">{ligne.etudiant ?? 'Étudiant supprimé'}</SheetTitle>
-                    <Badge variant={ligne.statut.ton} className="mt-2">
-                        {ligne.statut.libelle}
-                    </Badge>
-                </div>
-                <SheetClose className="inline-flex size-8 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none">
-                    <X {...ICON} aria-hidden />
-                    <span className="sr-only">Fermer</span>
-                </SheetClose>
-            </header>
+            <AbsenceEntete titre={ligne.etudiant ?? 'Étudiant supprimé'} detail={`Demande ${ligne.numero} · ${dateFr(ligne.date)}`} statut={ligne.statut} avecIcone />
 
             <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
                 <Section titre="Absence demandée">
@@ -90,7 +107,7 @@ function Contenu({ ligne, types }: { ligne: AbsenceLigne; types: Record<TypeAbse
     );
 }
 
-function Section({ titre, children }: { titre: string; children: ReactNode }) {
+export function Section({ titre, children }: { titre: string; children: ReactNode }) {
     return (
         <section>
             <h3 className="mb-2 text-sm font-medium text-gray-900">{titre}</h3>
@@ -99,9 +116,9 @@ function Section({ titre, children }: { titre: string; children: ReactNode }) {
     );
 }
 
-function Liste({ lignes }: { lignes: [string, string | number | null][] }) {
+export function Liste({ lignes, className }: { lignes: [string, string | number | null][]; className?: string }) {
     return (
-        <dl className="divide-y rounded-brand border">
+        <dl className={cn('divide-y rounded-brand border', className)}>
             {lignes.map(([libelle, valeur]) => (
                 <div key={libelle} className="flex justify-between gap-4 px-3.5 py-2.5 text-sm">
                     <dt className="shrink-0 text-muted">{libelle}</dt>
@@ -112,6 +129,6 @@ function Liste({ lignes }: { lignes: [string, string | number | null][] }) {
     );
 }
 
-function Texte({ children, className }: { children: ReactNode; className?: string }) {
+export function Texte({ children, className }: { children: ReactNode; className?: string }) {
     return <p className={cn('rounded-brand bg-surface px-3.5 py-2.5 text-sm break-words whitespace-pre-line text-gray-900', className)}>{children}</p>;
 }

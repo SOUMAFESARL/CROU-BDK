@@ -26,7 +26,8 @@ class EtudiantAbsences
         $chambre = $this->service->sejour($id)?->chambre;
 
         return [
-            'demandes' => AbsenceEtudiant::where('etudiant_id', $id)->latest('created_at')->get()
+            // L'étudiant garde aussi les demandes supprimées par l'administration.
+            'demandes' => AbsenceEtudiant::withTrashed()->where('etudiant_id', $id)->latest('created_at')->get()
                 ->map(fn (AbsenceEtudiant $absence) => $this->presenter($absence))->all(),
             'filtres' => $filtres,
             'formulaire' => $chambre ? [
@@ -58,9 +59,11 @@ class EtudiantAbsences
             'statut' => AbsenceService::statut($absence->statut),
             'decideeLe' => $absence->decide_at?->format('d/m/Y'),
             'commentaire' => $absence->commentaire_decision,
+            'supprimeeLe' => $absence->deleted_at?->format('d/m/Y'),
+            'motifSuppression' => $absence->trashed() ? $absence->motif_suppression : null,
             'urls' => [
                 'fiche' => route('etudiants.absences.fiche', $absence->getKey()),
-                'annuler' => $absence->statut === AbsenceEtudiant::EN_ATTENTE ? route('etudiants.absences.annuler', $absence->getKey()) : null,
+                'annuler' => $absence->statut === AbsenceEtudiant::EN_ATTENTE && ! $absence->trashed() ? route('etudiants.absences.annuler', $absence->getKey()) : null,
             ],
         ];
     }

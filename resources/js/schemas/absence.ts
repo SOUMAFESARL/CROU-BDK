@@ -75,3 +75,10 @@ export const traitementAbsenceSchema = z
     });
 
 export type TraitementAbsence = z.infer<typeof traitementAbsenceSchema>;
+
+/** Suppression d'une demande (`admin\...\AbsenceController::destroy`) : motif obligatoire. */
+export const suppressionAbsenceSchema = z.object({
+    motif: z.string().trim().min(1, 'Indiquez le motif de la suppression.'),
+});
+
+export type SuppressionAbsence = z.infer<typeof suppressionAbsenceSchema>;

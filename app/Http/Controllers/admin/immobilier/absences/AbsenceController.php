@@ -111,9 +111,14 @@ class AbsenceController extends Controller
         return $this->service->fiche($absence, $request->boolean('telecharger'));
     }
 
+    /** Suppression motivée. */
     public function destroy(Request $request, AbsenceEtudiant $absence): RedirectResponse
     {
-        $this->service->supprimer($absence, $request->user('admin'));
+        $donnees = $request->validate(['motif' => ['required', 'string']], [
+            'motif.required' => 'Indiquez le motif de la suppression.',
+            'motif.string' => 'Le motif de la suppression n’est pas valide.',
+        ]);
+        $this->service->supprimer($absence, $request->user('admin'), $donnees['motif']);
 
         return back()->with('success', "Demande {$absence->numero} supprimée.");
     }

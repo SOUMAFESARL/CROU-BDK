@@ -49,16 +49,16 @@ class AbsenceController extends Controller
         return $this->retour("Demande {$absence->numero} annulée.");
     }
 
-    /** Fiche de demande (PDF), que la demande soit en attente, accordée, rejetée ou annulée. */
+    /** Fiche de demande (PDF), que la demande soit en attente, accordée, rejetée, annulée ou supprimée par l'administration. */
     public function fiche(Request $request, string $absence): Response
     {
-        return $this->service->fiche($this->trouver($request, $absence), true);
+        return $this->service->fiche($this->trouver($request, $absence, true), true);
     }
 
     /** Uniquement les demandes de l'étudiant connecté. */
-    private function trouver(Request $request, string $id): AbsenceEtudiant
+    private function trouver(Request $request, string $id, bool $avecSupprimees = false): AbsenceEtudiant
     {
-        return AbsenceEtudiant::where('etudiant_id', $request->user('etudiant')->getKey())->findOrFail($id);
+        return AbsenceEtudiant::withTrashed($avecSupprimees)->where('etudiant_id', $request->user('etudiant')->getKey())->findOrFail($id);
     }
 
     private function retour(string $message): RedirectResponse

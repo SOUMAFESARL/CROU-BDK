@@ -150,11 +150,11 @@ class AbsenceService
         }
     }
 
-    /** Suppression douce : la demande disparaît des écrans mais reste en base, avec son auteur. */
-    public function supprimer(AbsenceEtudiant $absence, User $admin): void
+    /** Suppression douce : la demande disparaît de l'administration mais reste visible par l'étudiant et en base, avec l'auteur et le motif de la suppression. */
+    public function supprimer(AbsenceEtudiant $absence, User $admin, string $motif): void
     {
-        DB::transaction(function () use ($absence, $admin) {
-            $absence->update(['supprime_par' => $admin->getKey()]);
+        DB::transaction(function () use ($absence, $admin, $motif) {
+            $absence->update(['supprime_par' => $admin->getKey(), 'motif_suppression' => trim($motif)]);
             $absence->delete();
         });
     }

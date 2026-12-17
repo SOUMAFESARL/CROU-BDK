@@ -20,9 +20,7 @@ export default function Absences(props: AbsenceProps) {
                 </Button>
             </header>
             <Separator className="mb-5" />
-            <section aria-label="Demandes d’autorisation d’absence" className="rounded-brand border bg-white p-4 md:p-5">
-                <AbsencesEtudiant absence={props} nouvelle={nouvelle} onNouvelle={setNouvelle} />
-            </section>
+            <AbsencesEtudiant absence={props} nouvelle={nouvelle} onNouvelle={setNouvelle} />
         </EtudiantLayout>
     );
 }

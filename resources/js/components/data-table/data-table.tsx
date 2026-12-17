@@ -22,6 +22,8 @@ type DataTableProps<T> = {
     emptyMessage?: ReactNode;
     /** Page ouverte au clic sur la ligne (null : ligne non cliquable). */
     rowHref?: (row: T) => string | null;
+    /** Action au clic sur la ligne (panneau de détails…), quand elle n'ouvre pas de page (`rowHref`). */
+    onRowClick?: (row: T) => void;
     /** Nombre de lignes visibles avant défilement vertical (en-tête figé) ; sans valeur : tableau sur toute sa hauteur. */
     visibleRows?: number;
 };
@@ -55,9 +57,13 @@ function useHauteurVisible(rows: number | undefined, deps: unknown) {
 /** Éléments de la ligne qui gardent leur propre action (case à cocher, bouton, lien, champ). */
 const INTERACTIF = 'a, button, input, select, textarea, label, [role="checkbox"], [role="button"], [role="menuitem"]';
 
+/** Le clic vise un élément interactif de la ligne ou termine une sélection de texte : la ligne ne réagit pas. */
+const clicIgnore = (event: MouseEvent<HTMLTableRowElement>) =>
+    Boolean((event.target as HTMLElement).closest(INTERACTIF) || window.getSelection()?.toString());
+
 /** Clic sur une ligne : ouvre `href` (nouvel onglet avec Ctrl/Cmd ou clic molette), sauf sur un élément interactif ou une sélection de texte. */
 function ouvrirLigne(event: MouseEvent<HTMLTableRowElement>, href: string) {
-    if ((event.target as HTMLElement).closest(INTERACTIF) || window.getSelection()?.toString()) return;
+    if (clicIgnore(event)) return;
     if (event.ctrlKey || event.metaKey || event.button === 1) {
         window.open(href, '_blank', 'noopener');
         return;
@@ -69,7 +75,7 @@ function ouvrirLigne(event: MouseEvent<HTMLTableRowElement>, href: string) {
  * Tableau paginé commun à tout l'espace admin : shadcn `Table` + `Pagination`,
  * pagination côté serveur (10 lignes par page, `->paginate(10)->withQueryString()`).
  */
-export function DataTable<T>({ columns, data, rowKey, toolbar, emptyMessage = 'Aucun résultat.', rowHref, visibleRows }: DataTableProps<T>) {
+export function DataTable<T>({ columns, data, rowKey, toolbar, emptyMessage = 'Aucun résultat.', rowHref, onRowClick, visibleRows }: DataTableProps<T>) {
     const { ref, hauteur } = useHauteurVisible(visibleRows, data.data);
 
     return (
@@ -104,8 +110,14 @@ export function DataTable<T>({ columns, data, rowKey, toolbar, emptyMessage = 'A
                             return (
                                 <TableRow
                                     key={rowKey(row)}
-                                    className={cn(href && 'cursor-pointer')}
-                                    onClick={href ? (event) => ouvrirLigne(event, href) : undefined}
+                                    className={cn((href || onRowClick) && 'cursor-pointer')}
+                                    onClick={
+                                        href
+                                            ? (event) => ouvrirLigne(event, href)
+                                            : onRowClick
+                                              ? (event) => !clicIgnore(event) && onRowClick(row)
+                                              : undefined
+                                    }
                                     onAuxClick={href ? (event) => event.button === 1 && ouvrirLigne(event, href) : undefined}
                                 >
                                     {columns.map((column) => (

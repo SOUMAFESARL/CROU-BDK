@@ -1,8 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CalendarOff, ChevronLeft, ChevronRight, Download, Info as InfoIcone, Loader2, Search, Send, X, XCircle } from 'lucide-react';
+import { CalendarOff, ChevronLeft, ChevronRight, Download, Eye, Info as InfoIcone, Loader2, Search, Send, X, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
+import { AbsenceEntete, AbsencePanneau, Liste, Section, Texte } from '@/components/absences/details-sheet';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { Notice, Vide } from '@/components/etudiant/panneau';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
@@ -15,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { StatCard } from '@/components/ui/stat-card';
 import { Stepper } from '@/components/ui/stepper';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
@@ -38,6 +40,9 @@ type Absence = {
     statut: { code: string; libelle: string; ton: Ton };
     decideeLe: string | null;
     commentaire: string | null;
+    /** Demande supprimée par l'administration : elle reste visible par l'étudiant. */
+    supprimeeLe: string | null;
+    motifSuppression: string | null;
     urls: { fiche: string; annuler: string | null };
 };
 
@@ -66,12 +71,22 @@ export type AbsenceProps = {
 
 const TOUS = 'tous';
 
-/** Contenu de la page « Autorisation d'absence » : historique avec la fiche de chaque demande, formulaire en fenêtre modale. */
+/** Indicateurs du haut de page : chacun filtre la liste sur ses demandes. */
+const INDICATEURS = [
+    { code: TOUS, label: 'Toutes mes demandes', tone: 'blue' },
+    { code: 'en_attente', label: 'En attente', tone: 'amber' },
+    { code: 'accordee', label: 'Accordées', tone: 'green' },
+    { code: 'rejetee', label: 'Rejetées', tone: 'red' },
+    { code: 'annulee', label: 'Annulées', tone: 'neutral' },
+] as const;
+
+/** Contenu de la page « Autorisation d'absence » : indicateurs par statut, historique avec les détails et la fiche de chaque demande, formulaire en fenêtre modale. */
 export function AbsencesEtudiant({ absence, nouvelle, onNouvelle }: { absence: AbsenceProps; nouvelle: boolean; onNouvelle: (ouvert: boolean) => void }) {
     const { demandes, filtres, formulaire, blocage } = absence;
     const [recherche, setRecherche] = useState('');
     const [statut, setStatut] = useState(TOUS);
     const [type, setType] = useState(TOUS);
+    const [detail, setDetail] = useState<Absence | null>(null);
     const [aAnnuler, setAAnnuler] = useState<Absence | null>(null);
     const [envoi, setEnvoi] = useState(false);
 
@@ -100,90 +115,105 @@ export function AbsencesEtudiant({ absence, nouvelle, onNouvelle }: { absence: A
     };
 
     return (
-        <div className="flex flex-col gap-4">
-            {blocage && <Notice icone={InfoIcone}>{blocage}</Notice>}
+        <>
+            <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+                {INDICATEURS.map(({ code, label, tone }) => (
+                    <StatCard
+                        key={code}
+                        label={label}
+                        value={code === TOUS ? demandes.length : demandes.filter((item) => item.statut.code === code).length}
+                        tone={tone}
+                        selected={statut === code}
+                        onClick={() => setStatut(code)}
+                        className={code === TOUS ? 'col-span-2 lg:col-span-1' : undefined}
+                    />
+                ))}
+            </div>
 
-            {demandes.length > 0 && (
-                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                    <div className="w-full sm:w-64">
-                        <Input
-                            type="search"
-                            icon={<Search {...ICON} />}
-                            value={recherche}
-                            onChange={(event) => setRecherche(event.target.value)}
-                            placeholder="N° de demande, motif ou date"
-                            aria-label="Rechercher une demande"
-                            className="h-10"
-                        />
+            <section aria-label="Demandes d’autorisation d’absence" className="flex flex-col gap-4 rounded-brand border bg-white p-4 md:p-5">
+                {blocage && <Notice icone={InfoIcone}>{blocage}</Notice>}
+
+                {demandes.length > 0 && (
+                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                        <div className="w-full sm:w-64">
+                            <Input
+                                type="search"
+                                icon={<Search {...ICON} />}
+                                value={recherche}
+                                onChange={(event) => setRecherche(event.target.value)}
+                                placeholder="N° de demande, motif ou date"
+                                aria-label="Rechercher une demande"
+                                className="h-10"
+                            />
+                        </div>
+                        <Filtre tous="Tous les statuts" aria="Filtrer par statut" valeur={statut} options={filtres.statuts} onChange={setStatut} />
+                        <Filtre tous="Toutes les durées" aria="Filtrer par durée" valeur={type} options={filtres.types} onChange={setType} />
+                        {filtreActif && (
+                            <Button variant="ghost" size="sm" className="h-10" onClick={reinitialiser}>
+                                <X className="size-4" aria-hidden /> Réinitialiser
+                            </Button>
+                        )}
                     </div>
-                    <Filtre tous="Tous les statuts" aria="Filtrer par statut" valeur={statut} options={filtres.statuts} onChange={setStatut} />
-                    <Filtre tous="Toutes les durées" aria="Filtrer par durée" valeur={type} options={filtres.types} onChange={setType} />
-                    {filtreActif && (
-                        <Button variant="ghost" size="sm" className="h-10" onClick={reinitialiser}>
-                            <X className="size-4" aria-hidden /> Réinitialiser
-                        </Button>
-                    )}
-                </div>
-            )}
+                )}
 
-            {visibles.length === 0 ? (
-                <Vide icone={CalendarOff}>{demandes.length ? 'Aucune demande ne correspond à ces critères.' : 'Vous n’avez déposé aucune demande d’absence.'}</Vide>
-            ) : (
-                <div className="overflow-hidden rounded-brand border">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Demande</TableHead>
-                                <TableHead>Départ</TableHead>
-                                <TableHead>Retour</TableHead>
-                                <TableHead>Durée</TableHead>
-                                <TableHead>Motif</TableHead>
-                                <TableHead>Statut</TableHead>
-                                <TableHead className="text-right">
-                                    <span className="sr-only">Actions</span>
-                                </TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {visibles.map((item) => (
-                                <TableRow key={item.id}>
-                                    <TableCell className="whitespace-nowrap">
-                                        <p className="font-medium text-gray-900">{item.numero}</p>
-                                        <p className="text-xs text-muted">{item.deposeeLe}</p>
-                                    </TableCell>
-                                    <TableCell className="whitespace-nowrap text-gray-900 tabular-nums">{item.depart}</TableCell>
-                                    <TableCell className="whitespace-nowrap text-gray-900 tabular-nums">{item.retour}</TableCell>
-                                    <TableCell className="whitespace-nowrap">
-                                        <p className="text-gray-900">{item.duree}</p>
-                                        <p className="text-xs text-muted">{item.type}</p>
-                                    </TableCell>
-                                    <TableCell className="min-w-44 whitespace-normal">
-                                        <p className="line-clamp-2 break-words" title={item.motif}>
-                                            {item.motif}
-                                        </p>
-                                    </TableCell>
-                                    <TableCell className="min-w-44 whitespace-normal">
-                                        <Badge variant={item.statut.ton}>{item.statut.libelle}</Badge>
-                                        {item.decideeLe && <p className="mt-1 text-xs text-muted">Le {item.decideeLe}</p>}
-                                        {item.commentaire && (
-                                            <p className={cn('mt-1 text-xs break-words', item.statut.ton === 'danger' ? 'text-red-700' : 'text-muted')}>
-                                                {item.statut.ton === 'danger' ? 'Motif' : 'Observation'} : {item.commentaire}
-                                            </p>
-                                        )}
-                                    </TableCell>
-                                    <TableCell className="text-right">
-                                        <RowActions>
-                                            <RowAction label="Télécharger la fiche de demande" icon={Download} href={item.urls.fiche} />
-                                            {item.urls.annuler && <RowAction label="Annuler la demande" icon={XCircle} tone="danger" onClick={() => setAAnnuler(item)} />}
-                                        </RowActions>
-                                    </TableCell>
+                {visibles.length === 0 ? (
+                    <Vide icone={CalendarOff}>{demandes.length ? 'Aucune demande ne correspond à ces critères.' : 'Vous n’avez déposé aucune demande d’absence.'}</Vide>
+                ) : (
+                    <div className="overflow-hidden rounded-brand border">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead>Demande</TableHead>
+                                    <TableHead>Départ</TableHead>
+                                    <TableHead>Retour</TableHead>
+                                    <TableHead>Durée</TableHead>
+                                    <TableHead>Statut</TableHead>
+                                    <TableHead className="text-right">
+                                        <span className="sr-only">Actions</span>
+                                    </TableHead>
                                 </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                </div>
-            )}
+                            </TableHeader>
+                            <TableBody>
+                                {visibles.map((item) => (
+                                    <TableRow key={item.id} onClick={() => setDetail(item)} className="cursor-pointer">
+                                        <TableCell className="whitespace-nowrap">
+                                            <p className="font-medium text-gray-900">{item.numero}</p>
+                                            <p className="text-xs text-muted">{item.deposeeLe}</p>
+                                        </TableCell>
+                                        <TableCell className="whitespace-nowrap text-gray-900 tabular-nums">{item.depart}</TableCell>
+                                        <TableCell className="whitespace-nowrap text-gray-900 tabular-nums">{item.retour}</TableCell>
+                                        <TableCell className="whitespace-nowrap">
+                                            <p className="text-gray-900">{item.duree}</p>
+                                            <p className="text-xs text-muted">{item.type}</p>
+                                        </TableCell>
+                                        <TableCell className="min-w-44 whitespace-normal">
+                                            <Badge variant={item.statut.ton}>{item.statut.libelle}</Badge>
+                                            {item.decideeLe && <p className="mt-1 text-xs text-muted">Le {item.decideeLe}</p>}
+                                            {item.commentaire && (
+                                                <p className={cn('mt-1 text-xs break-words', item.statut.ton === 'danger' ? 'text-red-700' : 'text-muted')}>
+                                                    {item.statut.ton === 'danger' ? 'Motif' : 'Observation'} : {item.commentaire}
+                                                </p>
+                                            )}
+                                            {item.supprimeeLe && <p className="mt-1 text-xs text-red-700">Supprimée par l’administration le {item.supprimeeLe}</p>}
+                                        </TableCell>
+                                        <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                                            <RowActions>
+                                                <RowAction label="Voir les détails de la demande" icon={Eye} onClick={() => setDetail(item)} />
+                                                <RowAction label="Télécharger la fiche de demande" icon={Download} href={item.urls.fiche} />
+                                                {item.urls.annuler && <RowAction label="Annuler la demande" icon={XCircle} tone="danger" onClick={() => setAAnnuler(item)} />}
+                                            </RowActions>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </div>
+                )}
+            </section>
 
+            <AbsencePanneau ouvert={detail !== null} onClose={() => setDetail(null)}>
+                {detail && <Details absence={detail} />}
+            </AbsencePanneau>
             {formulaire && (
                 <Dialog open={nouvelle} onOpenChange={onNouvelle}>
                     <DialogContent className="max-w-2xl">
@@ -205,7 +235,58 @@ export function AbsencesEtudiant({ absence, nouvelle, onNouvelle }: { absence: A
                 processing={envoi}
                 danger
             />
-        </div>
+        </>
+    );
+}
+
+/** Panneau latéral : détails d'une demande de l'étudiant et décision prise. */
+function Details({ absence }: { absence: Absence }) {
+    const rejetee = absence.statut.code === 'rejetee';
+
+    return (
+        <>
+            <AbsenceEntete titre={`Demande ${absence.numero}`} detail={absence.deposeeLe ? `Déposée le ${absence.deposeeLe}` : 'Demande d’absence'} statut={absence.statut} />
+            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+                <Section titre="Absence demandée">
+                    <Liste
+                        lignes={[
+                            ['Départ', absence.depart],
+                            ['Retour', absence.retour],
+                            ['Durée', absence.duree],
+                            ['Type', absence.type],
+                        ]}
+                    />
+                </Section>
+                <Section titre="Motif">
+                    <Texte>{absence.motif}</Texte>
+                </Section>
+                {absence.decideeLe && (
+                    <Section titre="Décision">
+                        <Liste
+                            lignes={[[rejetee ? 'Rejetée le' : 'Accordée le', absence.decideeLe]]}
+                            className={rejetee ? 'border-red-200 bg-red-50' : 'border-secondary/40 bg-soft'}
+                        />
+                        {absence.commentaire && (
+                            <div className="mt-3">
+                                <p className="mb-1 text-xs text-muted">{rejetee ? 'Motif du rejet' : 'Observation'}</p>
+                                <Texte className={rejetee ? 'bg-red-50' : 'bg-soft'}>{absence.commentaire}</Texte>
+                            </div>
+                        )}
+                    </Section>
+                )}
+                {absence.supprimeeLe && (
+                    <Section titre="Suppression par l’administration">
+                        <Liste lignes={[['Supprimée le', absence.supprimeeLe]]} className="border-red-200 bg-red-50" />
+                        {absence.motifSuppression && (
+                            <div className="mt-3">
+                                <p className="mb-1 text-xs text-muted">Motif de la suppression</p>
+                                <Texte className="bg-red-50">{absence.motifSuppression}</Texte>
+                            </div>
+                        )}
+                    </Section>
+                )}
+            </div>
+        </>
     );
 }
 

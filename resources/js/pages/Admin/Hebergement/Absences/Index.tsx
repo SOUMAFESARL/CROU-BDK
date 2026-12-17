@@ -2,10 +2,10 @@ import { router } from '@inertiajs/react';
 import { CalendarOff, Download, Eye, FileSpreadsheet, FileText, PenLine, Printer, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AbsenceDetailsSheet } from '@/components/absences/details-sheet';
+import { SupprimerAbsenceDialog } from '@/components/absences/supprimer-dialog';
 import { TraiterAbsenceDialog, type AbsenceLigne } from '@/components/absences/traiter-dialog';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
-import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
@@ -16,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard } from '@/components/ui/stat-card';
-import { envoyer } from '@/lib/inertia-form';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { TypeAbsence } from '@/schemas/absence';
@@ -54,7 +53,6 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
     const [detail, setDetail] = useState<AbsenceLigne | null>(null);
     const [apercu, setApercu] = useState<AbsenceLigne | null>(null);
     const [aSupprimer, setASupprimer] = useState<AbsenceLigne | null>(null);
-    const [suppression, setSuppression] = useState(false);
     const [recherche, setRecherche] = useState(filters.q);
     const premierRendu = useRef(true);
     const [chargement, setChargement] = useState(false);
@@ -81,14 +79,6 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
         const minuteur = window.setTimeout(() => filtrer({}), 350);
         return () => window.clearTimeout(minuteur);
     }, [recherche]);
-
-    const supprimer = async () => {
-        if (!aSupprimer?.urls.supprimer) return;
-        setSuppression(true);
-        await envoyer(aSupprimer.urls.supprimer, {}, { method: 'delete' });
-        setSuppression(false);
-        setASupprimer(null);
-    };
 
     const colonnes: DataTableColumn<AbsenceLigne>[] = [
         {
@@ -185,6 +175,7 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
                     columns={colonnes}
                     data={absences}
                     rowKey={(a) => a.id}
+                    onRowClick={setDetail}
                     toolbar={
                         <>
                             <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
@@ -258,17 +249,7 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
                 chargement="Préparation de la fiche…"
                 onClose={() => setApercu(null)}
             />
-            <ConfirmDialog
-                open={!!aSupprimer}
-                onOpenChange={(ouvert) => !ouvert && setASupprimer(null)}
-                title="Supprimer cette demande d’absence ?"
-                description={`La demande ${aSupprimer?.numero ?? ''} de ${aSupprimer?.etudiant ?? 'l’étudiant'} ne sera plus visible, ni ici ni dans l’espace de l’étudiant.`}
-                confirmLabel="Supprimer"
-                confirmIcon={<Trash2 className="size-4" aria-hidden />}
-                onConfirm={supprimer}
-                processing={suppression}
-                danger
-            />
+            <SupprimerAbsenceDialog ligne={aSupprimer} onClose={() => setASupprimer(null)} />
         </AdminLayout>
     );
 }

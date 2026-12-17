@@ -34,6 +34,7 @@ class AbsencesTest extends DossierTestCase
         Schema::table('demande', fn (Blueprint $t) => $t->string('num_table_bac')->nullable());
         Schema::table('cite', fn (Blueprint $t) => $t->string('responsable_id')->nullable());
         (require database_path('migrations/2026_12_17_000001_create_absences_etudiants_table.php'))->up();
+        (require database_path('migrations/2026_12_17_000003_add_motif_suppression_to_absences_etudiants.php'))->up();
         DB::table('cite')->where('id_cite', 'cite')->update(['name' => 'Cité A']);
         DB::table('cite')->insert(['id_cite' => 'cite-b', 'name' => 'Cité B', 'statut' => 'actif', 'type_cite_id' => 'mixte']);
         DB::table('etudiants')->where('id_etudiant', 'student')->update(['name' => 'KOUAME Yao', 'matricule' => 'MAT001']);
@@ -292,9 +293,21 @@ class AbsencesTest extends DossierTestCase
         $this->assertStringContainsString("'=HYPERLINK", $csv);
         $this->get(route('admin.hebergement.absences.export', ['format' => 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
-        $this->agent(['hebergement.absences.delete']);
-        $this->delete(route('admin.hebergement.absences.destroy', $courte->getKey()))->assertSessionHasNoErrors();
-        $this->assertSoftDeleted('absences_etudiants', ['id_absence' => $courte->getKey(), 'supprime_par' => 'agent-abs']);
-        $this->assertCount(1, app(EtudiantAbsences::class)->props(Etudiant::findOrFail('student'))['demandes']);
+        $this->agent(['hebergement.absences.view', 'hebergement.absences.delete']);
+        // Sans motif, rien n'est supprimé.
+        $this->delete(route('admin.hebergement.absences.destroy', $courte->getKey()), ['motif' => '  '])->assertSessionHasErrors(['motif']);
+        $this->assertNotSoftDeleted('absences_etudiants', ['id_absence' => $courte->getKey()]);
+        $this->delete(route('admin.hebergement.absences.destroy', $courte->getKey()), ['motif' => 'Demande en double'])->assertSessionHasNoErrors();
+        $this->assertSoftDeleted('absences_etudiants', ['id_absence' => $courte->getKey(), 'supprime_par' => 'agent-abs', 'motif_suppression' => 'Demande en double']);
+        $this->assertSame([$longue->numero], array_column($this->page(route('admin.hebergement.absences.index'))['props']['absences']['data'], 'numero'));
+        // L'étudiant garde la demande supprimée, avec le motif et sa fiche, sans pouvoir l'annuler.
+        $demandes = collect(app(EtudiantAbsences::class)->props(Etudiant::findOrFail('student'))['demandes'])->keyBy('id');
+        $this->assertCount(2, $demandes);
+        $this->assertSame([now()->format('d/m/Y'), 'Demande en double', null], [
+            $demandes[$courte->getKey()]['supprimeeLe'], $demandes[$courte->getKey()]['motifSuppression'], $demandes[$courte->getKey()]['urls']['annuler'],
+        ]);
+        $this->assertNull($demandes[$longue->getKey()]['supprimeeLe']);
+        $this->etudiant()->get(route('etudiants.absences.fiche', $courte->getKey()))->assertOk();
+        $this->etudiant()->post(route('etudiants.absences.annuler', $courte->getKey()))->assertNotFound();
     }
 }
