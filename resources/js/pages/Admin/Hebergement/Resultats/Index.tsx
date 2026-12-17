@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { BedDouble, ChevronDown, ClipboardCheck, Download, ExternalLink, FileSpreadsheet, FileText, ListChecks, Eye, EyeOff, Search, X } from 'lucide-react';
+import { BedDouble, ChevronDown, ClipboardCheck, Download, FileSpreadsheet, FileText, Eye, EyeOff, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -10,7 +10,7 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { CampagnesVisiblesDialog, type CampagneResultats } from '@/components/resultats/campagnes-visibles-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
@@ -18,7 +18,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { envoyer } from '@/lib/inertia-form';
 import { dateFr, nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Statut = 'validees' | 'attente' | 'non_recevables';
@@ -50,8 +49,8 @@ type Props = {
     filters: Filtres;
     /** Campagnes dont des résultats sont publiés, la dernière publiée d'abord. */
     campagnes: CampagneResultats[];
-    /** `visible` : au moins une campagne visible ; `url` : changement de visibilité (null sans le droit) ; `page` : page publique des résultats. */
-    visibilite: { visible: boolean; url: string | null; page: string };
+    /** `visible` : au moins une campagne visible ; `url` : changement de visibilité (null sans le droit). */
+    visibilite: { visible: boolean; url: string | null };
     /** Téléchargement de l'onglet affiché (filtres compris) ; null sans le droit ou sans demande. */
     exports: { excel: string; pdf: string } | null;
     urls: { index: string };
@@ -194,16 +193,6 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
-                        )}
-                        {visibilite.visible && (
-                            <a href={visibilite.page} target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
-                                <ExternalLink {...ICON} aria-hidden /> Voir la page
-                            </a>
-                        )}
-                        {visibilite.url && visibilite.visible && (
-                            <Button variant="outline" size="sm" className="h-10 px-4" onClick={() => setChoixCampagnes(true)}>
-                                <ListChecks {...ICON} aria-hidden /> Campagnes visibles
-                            </Button>
                         )}
                         {visibilite.url && (
                             <Button size="sm" className="h-10 px-4" onClick={() => (visibilite.visible ? setAConfirmer(true) : setChoixCampagnes(true))}>

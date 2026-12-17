@@ -122,6 +122,7 @@ class dashboardController extends Controller
                 'maintenance' => ['Etudiant/Maintenance', fn () => app(\App\Services\EtudiantMaintenance::class)->props($etudiant, request())],
                 'etat-lieux' => ['Etudiant/EtatDesLieux', fn () => app(\App\Services\EtudiantEtatDesLieux::class)->props($etudiant)],
                 'demandes' => ['Etudiant/MesDemandes', fn () => app(\App\Services\EtudiantDemandes::class)->props($etudiant, request('focus') === 'departure')],
+                'absences' => ['Etudiant/Absences', fn () => app(\App\Services\EtudiantAbsences::class)->props($etudiant)],
                 'annonce' => ['Etudiant/Annonces', fn () => app(\App\Services\EtudiantAnnonces::class)->props($etudiant, request())],
                 'incidents' => ['Etudiant/Incidents', fn () => app(\App\Services\EtudiantIncidents::class)->props($etudiant)],
                 'carte-interactive' => ['Etudiant/Carte', fn () => app(\App\Services\EtudiantCarte::class)->props($etudiant)],

@@ -377,6 +377,18 @@ Route::middleware(['admin'])->group(function () {
             Route::put('/{reaffectation}/traitement', 'traiter')->name('traiter');
         });
 
+    // Demandes d'autorisation d'absence hors de Bondoukou des résidents (docs/notes/absences-etudiants.md).
+    Route::prefix('gestion-hebergement/absences')
+        ->name('hebergement.absences.')
+        ->controller(\App\Http\Controllers\admin\immobilier\absences\AbsenceController::class)
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/export', 'export')->name('export');
+            Route::get('/{absence}/fiche', 'fiche')->name('fiche');
+            Route::put('/{absence}/traitement', 'traiter')->name('traiter');
+            Route::delete('/{absence}', 'destroy')->name('destroy');
+        });
+
     Route::prefix('gestion-hebergement/depart-etat-des-lieux/parametres')
         ->name('hebergement.depart_etat_des_lieux.settings.')
         ->controller(DepartureSettingController::class)

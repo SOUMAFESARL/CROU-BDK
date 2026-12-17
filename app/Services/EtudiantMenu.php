@@ -18,7 +18,7 @@ use Illuminate\Http\Request;
 class EtudiantMenu
 {
     /** Sections `?section=` servies par une page Inertia (dashboardController::index). */
-    public const SECTIONS_REACT = ['dashboard', 'chambre', 'paiements', 'maintenance', 'etat-lieux', 'demandes', 'annonce', 'incidents', 'carte-interactive'];
+    public const SECTIONS_REACT = ['dashboard', 'chambre', 'paiements', 'maintenance', 'etat-lieux', 'demandes', 'absences', 'annonce', 'incidents', 'carte-interactive'];
 
     /**
      * @return list<array{label: string, items: list<array{label: string, icon: string, href: string, active: bool, page: ?string, react: bool, badge: int}>}>
@@ -47,6 +47,7 @@ class EtudiantMenu
                 // Les étudiants jamais logés (menu réduit ci-dessus) redéposent par le formulaire public d'une campagne ouverte.
                 ['label' => 'Réadmission', 'icon' => 'file-plus', 'href' => route('etudiants.readmission'), 'routes' => ['etudiants.readmission*']],
                 ['label' => 'Demandes', 'icon' => 'file-pen-line', 'page' => 'demandes', 'href' => $sectionUrl('demandes')],
+                ['label' => 'Autorisation d’absence', 'icon' => 'calendar-off', 'page' => 'absences', 'href' => $sectionUrl('absences')],
                 ['label' => 'État des lieux', 'icon' => 'clipboard-check', 'page' => 'etat-lieux', 'href' => $sectionUrl('etat-lieux')],
                 ['label' => 'Mes loyers', 'icon' => 'credit-card', 'page' => 'paiements', 'href' => $sectionUrl('paiements')],
                 ['label' => 'Annonces', 'icon' => 'megaphone', 'page' => 'annonce', 'href' => $sectionUrl('annonce'), 'badge' => $this->annoncesNonLues($request->user('etudiant'))],

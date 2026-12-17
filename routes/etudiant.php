@@ -24,6 +24,17 @@ Route::middleware(['etudiants'])->group(function () {
             Route::post('/{reaffectation}/reponse', 'repondre')->name('repondre');
             Route::post('/{reaffectation}/annulation', 'annuler')->name('annuler');
         });
+
+    // Autorisation d'absence hors de Bondoukou (menu « Autorisation d'absence »).
+    Route::prefix('absences')->name('absences.')
+        ->controller(\App\Http\Controllers\etudiant\AbsenceController::class)->group(function () {
+            Route::middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])->group(function () {
+                Route::post('/', 'store')->name('store');
+                Route::post('/{absence}/annulation', 'annuler')->name('annuler');
+            });
+            Route::get('/{absence}/fiche', 'fiche')->name('fiche');
+        });
+
     Route::get('/mon-contrat/approbation', [\App\Http\Controllers\etudiant\ContractApprovalController::class, 'show'])->name('contract.approval');
     Route::post('/mon-contrat/approbation', [\App\Http\Controllers\etudiant\ContractApprovalController::class, 'store'])
         ->middleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('contract.approve');

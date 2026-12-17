@@ -4,6 +4,7 @@ import {
     BedDouble,
     BookOpen,
     CalendarCheck,
+    CalendarOff,
     ClipboardCheck,
     Building,
     Building2,
@@ -111,6 +112,7 @@ const ICONS: Record<string, LucideIcon> = {
     'file-spreadsheet': FileSpreadsheet,
     'folder-open': FolderOpen,
     'arrow-left-right': ArrowLeftRight,
+    'calendar-off': CalendarOff,
 };
 
 const BUTTON_CLASS = 'rounded-none border-r-3 border-transparent data-[active=true]:border-primary data-[active=true]:font-medium';

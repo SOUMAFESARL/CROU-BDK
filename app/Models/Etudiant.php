@@ -253,6 +253,13 @@ class Etudiant extends Authenticatable
     {
         return $this->hasMany(DemandeEtudiant::class, 'etudiant_id', 'id_etudiant');
     }
+
+    /** Numéro de table au bac le plus récent de ses demandes : identifie l'étudiant qui n'a pas encore de matricule. */
+    public function numeroTableBac(): ?string
+    {
+        return $this->demandes->sortByDesc('created_at')->pluck('num_table_bac')->first(fn ($numero) => filled($numero));
+    }
+
     public function derniereDemande()
     {
         return $this->hasOne(DemandeEtudiant::class, 'etudiant_id', 'id_etudiant')

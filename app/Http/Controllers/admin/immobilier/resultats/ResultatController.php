@@ -63,7 +63,6 @@ class ResultatController extends Controller
                 'visible' => $this->resultats->campagnesConsultables()->isNotEmpty(),
                 // Changement de visibilité ; null sans le droit (bouton absent).
                 'url' => $this->access->allows($admin, self::ROUTE.'visibilite') ? route(self::ROUTE.'visibilite') : null,
-                'page' => route('etudiant.resultats'),
             ],
             // Téléchargement de l'onglet affiché ; null sans le droit ou sans demande dans l'onglet.
             'exports' => ($compteurs[self::STATUTS[$statut]] ?? 0) > 0 && $this->access->allows($admin, self::ROUTE.'export')
