@@ -220,6 +220,11 @@ return [
         'admin.hebergement.residents_contrat.attribution.store' => 'hebergement.residents.attribuer',
         'admin.hebergement.residents_contrat.attribution.pmr' => 'hebergement.residents.pmr',
         'admin.hebergement.residents_contrat.update_etudiant' => 'hebergement.residents.update',
+        // Vie étudiante : chaque bloc du dossier garde en plus son propre droit (App\Services\DossierEtudiant).
+        'admin.hebergement.vie_residentielle.etudiants.index' => ['hebergement.residents.view', 'hebergement.admissions.history'],
+        'admin.hebergement.vie_residentielle.etudiants.export' => ['hebergement.residents.view', 'hebergement.admissions.history'],
+        'admin.hebergement.vie_residentielle.etudiants.show' => ['hebergement.residents.view', 'hebergement.admissions.history'],
+        'admin.hebergement.vie_residentielle.etudiants.pdf' => ['hebergement.residents.view', 'hebergement.admissions.history'],
         'admin.hebergement.vie_residentielle.incidents.index' => 'hebergement.discipline.view',
         'admin.hebergement.vie_residentielle.incidents.store' => 'hebergement.discipline.create',
         'admin.hebergement.vie_residentielle.incidents.transition' => 'hebergement.discipline.update',

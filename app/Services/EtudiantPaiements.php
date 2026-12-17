@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Http\Services\PaiementService;
 use App\Models\AssignationChambre;
+use App\Models\DemandeEtudiant;
 use App\Models\Etudiant;
 use App\Models\Loyer;
 use App\Models\Paiement;
@@ -222,6 +223,78 @@ class EtudiantPaiements
                 'montant' => (float) collect($liste)->sum('montant'),
             ];
         })->sortBy([['montant', 'desc'], ['nom', 'asc'], ['prenoms', 'asc']])->values()->all();
+    }
+
+    /**
+     * Loyers du dossier complet de l'étudiant (App\Services\DossierEtudiant), du plus récent au plus ancien : le relevé
+     * « Mes loyers » du séjour en cours, puis les loyers facturés (séjours précédents, mois à venir) et les mois payés
+     * d'avance qui n'y figurent pas.
+     *
+     * @return list<array{cle: string, id: string, campagne: ?string, periode: string, montant: ?float, reste: float, echeance: ?string, paye_le: ?string, paye: bool, avance: bool, en_retard: bool}>
+     */
+    public function loyersDuDossier(string $etudiantId): array
+    {
+        $releve = $this->releve($etudiantId);
+        $lignes = $releve['mois']->toBase()->map(fn (array $m) => [
+            'cle' => $m['cle'],
+            'id' => $m['loyer'] ? (string) $m['loyer']->getKey() : $m['cle'],
+            'campagne' => $releve['campagne'],
+            'periode' => $m['periode'],
+            'montant' => $m['montant'] !== null ? (float) $m['montant'] : null,
+            'reste' => $m['paye'] ? 0.0 : (float) ($m['loyer'] ? $m['loyer']->solde_restant : ($m['montant'] ?? 0)),
+            'echeance' => $m['echeance']?->format('Y-m-d'),
+            'paye_le' => $m['datePaiement']?->format('Y-m-d'),
+            'paye' => $m['paye'],
+            'avance' => $m['avance'],
+            'en_retard' => $m['enRetard'],
+        ]);
+        // Mois couverts par une avance validée, tous séjours confondus : l'avance est un loyer (même règle que le relevé).
+        $avances = Paiement::with('contrat.campagne')->where('resident_id', $etudiantId)->where('statut_paiement', 'valide')
+            ->where('type_paiement', PaiementService::TYPE_AVANCE)->orderBy('date_paiement')->orderBy('created_at')->get()->toBase()
+            ->flatMap(fn (Paiement $paiement) => collect($this->clesMois($paiement->mois))->mapWithKeys(fn (string $cle) => [$cle => $paiement]));
+        $autres = Loyer::with('assignation.campagne')->where('etudiant_id', $etudiantId)->where('statut', '!=', 'annule')
+            ->whereNotIn('id_loyer', $releve['mois']->pluck('loyer')->filter()->map(fn (Loyer $loyer) => $loyer->getKey())->values())->get()
+            ->toBase()->map(function (Loyer $loyer) use ($avances) {
+                $cle = sprintf('%04d-%02d', $loyer->annee_facturation, $loyer->mois_facturation);
+                $avance = $avances->get($cle);
+                $paye = $avance !== null || (float) $loyer->solde_restant <= 0;
+
+                return [
+                    'cle' => $cle,
+                    'id' => (string) $loyer->getKey(),
+                    'campagne' => $loyer->assignation?->campagne?->annee_campagne ?? $loyer->annee_universitaire,
+                    'periode' => $this->periode($loyer),
+                    'montant' => (float) $loyer->montant_total,
+                    'reste' => $paye ? 0.0 : (float) $loyer->solde_restant,
+                    'echeance' => $loyer->date_limit_paiement?->format('Y-m-d'),
+                    'paye_le' => $paye ? ($avance?->date_paiement ?? $loyer->date_dernier_paiement)?->format('Y-m-d') : null,
+                    'paye' => $paye,
+                    'avance' => $avance !== null,
+                    'en_retard' => ! $paye && ($loyer->statut === 'en_retard' || (bool) $loyer->date_limit_paiement?->isBefore(today())),
+                ];
+            });
+
+        $lignes = $lignes->concat($autres);
+        // Avance versée avant l'attribution (ni contrat ni loyer) : campagne de la dernière demande déposée avant le paiement
+        // (même règle que `Paiement::scopeDeCampagne`).
+        $demandes = $avances->isEmpty() ? collect() : DemandeEtudiant::with('campagne')->where('etudiant_id', $etudiantId)->orderByDesc('created_at')->get();
+        $campagne = fn (Paiement $paiement) => ($paiement->contrat?->campagne ?? Loyer::find($paiement->loyer_id)?->assignation?->campagne
+            ?? $demandes->first(fn (DemandeEtudiant $demande) => $demande->created_at <= $paiement->created_at)?->campagne)?->annee_campagne;
+        $parAvance = $avances->diffKeys($lignes->keyBy('cle'))->map(fn (Paiement $paiement, string $cle) => [
+            'cle' => $cle,
+            'id' => $cle,
+            'campagne' => $campagne($paiement),
+            'periode' => self::MOIS[(int) substr($cle, 5)].' '.substr($cle, 0, 4),
+            'montant' => $this->partDuMois($paiement, $cle),
+            'reste' => 0.0,
+            'echeance' => null,
+            'paye_le' => ($paiement->date_paiement ?? $paiement->created_at)?->format('Y-m-d'),
+            'paye' => true,
+            'avance' => true,
+            'en_retard' => false,
+        ])->values();
+
+        return $lignes->concat($parAvance)->sortByDesc('cle')->values()->all();
     }
 
     /** Étudiants dont le séjour confirmé a commencé (d'une campagne, ou de toutes). */
@@ -449,7 +522,7 @@ class EtudiantPaiements
     }
 
     /** `paiements.mois` → clés « aaaa-mm » des mois reconnus. */
-    private function clesMois($mois): array
+    public function clesMois($mois): array
     {
         return collect($this->listeMois($mois))
             ->map(fn ($m) => preg_match('/^(\d{1,2})-(\d{4})$/', (string) $m, $p) && isset(self::MOIS[(int) $p[1]])

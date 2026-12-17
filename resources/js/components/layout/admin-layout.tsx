@@ -14,13 +14,15 @@ type AdminLayoutProps = {
     title: string;
     /** Par défaut : Accueil › rubrique active du menu › module actif du sous-menu › titre de la page. */
     breadcrumbs?: Breadcrumb[];
+    /** Page parente (ex. liste d'où vient la fiche), ajoutée au fil d'Ariane par défaut juste avant le titre. */
+    parent?: Breadcrumb;
     children: ReactNode;
 };
 
 /** Layout des pages admin migrées : barre latérale shadcn + barre du haut + contenu. */
-export function AdminLayout({ title, breadcrumbs, children }: AdminLayoutProps) {
+export function AdminLayout({ title, breadcrumbs, parent, children }: AdminLayoutProps) {
     const { sidebarOpen, flash, menu } = usePage<SharedProps>().props;
-    const crumbs = breadcrumbs ?? defaultBreadcrumbs(menu, title);
+    const crumbs = breadcrumbs ?? defaultBreadcrumbs(menu, title, parent);
 
     // Messages flash (`->with('success'|'error', …)`) affichés en toast ; `flash` change à chaque réponse serveur.
     useEffect(() => {
@@ -85,7 +87,7 @@ export function AdminLayout({ title, breadcrumbs, children }: AdminLayoutProps) 
 }
 
 /** Même logique que la coque Blade (<x-admin-shell>) pour garder un fil d'Ariane identique. */
-function defaultBreadcrumbs(menu: MenuItem[], title: string): Breadcrumb[] {
+function defaultBreadcrumbs(menu: MenuItem[], title: string, parent?: Breadcrumb): Breadcrumb[] {
     const crumbs: Breadcrumb[] = [];
     const accueil = menu[0];
     const rubrique = menu.find((item) => item.active);
@@ -99,6 +101,9 @@ function defaultBreadcrumbs(menu: MenuItem[], title: string): Breadcrumb[] {
     const module = rubrique?.children?.find((child) => child.active);
     if (module && module.label !== title) {
         crumbs.push({ label: module.label, href: module.href });
+    }
+    if (parent) {
+        crumbs.push(parent);
     }
     crumbs.push({ label: title });
 

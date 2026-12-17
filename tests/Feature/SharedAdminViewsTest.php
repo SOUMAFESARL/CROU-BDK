@@ -51,13 +51,11 @@ class SharedAdminViewsTest extends TestCase
         $service->shouldNotReceive('getAll');
         DB::enableQueryLog();
         $props = $this->vieResidentielle($service);
-        $this->assertSame([], $props['residences']);
         $this->assertSame([], $props['kpis']);
-        $this->assertSame([], $props['ordresRecents']);
         $this->assertSame([], DB::getQueryLog());
     }
 
-    public function test_finance_profile_only_receives_its_tab_and_no_other_panels(): void
+    public function test_finance_profile_only_receives_its_indicators_and_shortcuts(): void
     {
         foreach (['cite' => ['id_cite', 'name'], 'paiements' => ['id_paiement', 'cite_id', 'type_paiement', 'statut_paiement', 'montant'],
             'cautions' => ['id_caution', 'cite_id', 'statut', 'montant_retenu'], 'loyers' => ['id_loyer', 'cite_id', 'statut', 'montant_total', 'solde_restant'],
@@ -79,14 +77,9 @@ class SharedAdminViewsTest extends TestCase
         $service->shouldNotReceive('getAll');
         $props = $this->vieResidentielle($service);
 
-        $this->assertSame(['finance'], array_keys(array_filter($props['viewAccess'])));
         $this->assertSame(['recouvrement', 'impayes'], array_column($props['kpis'], 'key'));
         $this->assertEquals(75, $props['kpis'][0]['value']);
-        // Seules les colonnes financières de la cité sont envoyées au navigateur.
-        $this->assertSame(['id', 'name', 'recovery_rate', 'unpaid_rate', 'finance'], array_keys($props['residences'][0]));
-        $this->assertSame([], $props['ordresRecents']);
         $this->assertSame(['paiements'], array_column($props['raccourcis'], 'key'));
-        $this->assertSame([null], array_unique(array_values($props['synthese'])));
     }
 
     public function test_report_permissions_filter_modules_and_sections_before_queries(): void

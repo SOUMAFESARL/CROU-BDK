@@ -29,6 +29,11 @@
     @php
         // Logo intégré au document (data URI) ; un logo introuvable sur ce serveur n'est pas affiché.
         $logo = systemLogoDocument();
+        // Longue liste : `par_page` lignes par tableau, un tableau par page (dompdf ralentit fortement sur un seul grand tableau) ;
+        // `largeurs` (% par colonne) garde alors les mêmes colonnes d'une page à l'autre. Par défaut : un seul tableau.
+        // Le premier tableau est plus court : l'en-tête du document occupe le haut de la première page.
+        $tableaux = empty($par_page) || ! $lignes ? [$lignes]
+            : [array_slice($lignes, 0, $par_page - 5), ...array_chunk(array_slice($lignes, $par_page - 5), $par_page)];
     @endphp
     <table class="institution">
         <tr>
@@ -53,16 +58,17 @@
         @endif
     </div>
 
-    <table>
+    @foreach ($tableaux as $numero => $tableau)
+    <table style="@if (! empty($largeurs)) table-layout: fixed; @endif @if ($numero > 0) page-break-before: always; @endif">
         <thead>
             <tr>
-                @foreach ($entetes as $entete)
-                    <th>{{ $entete }}</th>
+                @foreach ($entetes as $colonne => $entete)
+                    <th @if (! empty($largeurs)) style="width: {{ $largeurs[$colonne] }}%" @endif>{{ $entete }}</th>
                 @endforeach
             </tr>
         </thead>
         <tbody>
-            @forelse ($lignes as $ligne)
+            @forelse ($tableau as $ligne)
                 <tr>
                     @foreach ($ligne as $index => $valeur)
                         <td @if ($index === 0) class="rang" @endif>{{ $valeur === '' || $valeur === null ? '—' : $valeur }}</td>
@@ -73,6 +79,7 @@
             @endforelse
         </tbody>
     </table>
+    @endforeach
 
     <p class="pied">{{ $pied ?? 'Liste provisoire indicative : le classement ne vaut pas attribution d’une chambre.' }}</p>
 </body>

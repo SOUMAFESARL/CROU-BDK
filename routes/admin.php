@@ -19,6 +19,7 @@ use App\Http\Controllers\admin\immobilier\parametrage\sanctions\ParametrageSanct
 use App\Http\Controllers\admin\immobilier\depart_etat_des_lieux\DepartEtatDesLieuxController;
 use App\Http\Controllers\admin\immobilier\depart_etat_des_lieux\DepartureSettingController;
 use App\Http\Controllers\admin\immobilier\parametrage\document\documentController;
+use App\Http\Controllers\admin\immobilier\vie_residentielle\VieEtudianteController;
 use App\Http\Controllers\admin\immobilier\vie_residentielle\VieResidentielleController;
 use App\Http\Controllers\admin\immobilier\vie_residentielle\AnnonceController;
 use App\Http\Controllers\admin\immobilier\vie_residentielle\PaiementController;
@@ -403,6 +404,18 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
 
             Route::get('/', 'index')->name('index');
+        });
+
+    // Vie étudiante : recherche d'un étudiant et son dossier complet depuis sa première demande (docs/notes/vie-etudiante.md).
+    Route::prefix('gestion-hebergement/vie-residentielle/vie-etudiante')
+        ->name('hebergement.vie_residentielle.etudiants.')
+        ->controller(VieEtudianteController::class)
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            // Avant `/{etudiant}/pdf`, qui prendrait « export » pour un étudiant.
+            Route::get('/export/{format}', 'export')->whereIn('format', ['excel', 'pdf'])->name('export');
+            Route::get('/{etudiant}', 'show')->name('show');
+            Route::get('/{etudiant}/pdf', 'pdf')->name('pdf');
         });
 
     Route::prefix('gestion-hebergement/vie-residentielle/annonce')
