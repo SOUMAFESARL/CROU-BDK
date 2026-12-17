@@ -26,6 +26,12 @@ class ActivityLogController extends Controller
         'action' => 'Action',
     ];
 
+    /** Filtre « utilisateur » : clé de l'adresse => [valeur de `actor_type`, libellé]. */
+    private const PROFILS = [
+        'administration' => ['admin', 'Administration'],
+        'etudiants' => ['student', 'Étudiants'],
+    ];
+
     /** Nombre maximal de lignes exportées (Excel) ou imprimées, pour protéger le serveur. */
     private const EXPORT_LIMIT = 10000;
 
@@ -35,36 +41,32 @@ class ActivityLogController extends Controller
     {
         [$query, $filters, $canViewAll] = $this->filteredQuery($request);
 
-        $actors = $canViewAll
-            ? ActivityLog::query()->whereNotNull('actor_id')->select('actor_id', 'actor_name', 'actor_type')->distinct()->orderBy('actor_name')->get()
-            : collect();
-
         $dateFormat = $this->dateFormat();
 
         $logs = $query->paginate(10)->withQueryString()->through(fn (ActivityLog $log) => [
             'id' => $log->id,
             'date' => $log->created_at?->format($dateFormat),
             'actor' => $log->actor_name ?: 'Anonyme',
-            'actor_type' => $log->actor_type,
+            'actor_type' => $this->profil($log->actor_type),
             'action' => $log->action,
             'action_label' => $this->actionLabel($log->action),
+            'description' => $log->description,
+            'fields' => $log->context['champs'] ?? [],
             'ip' => $log->ip_address,
-            'status' => $log->status_code ? (int) $log->status_code : null,
+            'success' => $log->estReussie(),
+            'error' => $log->context['erreur'] ?? null,
         ]);
 
         return Inertia::render('Admin/ActivityLogs/Index', [
             'logs' => $logs,
             'filters' => [
-                'actor_id' => $canViewAll ? ($filters['actor_id'] ?? '') : '',
+                'q' => $filters['q'] ?? '',
+                'profil' => $canViewAll ? ($filters['profil'] ?? '') : '',
                 'action' => $filters['action'] ?? '',
                 'date_from' => $filters['date_from'] ?? '',
                 'date_to' => $filters['date_to'] ?? '',
             ],
-            // Un même acteur peut apparaître sous plusieurs noms : une seule entrée par identifiant.
-            'actors' => $actors->unique('actor_id')->map(fn (ActivityLog $actor) => [
-                'id' => (string) $actor->actor_id,
-                'label' => ($actor->actor_name ?: $actor->actor_id).($actor->actor_type ? " ({$actor->actor_type})" : ''),
-            ])->values(),
+            'profils' => array_map(fn (array $profil) => $profil[1], self::PROFILS),
             'actions' => self::ACTIONS,
             'canViewAll' => $canViewAll,
         ]);
@@ -79,7 +81,7 @@ class ActivityLogController extends Controller
         $headers = array_merge(
             ['Date et heure'],
             $canViewAll ? ['Utilisateur', 'Type'] : [],
-            ['Action', 'Méthode', 'URL', 'Adresse IP', 'Résultat'],
+            ['Action', 'Détail', 'Champs modifiés', 'Méthode', 'URL', 'Adresse IP', 'Résultat', 'Motif de l’échec'],
         );
         $dateFormat = $this->dateFormat();
 
@@ -87,13 +89,16 @@ class ActivityLogController extends Controller
             foreach ($query->cursor() as $log) {
                 yield array_merge(
                     [$log->created_at?->format($dateFormat) ?? ''],
-                    $canViewAll ? [$log->actor_name ?: 'Anonyme', (string) $log->actor_type] : [],
+                    $canViewAll ? [$log->actor_name ?: 'Anonyme', $this->profil($log->actor_type)] : [],
                     [
                         $this->actionLabel($log->action),
+                        (string) $log->description,
+                        implode(', ', $log->context['champs'] ?? []),
                         (string) $log->method,
                         (string) $log->url,
                         (string) $log->ip_address,
-                        $log->status_code ? (int) $log->status_code : '',
+                        $this->resultatLabel($log),
+                        (string) ($log->context['erreur'] ?? ''),
                     ],
                 );
             }
@@ -119,16 +124,17 @@ class ActivityLogController extends Controller
         $logs = $query->get()->map(fn (ActivityLog $log) => [
             'date' => $log->created_at?->format($dateFormat),
             'actor' => $log->actor_name ?: 'Anonyme',
-            'actor_type' => $log->actor_type,
+            'actor_type' => $this->profil($log->actor_type),
             'action' => $this->actionLabel($log->action),
+            'description' => $log->description,
+            'fields' => implode(', ', $log->context['champs'] ?? []),
             'ip' => $log->ip_address,
-            'status' => $log->status_code,
+            'result' => $this->resultatLabel($log),
         ]);
 
         $criteria = array_filter([
-            'Utilisateur' => $canViewAll && !empty($filters['actor_id'])
-                ? (ActivityLog::query()->where('actor_id', $filters['actor_id'])->value('actor_name') ?: $filters['actor_id'])
-                : null,
+            'Recherche' => $filters['q'] ?? null,
+            'Utilisateurs' => $canViewAll && !empty($filters['profil']) ? self::PROFILS[$filters['profil']][1] : null,
             'Action' => !empty($filters['action']) ? self::ACTIONS[$filters['action']] : null,
             'Du' => !empty($filters['date_from']) ? Carbon::parse($filters['date_from'])->format($dayFormat) : null,
             'Au' => !empty($filters['date_to']) ? Carbon::parse($filters['date_to'])->format($dayFormat) : null,
@@ -161,7 +167,8 @@ class ActivityLogController extends Controller
             || $user->hasPermission('activity.view');
 
         $filters = $request->validate([
-            'actor_id' => ['nullable', 'string', 'max:150'],
+            'q' => ['nullable', 'string', 'max:150'],
+            'profil' => ['nullable', 'in:'.implode(',', array_keys(self::PROFILS))],
             'action' => ['nullable', 'in:login,logout,create,update,delete,action'],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
@@ -171,8 +178,16 @@ class ActivityLogController extends Controller
 
         if (!$canViewAll) {
             $query->where('actor_type', 'admin')->where('actor_id', (string) $user->getAuthIdentifier());
-        } elseif (!empty($filters['actor_id'])) {
-            $query->where('actor_id', $filters['actor_id']);
+        } elseif (!empty($filters['profil'])) {
+            $query->where('actor_type', self::PROFILS[$filters['profil']][0]);
+        }
+
+        // Chaque mot doit se trouver dans le nom, le détail de l'opération ou l'adresse IP.
+        foreach (preg_split('/\s+/u', trim($filters['q'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) as $mot) {
+            $motif = '%'.addcslashes($mot, '%_\\').'%';
+            $query->where(fn ($q) => $q->where('actor_name', 'like', $motif)
+                ->orWhere('description', 'like', $motif)
+                ->orWhere('ip_address', 'like', $motif));
         }
 
         $query
@@ -201,6 +216,24 @@ class ActivityLogController extends Controller
     private function actionLabel(?string $action): string
     {
         return self::ACTIONS[$action] ?? ucfirst((string) $action);
+    }
+
+    private function resultatLabel(ActivityLog $log): string
+    {
+        return match ($log->estReussie()) {
+            true => 'Succès',
+            false => 'Échec',
+            null => '',
+        };
+    }
+
+    private function profil(?string $type): string
+    {
+        return match ($type) {
+            'admin' => 'Administration',
+            'student' => 'Étudiant',
+            default => 'Non connecté',
+        };
     }
 
     private function dateFormat(): string

@@ -1,5 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
-import { Download, FileSpreadsheet, Printer, X } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { VariantProps } from 'class-variance-authority';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { AdminLayout } from '@/components/layout/admin-layout';
@@ -7,6 +8,7 @@ import { Badge, type badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import type { Paginated, SharedProps } from '@/types/global';
@@ -17,15 +19,23 @@ type LogRow = {
     id: string;
     date: string | null;
     actor: string;
-    actor_type: string | null;
+    /** Administration, Étudiant ou Non connecté. */
+    actor_type: string;
     action: string;
     action_label: string;
+    /** Opération et élément concerné : « Modification d'une campagne : Admission 2026-2027 ». */
+    description: string | null;
+    /** Champs modifiés. */
+    fields: string[];
     ip: string | null;
-    status: number | null;
+    success: boolean | null;
+    /** Message d'erreur d'une opération échouée. */
+    error: string | null;
 };
 
 type Filters = {
-    actor_id: string;
+    q: string;
+    profil: string;
     action: Action | '';
     date_from: string;
     date_to: string;
@@ -34,7 +44,7 @@ type Filters = {
 type ActivityLogsIndexProps = {
     logs: Paginated<LogRow>;
     filters: Filters;
-    actors: { id: string; label: string }[];
+    profils: Record<string, string>;
     actions: Record<Action, string>;
     canViewAll: boolean;
 };
@@ -49,9 +59,6 @@ const actionVariants: Record<string, BadgeVariant> = {
     logout: 'danger',
 };
 
-/** Code HTTP : 2xx/3xx réussite, 4xx avertissement, 5xx erreur. */
-const statusVariant = (status: number): BadgeVariant => (status >= 500 ? 'danger' : status >= 400 ? 'warning' : 'success');
-
 const initiales = (name: string) =>
     name
         .trim()
@@ -61,15 +68,28 @@ const initiales = (name: string) =>
         .join('')
         .toUpperCase() || 'A';
 
-export default function ActivityLogsIndex({ logs, filters, actors, actions, canViewAll }: ActivityLogsIndexProps) {
+export default function ActivityLogsIndex({ logs, filters, profils, actions, canViewAll }: ActivityLogsIndexProps) {
     const { errors } = usePage<SharedProps>().props;
     const filtered = Object.values(filters).some((value) => value !== '');
+    const [recherche, setRecherche] = useState(filters.q);
+    const premierRendu = useRef(true);
 
     const activeFilters = (values: Filters) => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''));
 
     function applyFilters(changes: Partial<Filters>) {
-        router.get(window.location.pathname, activeFilters({ ...filters, ...changes }), { preserveState: true, preserveScroll: true, replace: true });
+        router.get(window.location.pathname, activeFilters({ ...filters, q: recherche.trim(), ...changes }), { preserveState: true, preserveScroll: true, replace: true });
     }
+
+    // Recherche lancée 350 ms après la dernière frappe.
+    useEffect(() => {
+        if (premierRendu.current) {
+            premierRendu.current = false;
+            return;
+        }
+        if (recherche.trim() === filters.q) return;
+        const minuteur = window.setTimeout(() => applyFilters({}), 350);
+        return () => window.clearTimeout(minuteur);
+    }, [recherche]);
 
     /** URL d'export (Excel / impression) reprenant les filtres en cours, sans la page. */
     const exportUrl = (suffix: 'export' | 'impression') => {
@@ -99,7 +119,7 @@ export default function ActivityLogsIndex({ logs, filters, actors, actions, canV
                               </span>
                               <div className="min-w-0">
                                   <p className="truncate font-medium text-gray-900">{log.actor}</p>
-                                  <p className="truncate text-xs text-muted">{log.actor_type ?? '—'}</p>
+                                  <p className="truncate text-xs text-muted">{log.actor_type}</p>
                               </div>
                           </div>
                       ),
@@ -109,13 +129,27 @@ export default function ActivityLogsIndex({ logs, filters, actors, actions, canV
         {
             key: 'action',
             header: 'Action',
-            cell: (log) => <Badge variant={actionVariants[log.action] ?? 'neutral'}>{log.action_label}</Badge>,
+            cell: (log) => (
+                <div className="flex min-w-64 flex-col gap-1 whitespace-normal">
+                    <Badge variant={actionVariants[log.action] ?? 'neutral'}>{log.action_label}</Badge>
+                    {log.description && <p className="text-gray-900">{log.description}</p>}
+                    {log.fields.length > 0 && <p className="text-xs text-muted">Champs modifiés : {log.fields.join(', ')}</p>}
+                </div>
+            ),
         },
         { key: 'ip', header: 'Adresse IP', cell: (log) => log.ip ?? <span className="text-muted">—</span> },
         {
             key: 'status',
             header: 'Résultat',
-            cell: (log) => (log.status ? <Badge variant={statusVariant(log.status)}>{log.status}</Badge> : <span className="text-muted">—</span>),
+            cell: (log) =>
+                log.success === null ? (
+                    <span className="text-muted">—</span>
+                ) : (
+                    <div className="flex max-w-64 flex-col gap-1 whitespace-normal">
+                        <Badge variant={log.success ? 'success' : 'danger'}>{log.success ? 'Succès' : 'Échec'}</Badge>
+                        {log.error && <p className="text-xs text-muted">{log.error}</p>}
+                    </div>
+                ),
         },
     ];
 
@@ -165,16 +199,28 @@ export default function ActivityLogsIndex({ logs, filters, actors, actions, canV
                 toolbar={
                     <div className="flex w-full flex-col gap-3">
                         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                            <div className="w-full sm:w-80">
+                                <Input
+                                    type="search"
+                                    aria-label="Rechercher"
+                                    placeholder={canViewAll ? 'Nom, opération, élément ou adresse IP' : 'Opération, élément ou adresse IP'}
+                                    icon={<Search />}
+                                    maxLength={150}
+                                    value={recherche}
+                                    onChange={(event) => setRecherche(event.target.value)}
+                                    className="h-10"
+                                />
+                            </div>
                             {canViewAll && (
-                                <Select value={filters.actor_id || 'all'} onValueChange={(value) => applyFilters({ actor_id: value === 'all' ? '' : value })}>
+                                <Select value={filters.profil || 'all'} onValueChange={(value) => applyFilters({ profil: value === 'all' ? '' : value })}>
                                     <SelectTrigger aria-label="Filtrer par utilisateur" className="h-10 w-full sm:w-56">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="all">Tous les utilisateurs</SelectItem>
-                                        {actors.map((actor) => (
-                                            <SelectItem key={actor.id} value={actor.id}>
-                                                {actor.label}
+                                        {Object.entries(profils).map(([value, label]) => (
+                                            <SelectItem key={value} value={value}>
+                                                {label}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
@@ -223,7 +269,10 @@ export default function ActivityLogsIndex({ logs, filters, actors, actions, canV
                                     variant="ghost"
                                     size="sm"
                                     className="h-10"
-                                    onClick={() => router.get(window.location.pathname, {}, { preserveState: true, replace: true })}
+                                    onClick={() => {
+                                        setRecherche('');
+                                        router.get(window.location.pathname, {}, { preserveState: true, replace: true });
+                                    }}
                                 >
                                     <X className="size-4" aria-hidden />
                                     Réinitialiser

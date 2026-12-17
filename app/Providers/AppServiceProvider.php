@@ -184,6 +184,11 @@ class AppServiceProvider extends ServiceProvider
             $this->app['url']->useAssetOrigin($request->getSchemeAndHttpHost().$request->getBasePath().'/public');
         }
 
+        // Éléments créés et champs modifiés pendant une requête suivie par le journal d'activité.
+        $this->app->singleton(\App\Support\ModificationsRequete::class);
+        \Illuminate\Support\Facades\Event::listen('eloquent.created: *', fn (string $event, array $data) => app(\App\Support\ModificationsRequete::class)->creation($data[0]));
+        \Illuminate\Support\Facades\Event::listen('eloquent.updated: *', fn (string $event, array $data) => app(\App\Support\ModificationsRequete::class)->modification($data[0]));
+
         Blade::if('adminroute', fn (string $route) => app(\App\Services\AdminAccess::class)->allows(auth('admin')->user(), $route));
         Blade::if('adminpermission', fn (string ...$permissions) => app(\App\Services\AdminViewAccess::class)->any(auth('admin')->user(), $permissions));
         Blade::if('adminblock', fn (string $block) => app(\App\Services\AdminViewAccess::class)->allows(auth('admin')->user(), $block));

@@ -272,8 +272,8 @@ class HousingReportingService
     private function audit(array $period): array
     {
         return [
-            $this->section('Journal et connexions', 'Activité enregistrée par CROU sur la période, toutes cités confondues. Les tentatives échouées ne sont pas mesurées par ce journal.', [ActivityLog::class], function () use ($period) {
-                $query = ActivityLog::whereBetween('created_at', $period);
+            $this->section('Journal et connexions', 'Activité enregistrée par CROU sur la période, toutes cités confondues. Les opérations échouées ne sont pas comptées.', [ActivityLog::class], function () use ($period) {
+                $query = ActivityLog::whereBetween('created_at', $period)->where(fn ($q) => $q->whereNull('success')->orWhere('success', true));
                 $logins = (clone $query)->where('action', 'login')->whereNotNull('actor_id');
                 $operations = (clone $query)->whereIn('action', ['create', 'update', 'delete']);
 

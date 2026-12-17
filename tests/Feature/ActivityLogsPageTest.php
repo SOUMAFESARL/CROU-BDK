@@ -24,6 +24,7 @@ class ActivityLogsPageTest extends TestCase
         Schema::create('roles', function (Blueprint $t) { $t->id(); $t->string('name'); });
         DB::table('roles')->insert(['id' => 1, 'name' => 'Administrateur']);
         (require base_path('database/migrations/2026_08_18_000001_create_activity_logs_table.php'))->up();
+        (require base_path('database/migrations/2026_12_17_000004_add_description_and_success_to_activity_logs.php'))->up();
         $this->actingAs(new User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
     }
 
@@ -31,10 +32,12 @@ class ActivityLogsPageTest extends TestCase
     {
         foreach (range(1, 12) as $i) {
             ActivityLog::create([
-                'actor_type' => 'admin',
+                'actor_type' => $i <= 3 ? 'student' : 'admin',
                 'actor_id' => $i <= 3 ? 'agent-a' : 'agent-b',
                 'actor_name' => $i <= 3 ? 'Agent A' : 'Agent B',
                 'action' => $i === 1 ? 'delete' : 'update',
+                'description' => $i === 1 ? 'Suppression d’une campagne : Admission 2026' : 'Modification d’une cité',
+                'success' => $i !== 1,
                 'method' => 'POST',
                 'url' => 'https://crou.test/admin',
                 'ip_address' => '127.0.0.1',
@@ -47,14 +50,22 @@ class ActivityLogsPageTest extends TestCase
         $this->assertTrue($page['props']['canViewAll']);
         $this->assertCount(10, $page['props']['logs']['data']);
         $this->assertSame(12, $page['props']['logs']['total']);
-        $this->assertSame(['id', 'date', 'actor', 'actor_type', 'action', 'action_label', 'ip', 'status'], array_keys($page['props']['logs']['data'][0]));
-        $this->assertCount(2, $page['props']['actors']);
+        $this->assertSame(['id', 'date', 'actor', 'actor_type', 'action', 'action_label', 'description', 'fields', 'ip', 'success', 'error'], array_keys($page['props']['logs']['data'][0]));
+        $this->assertSame(['administration' => 'Administration', 'etudiants' => 'Étudiants'], $page['props']['profils']);
 
-        $this->assertSame(3, $this->journalPage(['actor_id' => 'agent-a'])['props']['logs']['total']);
+        $this->assertSame(3, $this->journalPage(['profil' => 'etudiants'])['props']['logs']['total']);
+        $this->assertSame(9, $this->journalPage(['profil' => 'administration'])['props']['logs']['total']);
+
+        // Recherche : tous les mots, dans le nom ou le détail.
+        $this->assertSame(1, $this->journalPage(['q' => 'agent campagne'])['props']['logs']['total']);
+        $this->assertSame(2, $this->journalPage(['q' => 'Agent A cité', 'profil' => 'etudiants'])['props']['logs']['total']);
+        $this->assertSame(0, $this->journalPage(['q' => 'introuvable'])['props']['logs']['total']);
 
         $deleted = $this->journalPage(['action' => 'delete'])['props']['logs'];
         $this->assertSame(1, $deleted['total']);
         $this->assertSame('Suppression', $deleted['data'][0]['action_label']);
+        $this->assertSame('Suppression d’une campagne : Admission 2026', $deleted['data'][0]['description']);
+        $this->assertFalse($deleted['data'][0]['success']);
     }
 
     public function test_journal_peut_etre_exporte_en_excel_et_imprime_avec_les_filtres(): void

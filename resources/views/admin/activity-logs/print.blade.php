@@ -66,6 +66,7 @@
                     <th>Utilisateur</th>
                 @endif
                 <th>Action</th>
+                <th>Détail</th>
                 <th>Adresse IP</th>
                 <th>Résultat</th>
             </tr>
@@ -75,11 +76,12 @@
                 <tr>
                     <td style="white-space:nowrap">{{ $log['date'] ?? '—' }}</td>
                     @if ($canViewAll)
-                        <td>{{ $log['actor'] }}@if ($log['actor_type']) <span style="color:#54595f">({{ $log['actor_type'] }})</span>@endif</td>
+                        <td>{{ $log['actor'] }} <span style="color:#54595f">({{ $log['actor_type'] }})</span></td>
                     @endif
                     <td>{{ $log['action'] }}</td>
+                    <td>{{ $log['description'] ?? '—' }}@if ($log['fields'] !== '')<br><span style="color:#54595f">Champs modifiés : {{ $log['fields'] }}</span>@endif</td>
                     <td>{{ $log['ip'] ?? '—' }}</td>
-                    <td>{{ $log['status'] ?? '—' }}</td>
+                    <td>{{ $log['result'] ?: '—' }}</td>
                 </tr>
             @endforeach
         </tbody>

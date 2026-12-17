@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 class ActivityLog extends Model
 {
     protected $guarded = [];
-    protected $casts = ['context' => 'array'];
+    protected $casts = ['context' => 'array', 'success' => 'boolean'];
     protected $keyType = 'string';
     public $incrementing = false;
 
@@ -17,5 +17,18 @@ class ActivityLog extends Model
         static::creating(function (ActivityLog $log) {
             $log->id ??= (string) Str::uuid();
         });
+    }
+
+    /**
+     * Opération réussie ? Les lignes antérieures à la colonne `success` sont déduites du code HTTP
+     * et, pour une connexion, de la présence d'un utilisateur identifié.
+     */
+    public function estReussie(): ?bool
+    {
+        if ($this->success !== null || !$this->status_code) {
+            return $this->success;
+        }
+
+        return $this->status_code < 400 && !($this->action === 'login' && !$this->actor_id);
     }
 }
