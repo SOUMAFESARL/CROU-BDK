@@ -18,6 +18,7 @@ use App\Models\Caution;
 use App\Models\DepartureRequest;
 use App\Models\DepartureSettlement;
 use App\Models\Etudiant;
+use App\Models\MotifCloture;
 use App\Models\Paiement;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -26,14 +27,11 @@ use Inertia\Inertia;
 
 class DepartEtatDesLieuxController extends Controller
 {
-    /** Motifs proposés pour une demande de sortie (saisie libre possible, voir `DepartureRequest::motifSaisi`). */
-    private const MOTIFS = [
-        'fin_etudes' => 'Fin d’études',
-        'demenagement' => 'Déménagement',
-        'stage' => 'Stage professionnel',
-        'raison_personnelle' => 'Raison personnelle',
-        'autre' => 'Autre',
-    ];
+    /**
+     * Codes historiques des motifs de sortie (un libellé correspondant est ramené à son code, voir `DepartureRequest::motifSaisi`).
+     * Les motifs proposés dans « Libérer chambre » sont ceux des paramètres de clôture (`MotifCloture`).
+     */
+    private const MOTIFS = MotifCloture::CODES;
 
     /** Libellés des modes de restitution enregistrés (la restitution se fait désormais toujours en espèces). */
     private const MODES_RESTITUTION = [
@@ -59,11 +57,6 @@ class DepartEtatDesLieuxController extends Controller
         $admin = $request->user('admin');
 
         return fn (string $route, mixed $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
-    }
-
-    private static function options(array $liste): array
-    {
-        return collect($liste)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values()->all();
     }
 
     /** Statut affiché d'une demande : en attente, approuvée, clôturée ou refusée / annulée. */
@@ -186,7 +179,9 @@ class DepartEtatDesLieuxController extends Controller
             'inspections' => $inspections,
             'residents' => $residents,
             'cites' => Cite::orderBy('name')->get(['id_cite', 'name'])->map(fn ($c) => ['id' => $c->id_cite, 'name' => $c->name])->values(),
-            'motifs' => self::options(self::MOTIFS),
+            // Tous les motifs paramétrés (onglet « Motifs de clôture ») ; un motif saisi librement y est ajouté.
+            'motifs' => MotifCloture::orderBy('libelle')->pluck('libelle')
+                ->map(fn ($libelle) => ['value' => $libelle, 'label' => $libelle])->values(),
             'etatsDesLieux' => $this->donneesEtatsDesLieux($url),
             'urls' => [
                 'store' => $url('admin.hebergement.depart_etat_des_lieux.store_departure_request'),
@@ -247,8 +242,6 @@ class DepartEtatDesLieuxController extends Controller
             'motif.required' => 'Indiquez le motif de la sortie.',
             'motif.max' => 'Le motif ne doit pas dépasser 100 caractères.',
         ]);
-        $data['motif'] = DepartureRequest::motifSaisi($data['motif'], self::MOTIFS);
-
         $sejours = AssignationChambre::actives();
         match ($portee) {
             'etudiant' => $sejours->where('etudiant_id', $data['etudiant_id']),
@@ -271,28 +264,8 @@ class DepartEtatDesLieuxController extends Controller
             throw ValidationException::withMessages([$champ => $message]);
         }
 
-        $auteur = getInfoAdmin()->users->id_user ?? null;
-        DB::transaction(function () use ($sejours, $data, $auteur) {
-            foreach ($sejours as $sejour) {
-                DepartureRequest::updateOrCreate(['etudiant_id' => $sejour->etudiant_id, 'statut' => 'en_attente'], [
-                    'assignation_id' => $sejour->id_assignation,
-                    'chambre_id' => $sejour->chambre_id,
-                    'date_demande' => today(),
-                    'date_sortie_prevue' => $data['date_sortie_prevue'],
-                    'motif' => $data['motif'],
-                    'observations' => $data['observations'] ?? null,
-                    'created_by' => $auteur,
-                    // Libération décidée par l'administration : approuvée d'office (seule la demande de
-                    // l'étudiant attend une décision), l'état des lieux de sortie peut être réalisé.
-                    'decision' => 'approuvee',
-                    'motif_decision' => null,
-                    'date_decision' => now(),
-                    'traite_par' => $auteur,
-                ]);
-            }
-        });
-
-        $nombre = $sejours->count();
+        // Demandes de sortie approuvées d'office (motif saisi librement ajouté aux motifs de clôture).
+        $nombre = app(\App\Http\Services\LiberationChambres::class)->liberer($sejours, $data, getInfoAdmin()->users->id_user ?? null);
         $message = $nombre > 1
             ? "{$nombre} libérations de chambre enregistrées. L'état des lieux de sortie peut être réalisé."
             : "Libération de chambre enregistrée. L'état des lieux de sortie peut être réalisé.";

@@ -155,7 +155,9 @@ class HebergementParametragePagesTest extends TestCase
         $this->assertSame(['Parc immobilier', 'Campagnes & admissions', 'Documents et entrée dans les lieux'], array_column($page['props']['sections'], 'titre'));
         $hrefs = collect($page['props']['sections'])->flatMap(fn ($s) => array_column($s['modules'], 'href'));
         $this->assertContains(route('admin.housing-entry.settings'), $hrefs);
-        $this->assertCount(10, $hrefs);
+        // « Types d’équipements » : onglet de « Gestion de stocks ».
+        $this->assertCount(9, $hrefs);
+        $this->assertNotContains(route('admin.hebergement.parametrage-herb.type-equipement.index'), $hrefs);
         $this->assertContains(route('admin.hebergement.parametrage-herb.type-paiement.index'), $hrefs);
         $this->assertContains(route('admin.hebergement.parametrage-herb.sanctions.index'), $hrefs);
     }
@@ -203,16 +205,74 @@ class HebergementParametragePagesTest extends TestCase
         $this->assertSame(['Matelas' => 'Matelas', 'WC' => 'WC'], json_decode($type->equipement, true));
     }
 
-    public function test_types_d_equipements_comptent_le_catalogue(): void
+    public function test_equipements_de_base_parametres_dans_l_onglet_des_types_de_chambre(): void
+    {
+        (require database_path('migrations/2026_12_18_000008_create_equipements_base_table.php'))->up();
+        (require database_path('migrations/2026_12_18_000009_create_categories_equipement_base.php'))->up();
+        $this->admin();
+        $page = $this->page(route(self::BASE.'type-chambre.index', ['onglet' => 'equipements']));
+        $equipement = fn (array $page, string $libelle) => collect($page['props']['equipementsBase'])->firstWhere('libelle', $libelle);
+
+        // Liste initiale reprise de l'ancien formulaire ; « Chaise » et « Table » sont cochés par le type Double.
+        $this->assertSame('equipements', $page['props']['onglet']);
+        $this->assertCount(12, $page['props']['equipementsBase']);
+        $this->assertSame(1, $equipement($page, 'Chaise')['types']);
+        $this->assertSame(0, $equipement($page, 'WC')['types']);
+        // Catégories enregistrées pour les équipements initiaux ; le formulaire regroupe les cases par catégorie.
+        $this->assertSame('Sanitaires', $equipement($page, 'WC')['categorie']);
+        $this->assertSame('Mobilier', $page['props']['categoriesEquipements']['Chaise']);
+        $this->assertSame(3, collect($page['props']['categoriesEquipementBase'])->firstWhere('libelle', 'Mobilier')['equipements']);
+        $this->assertSame(route(self::BASE.'type-chambre.equipements.store'), $page['props']['urls']['equipement_store']);
+        $this->assertSame(route(self::BASE.'type-chambre.categories.store'), $page['props']['urls']['categorie_store']);
+
+        // Catégories : ajout, doublon refusé (casse et accents ignorés), renommage.
+        $this->post(route(self::BASE.'type-chambre.categories.store'), ['libelle' => ' Multimédia '])->assertSessionHasNoErrors();
+        $this->post(route(self::BASE.'type-chambre.categories.store'), ['libelle' => 'multimedia'])->assertSessionHasErrors('libelle');
+        $this->post(route(self::BASE.'type-chambre.categories.store'), ['libelle' => ''])->assertSessionHasErrors('libelle');
+        $multimedia = DB::table('categories_equipement_base')->where('libelle', 'Multimédia')->value('id_categorie');
+        $this->put(route(self::BASE.'type-chambre.categories.update', $multimedia), ['libelle' => 'Audiovisuel'])->assertSessionHasNoErrors();
+
+        // Équipement : catégorie facultative, choisie parmi les catégories enregistrées.
+        $this->post(route(self::BASE.'type-chambre.equipements.store'), ['libelle' => '  Télévision ', 'categorie_id' => $multimedia])->assertSessionHasNoErrors();
+        $this->post(route(self::BASE.'type-chambre.equipements.store'), ['libelle' => 'Lit superposé'])->assertSessionHasNoErrors();
+        $this->post(route(self::BASE.'type-chambre.equipements.store'), ['libelle' => 'television'])->assertSessionHasErrors('libelle');
+        $this->post(route(self::BASE.'type-chambre.equipements.store'), ['libelle' => 'Tapis', 'categorie_id' => 'inconnue'])->assertSessionHasErrors('categorie_id');
+        $page = $this->page(route(self::BASE.'type-chambre.index'));
+        $this->assertSame('Audiovisuel', $equipement($page, 'Télévision')['categorie']);
+        $this->assertNull($equipement($page, 'Lit superposé')['categorie_id']);
+        $this->assertNull($page['props']['categoriesEquipements']['Lit superposé']);
+        // Sans catégorie : proposé après les équipements rangés.
+        $this->assertSame('Lit superposé', last($page['props']['equipementsDisponibles']));
+
+        // Renommer « Chaise » met à jour les types de chambre qui l'avaient coché.
+        $chaise = DB::table('equipements_base')->where('libelle', 'Chaise')->value('id_equipement_base');
+        $this->put(route(self::BASE.'type-chambre.equipements.update', $chaise), ['libelle' => 'Chaise de bureau', 'categorie_id' => $equipement($page, 'Chaise')['categorie_id']])->assertSessionHasNoErrors();
+        $this->assertSame(['Chaise de bureau' => 'Chaise de bureau', 'Table' => 'Table'], json_decode(DB::table('type_chambre')->value('equipement'), true));
+        $this->put(route(self::BASE.'type-chambre.equipements.update', $chaise), ['libelle' => 'Table'])->assertSessionHasErrors('libelle');
+
+        // Supprimer une catégorie : ses équipements restent proposés, sans catégorie.
+        $this->delete(route(self::BASE.'type-chambre.categories.destroy', $multimedia))->assertSessionHasNoErrors();
+        $this->assertNull(DB::table('equipements_base')->where('libelle', 'Télévision')->value('categorie_id'));
+
+        // Supprimer « Table » la retire des propositions ; le type de chambre la garde.
+        $table = DB::table('equipements_base')->where('libelle', 'Table')->value('id_equipement_base');
+        $this->delete(route(self::BASE.'type-chambre.equipements.destroy', $table))->assertSessionHasNoErrors();
+        $this->assertNotContains('Table', $this->page(route(self::BASE.'type-chambre.index'))['props']['equipementsDisponibles']);
+        $this->assertSame(['Chaise de bureau', 'Table'], $this->page(route(self::BASE.'type-chambre.index'))['props']['types']['data'][0]['equipements']);
+    }
+
+    public function test_types_d_equipements_menent_a_l_onglet_de_la_gestion_de_stocks(): void
     {
         DB::table('type_equipement')->insert([['id_type_equipement' => 'lit', 'name' => 'Literie'], ['id_type_equipement' => 'mob', 'name' => 'Mobilier']]);
         DB::table('equipement')->insert(['equipement_id' => 'm1', 'name' => 'Matelas', 'type_equipement_id' => 'lit']);
         $this->admin();
-        $page = $this->page(route(self::BASE.'type-equipement.index'));
 
-        $this->assertSame('Admin/Hebergement/Parametrage/TypesEquipement', $page['component']);
-        $this->assertSame(['total' => 2, 'utilises' => 1, 'inutilises' => 1], $page['props']['stats']);
-        $this->assertSame(1, collect($page['props']['types']['data'])->firstWhere('id', 'lit')['equipements']);
+        $this->get(route(self::BASE.'type-equipement.index'))->assertRedirect(route('admin.hebergement.equipements.index', ['onglet' => 'types']));
+
+        // Un type utilisé par le catalogue n'est pas supprimé ; un type inutilisé l'est.
+        $this->from(route('admin.hebergement.equipements.index'))->delete(route(self::BASE.'type-equipement.destroy', 'lit'))->assertSessionHas('error');
+        $this->assertTrue(DB::table('type_equipement')->where('id_type_equipement', 'lit')->exists());
+        $this->from(route('admin.hebergement.equipements.index'))->delete(route(self::BASE.'type-equipement.destroy', 'mob'))->assertSessionHas('success');
     }
 
     public function test_documents_filtres_et_modification_du_statut(): void

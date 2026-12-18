@@ -1,18 +1,19 @@
  import { Link, router } from '@inertiajs/react';
-import { CalendarDays, CircleDot, Eye, PauseCircle, Pencil, PlayCircle, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarX2, ChevronDown, CircleDot, Eye, PauseCircle, Pencil, PlayCircle, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Volet } from '@/components/campagnes/criteres';
-import { CampagneDetailsSheet, StatutCampagneBadge } from '@/components/campagnes/details-sheet';
+import { CloturerCampagneDialog } from '@/components/campagnes/cloturer-campagne-dialog';
+import { CampagneDetailsSheet, EtatCampagneBadge, StatutCampagneBadge } from '@/components/campagnes/details-sheet';
 import { OngletsCampagnesAdmissions } from '@/components/campagnes/onglets-campagnes-admissions';
 import { SuspendreCampagneDialog } from '@/components/campagnes/suspendre-campagne-dialog';
-import { nomCampagne, STATUTS_CAMPAGNE, typeCampagne, type CampagneItem, type CampagnesProps, type FiltreCampagne, type StatutCampagne } from '@/components/campagnes/types';
+import { ETATS_CAMPAGNE, formatDate, nomCampagne, STATUTS_CAMPAGNE, typeCampagne, type CampagneItem, type CampagnesProps, type FiltreCampagne, type FiltreCloture, type StatutCampagne } from '@/components/campagnes/types';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
-import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -27,7 +28,7 @@ const FILTRES: { filtre: FiltreCampagne; label: string; titre: string; stat: key
 ];
 
 /** Liste des campagnes d'admission et de réadmission (remplace la vue Blade `campagnes.blade.php`). */
-export default function CampagnesIndex({ campagnes, stats, etat, filters, annees, urls }: CampagnesProps) {
+export default function CampagnesIndex({ campagnes, stats, etat, filters, annees, motifsCloture, urls }: CampagnesProps) {
     // Identifiant seulement : le panneau suit les données rechargées (ex. lien de demande masqué depuis le panneau).
     const [detailsId, setDetailsId] = useState<string | null>(null);
     const details = campagnes.data.find((campagne) => campagne.id === detailsId) ?? null;
@@ -35,6 +36,7 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
     const [suppression, setSuppression] = useState<CampagneItem | null>(null);
     const [suspension, setSuspension] = useState<CampagneItem | null>(null);
     const [reprise, setReprise] = useState<CampagneItem | null>(null);
+    const [cloture, setCloture] = useState<CampagneItem | null>(null);
     const [traitement, setTraitement] = useState(false);
     const filtre = FILTRES.find((item) => item.filtre === etat) ?? FILTRES[0];
     const [recherche, setRecherche] = useState(filters.q);
@@ -43,14 +45,18 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
     const [chargement, setChargement] = useState(false);
     const suiviChargement = { onStart: () => setChargement(true), onFinish: () => setChargement(false) };
 
-    // Recherche et année universitaire côté serveur (retour en page 1, statut conservé par le segment de l'URL).
-    const appliquer = (valeurs: { q: string; annee: string }, chemin = window.location.pathname) => {
+    // Recherche, année universitaire et état de la campagne côté serveur (retour en page 1, période de dépôt
+    // conservée par le segment de l'URL).
+    type Valeurs = { q: string; annee: string; cloture: FiltreCloture };
+    const courants: Valeurs = { q: recherche, annee: filters.annee, cloture: filters.cloture };
+    const appliquer = (valeurs: Valeurs, chemin = window.location.pathname) => {
         const parametres: Record<string, string> = {};
         if (valeurs.q.trim() !== '') parametres.q = valeurs.q.trim();
         if (valeurs.annee !== '') parametres.annee = valeurs.annee;
+        if (valeurs.cloture !== '') parametres.cloture = valeurs.cloture;
         router.get(chemin, parametres, { preserveState: true, preserveScroll: true, replace: true, ...suiviChargement });
     };
-    // Les URL des statuts portent déjà la recherche et l'année : on ne garde que leur chemin.
+    // Les URL des périodes de dépôt portent déjà les autres filtres : on ne garde que leur chemin.
     const cheminStatut = (statut: FiltreCampagne) => urls.filtres[statut].split('?')[0];
 
     // Recherche lancée 350 ms après la dernière frappe.
@@ -60,11 +66,11 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
             return;
         }
         if (recherche.trim() === filters.q) return;
-        const minuteur = window.setTimeout(() => appliquer({ q: recherche, annee: filters.annee }), 350);
+        const minuteur = window.setTimeout(() => appliquer(courants), 350);
         return () => window.clearTimeout(minuteur);
     }, [recherche]);
 
-    const filtreActif = filters.q !== '' || filters.annee !== '' || filtre.filtre !== 'tous';
+    const filtreActif = filters.q !== '' || filters.annee !== '' || filters.cloture !== '' || filtre.filtre !== 'tous';
 
     const colonnes: DataTableColumn<CampagneItem>[] = [
         {
@@ -81,11 +87,33 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
         { key: 'type', header: 'Type', cell: (campagne) => <Badge variant="success">{typeCampagne(campagne.conditions)}</Badge> },
         {
             key: 'statut',
-            header: 'Statut',
+            header: 'Période de dépôt',
             cell: (campagne) => (
-                <div className="flex flex-wrap gap-1">
-                    <StatutCampagneBadge statut={campagne.statut} />
-                    {campagne.suspension && <Badge variant="danger">Suspendue</Badge>}
+                <div className="min-w-36">
+                    <div className="flex flex-wrap gap-1">
+                        <StatutCampagneBadge statut={campagne.statut} />
+                        {campagne.suspension && <Badge variant="danger">Suspendue</Badge>}
+                    </div>
+                    <p className="mt-1 text-xs whitespace-nowrap text-muted tabular-nums">
+                        {formatDate(campagne.periode_debut)} <span aria-hidden>→</span>
+                        <span className="sr-only">au</span> {formatDate(campagne.periode_fin)}
+                    </p>
+                </div>
+            ),
+        },
+        {
+            key: 'etat',
+            header: 'État de la campagne',
+            cell: (campagne) => (
+                <div className="min-w-36">
+                    <EtatCampagneBadge cloturee={campagne.cloturee} />
+                    {campagne.cloture ? (
+                        <p className="mt-1 text-xs whitespace-nowrap text-muted tabular-nums">Clôturée le {formatDate(campagne.cloture.date)}</p>
+                    ) : campagne.date_echeance_contrat && (
+                        <p className="mt-1 text-xs whitespace-nowrap text-muted tabular-nums">
+                            {campagne.cloturee ? 'Contrats échus le' : 'Contrats jusqu’au'} {formatDate(campagne.date_echeance_contrat)}
+                        </p>
+                    )}
                 </div>
             ),
         },
@@ -107,23 +135,60 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
         {
             key: 'actions',
             header: <span className="sr-only">Actions</span>,
-            headClassName: 'w-48',
+            headClassName: 'w-28',
             className: 'text-right',
             cell: (campagne) => (
-                <RowActions>
-                    <RowAction label="Voir le détail" icon={Eye} tone="view" onClick={() => setDetails(campagne)} />
-                    {campagne.urls.criteres && (
-                        <RowAction label="Paramétrer les critères" icon={SlidersHorizontal} tone="view" onClick={() => router.visit(campagne.urls.criteres!)} />
-                    )}
-                    {campagne.urls.edit && (
-                        <RowAction label="Modifier la campagne" icon={Pencil} tone="edit" onClick={() => router.visit(campagne.urls.edit!)} />
-                    )}
-                    {campagne.urls.suspendre && <RowAction label="Suspendre la campagne" icon={PauseCircle} tone="edit" onClick={() => setSuspension(campagne)} />}
-                    {campagne.urls.reprendre && <RowAction label="Reprendre la campagne" icon={PlayCircle} tone="success" onClick={() => setReprise(campagne)} />}
-                    {campagne.urls.destroy && (
-                        <RowAction label="Supprimer" icon={Trash2} tone="danger" onClick={() => setSuppression(campagne)} />
-                    )}
-                </RowActions>
+                <div className="flex justify-end">
+                    {/* Non modal : les actions ouvrent un panneau ou une boîte de dialogue (pas de focus bloqué à la fermeture du menu). */}
+                    <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                size="sm"
+                                className="h-9 border border-primary/30 bg-soft px-3 text-primary hover:bg-primary hover:text-white data-[state=open]:bg-primary data-[state=open]:text-white"
+                                aria-label={`Gérer la campagne ${nomCampagne(campagne)}`}>
+                                Gérer <ChevronDown {...ICON} aria-hidden />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-60">
+                            <DropdownMenuItem className="cursor-pointer" onSelect={() => setDetails(campagne)}>
+                                <Eye {...ICON} aria-hidden /> Voir le détail
+                            </DropdownMenuItem>
+                            {campagne.urls.criteres && (
+                                <DropdownMenuItem className="cursor-pointer" onSelect={() => router.visit(campagne.urls.criteres!)}>
+                                    <SlidersHorizontal {...ICON} aria-hidden /> Paramétrer les critères
+                                </DropdownMenuItem>
+                            )}
+                            {campagne.urls.edit && (
+                                <DropdownMenuItem className="cursor-pointer" onSelect={() => router.visit(campagne.urls.edit!)}>
+                                    <Pencil {...ICON} aria-hidden /> Modifier la campagne
+                                </DropdownMenuItem>
+                            )}
+                            {campagne.urls.suspendre && (
+                                <DropdownMenuItem className="cursor-pointer" onSelect={() => setSuspension(campagne)}>
+                                    <PauseCircle {...ICON} aria-hidden /> Suspendre la campagne
+                                </DropdownMenuItem>
+                            )}
+                            {campagne.urls.reprendre && (
+                                <DropdownMenuItem className="cursor-pointer" onSelect={() => setReprise(campagne)}>
+                                    <PlayCircle {...ICON} aria-hidden /> Reprendre la campagne
+                                </DropdownMenuItem>
+                            )}
+                            {campagne.urls.cloturer && (
+                                <DropdownMenuItem className="cursor-pointer" onSelect={() => setCloture(campagne)}>
+                                    <CalendarX2 {...ICON} aria-hidden /> Clôturer la campagne
+                                </DropdownMenuItem>
+                            )}
+                            {campagne.urls.destroy && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem variant="destructive" className="cursor-pointer" onSelect={() => setSuppression(campagne)}>
+                                        <Trash2 {...ICON} aria-hidden /> Supprimer
+                                    </DropdownMenuItem>
+                                </>
+                            )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
             ),
         },
     ];
@@ -168,8 +233,8 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
 
             <OngletsCampagnesAdmissions actif="campagnes" urls={{ campagnes: urls.filtres.tous, admissions: urls.admissions, validees: urls.validees, definitives: urls.definitives }} />
 
-            {/* Indicateurs par statut, qui servent aussi de filtres : le tableau n'affiche plus que leurs campagnes. */}
-            <nav aria-label="Filtrer les campagnes par statut" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {/* Indicateurs par période de dépôt, qui servent aussi de filtres : le tableau n'affiche plus que leurs campagnes. */}
+            <nav aria-label="Filtrer les campagnes par période de dépôt" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {FILTRES.map((item) => (
                     <StatCard
                         key={item.filtre}
@@ -194,7 +259,7 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
                     columns={colonnes}
                     data={campagnes}
                     rowKey={(campagne) => campagne.id}
-                    emptyMessage={filters.q !== '' || filters.annee !== '' ? 'Aucune campagne ne correspond à votre recherche.' : 'Aucune campagne trouvée pour ce filtre.'}
+                    emptyMessage={filters.q !== '' || filters.annee !== '' || filters.cloture !== '' ? 'Aucune campagne ne correspond à votre recherche.' : 'Aucune campagne trouvée pour ce filtre.'}
                     toolbar={
                         <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                             <div className="w-full sm:max-w-sm">
@@ -208,7 +273,7 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
                                     className="h-10"
                                 />
                             </div>
-                            <Select value={filters.annee || 'toutes'} onValueChange={(valeur) => appliquer({ q: recherche, annee: valeur === 'toutes' ? '' : valeur })}>
+                            <Select value={filters.annee || 'toutes'} onValueChange={(valeur) => appliquer({ ...courants, annee: valeur === 'toutes' ? '' : valeur })}>
                                 <SelectTrigger aria-label="Filtrer par année universitaire" className="h-10 w-full sm:w-60">
                                     <CalendarDays {...ICON} className="text-muted" aria-hidden />
                                     <SelectValue />
@@ -224,19 +289,30 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
                             </Select>
                             <Select
                                 value={filtre.filtre}
-                                onValueChange={(valeur) => appliquer({ q: recherche, annee: filters.annee }, cheminStatut(valeur as FiltreCampagne))}
+                                onValueChange={(valeur) => appliquer(courants, cheminStatut(valeur as FiltreCampagne))}
                             >
-                                <SelectTrigger aria-label="Filtrer par statut" className="h-10 w-full sm:w-48">
+                                <SelectTrigger aria-label="Filtrer par période de dépôt" className="h-10 w-full sm:w-60">
                                     <CircleDot {...ICON} className="text-muted" aria-hidden />
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="tous">Tous les statuts</SelectItem>
+                                    <SelectItem value="tous">Toutes les périodes de dépôt</SelectItem>
                                     {(Object.keys(STATUTS_CAMPAGNE) as StatutCampagne[]).map((statut) => (
                                         <SelectItem key={statut} value={statut}>
                                             {STATUTS_CAMPAGNE[statut].label}
                                         </SelectItem>
                                     ))}
+                                </SelectContent>
+                            </Select>
+                            <Select value={filters.cloture || 'tous'} onValueChange={(valeur) => appliquer({ ...courants, cloture: valeur === 'tous' ? '' : (valeur as FiltreCloture) })}>
+                                <SelectTrigger aria-label="Filtrer par état de la campagne" className="h-10 w-full sm:w-48">
+                                    <CalendarCheck {...ICON} className="text-muted" aria-hidden />
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="tous">Tous les états</SelectItem>
+                                    <SelectItem value="en_cours">{ETATS_CAMPAGNE.en_cours.label}</SelectItem>
+                                    <SelectItem value="cloturee">{ETATS_CAMPAGNE.cloturee.label}</SelectItem>
                                 </SelectContent>
                             </Select>
                             {filtreActif && (
@@ -246,7 +322,7 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
                                     className="h-10"
                                     onClick={() => {
                                         setRecherche('');
-                                        appliquer({ q: '', annee: '' }, cheminStatut('tous'));
+                                        appliquer({ q: '', annee: '', cloture: '' }, cheminStatut('tous'));
                                     }}
                                 >
                                     <X className="size-4" aria-hidden />
@@ -261,6 +337,8 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
             <CampagneDetailsSheet campagne={details} onClose={() => setDetails(null)} />
 
             <SuspendreCampagneDialog campagne={suspension} onClose={() => setSuspension(null)} />
+
+            <CloturerCampagneDialog campagne={cloture} motifs={motifsCloture} onClose={() => setCloture(null)} />
 
             <ConfirmDialog
                 open={reprise !== null}

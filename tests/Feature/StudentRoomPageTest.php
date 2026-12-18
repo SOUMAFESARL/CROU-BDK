@@ -7,8 +7,8 @@ use App\Models\OrdreTravail;
 use App\Repositories\Interfaces\OrdreTravailServiceInterface;
 use App\Services\EtudiantChambre;
 use App\Services\EtudiantMaintenance;
-use Illuminate\Http\Request;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -145,6 +145,24 @@ class StudentRoomPageTest extends TestCase
         $this->assertSame(['En cours', 'info'], [$chambre['signalements'][0]['statut'], $chambre['signalements'][0]['ton']]);
         $this->assertContains(['code' => 'climatisation', 'libelle' => 'Climatisation'], $props['categories']);
         $this->assertSame(route('etudiants.store_ot'), $props['urls']['signalement']);
+    }
+
+    public function test_base_equipment_of_room_type_is_listed_before_allocated_equipment(): void
+    {
+        $this->assigner('student');
+        // Décoché (false) ignoré ; « Chaise » est aussi affectée depuis le stock : seule l'affectation est listée.
+        DB::table('type_chambre')->update(['equipement' => json_encode(['WC' => 'WC', 'Table' => 'Table', 'Chaise' => 'Chaise', 'Douche' => false])]);
+        $this->affecter('fan', 'bon', ['created_at' => now()->subDay()]);
+        $this->affecter('chair', 'moyen', ['created_at' => now()]);
+
+        $equipements = app(EtudiantChambre::class)->props(Etudiant::findOrFail('student'))['chambre']['equipements'];
+
+        $this->assertSame([
+            ['id' => null, 'nom' => 'Table', 'quantite' => 1, 'etat' => null, 'ton' => 'neutral', 'base' => true],
+            ['id' => null, 'nom' => 'WC', 'quantite' => 1, 'etat' => null, 'ton' => 'neutral', 'base' => true],
+            ['id' => 'fan', 'nom' => 'Ventilateur', 'quantite' => 1, 'etat' => 'Bon état', 'ton' => 'success'],
+            ['id' => 'chair', 'nom' => 'Chaise', 'quantite' => 1, 'etat' => 'État moyen', 'ton' => 'warning'],
+        ], $equipements);
     }
 
     public function test_upcoming_room_is_shown_and_cancelled_one_is_not(): void

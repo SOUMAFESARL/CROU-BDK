@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\admin\immobilier\depart_etat_des_lieux\DepartEtatDesLieuxController;
 use App\Http\Controllers\admin\immobilier\depart_etat_des_lieux\DepartureSettingController;
 use App\Models\DepartureRequest;
+use App\Models\MotifCloture;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\RedirectResponse;
@@ -117,6 +118,8 @@ class DepartsPagesTest extends TestCase
         (require database_path('migrations/2026_08_10_000005_create_departure_requests_and_settlements.php'))->up();
         (require database_path('migrations/2026_08_31_000010_complete_departure_workflow.php'))->up();
         (require database_path('migrations/2026_12_14_000003_supprimer_penalite_preavis.php'))->up();
+        (require database_path('migrations/2026_12_18_000004_create_motifs_cloture_table.php'))->up();
+        (require database_path('migrations/2026_12_18_000005_add_suppression_to_motifs_cloture.php'))->up();
         Schema::table('departure_requests', fn (Blueprint $t) => $t->string('sanction_id', 150)->nullable());
 
         DB::table('cite')->insert(['id_cite' => 'c1', 'name' => 'Cité Bondoukou']);
@@ -408,6 +411,68 @@ class DepartsPagesTest extends TestCase
         }
     }
 
+    public function test_motifs_de_cloture_proposes_et_motif_saisi_ajoute(): void
+    {
+        $props = $this->page(DepartEtatDesLieuxController::class, 'depart', 'Admin/Hebergement/Departs/Index');
+        $this->assertContains('Stage professionnel', array_column($props['motifs'], 'label'));
+
+        $date = now()->addDays(30)->toDateString();
+        $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => $date, 'motif' => '  Travaux   de rénovation ']);
+        $this->assertSame('Travaux de rénovation', MotifCloture::where('cle', MotifCloture::cle('travaux de renovation'))->value('libelle'));
+
+        // Pas de doublon (casse, accents) ; un code historique ne crée pas de motif « stage ».
+        $total = MotifCloture::count();
+        $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => $date, 'motif' => 'TRAVAUX DE RENOVATION']);
+        $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => $date, 'motif' => 'stage']);
+        $this->assertSame($total, MotifCloture::count());
+
+        $props = $this->page(DepartureSettingController::class, 'edit', 'Admin/Hebergement/Departs/Parametres', ['onglet' => 'motifs']);
+        $this->assertSame('motifs', $props['onglet']);
+        $motifs = collect($props['motifs'])->keyBy('libelle');
+        // r1, r3 et r4 portent le code « fin_etudes » (r2, en attente pour e2, a été remplacée par les saisies ci-dessus).
+        $this->assertSame(3, $motifs['Fin d’études']['utilisations']);
+        $this->assertSame(1, $motifs['Stage professionnel']['utilisations']);
+        $this->assertNotNull($props['urls']['motif_store']);
+    }
+
+    public function test_ajout_modification_et_suppression_d_un_motif_de_cloture(): void
+    {
+        $controleur = app(DepartureSettingController::class);
+        $requete = fn (array $donnees) => Request::create('/', 'POST', $donnees);
+
+        $controleur->storeMotif($requete(['libelle' => ' Exclusion   définitive ']));
+        $motif = MotifCloture::where('libelle', 'Exclusion définitive')->firstOrFail();
+
+        try {
+            $controleur->storeMotif($requete(['libelle' => 'exclusion definitive']));
+            $this->fail('Un motif en double doit être refusé.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Ce motif existe déjà.'], $e->errors()['libelle']);
+        }
+
+        $controleur->updateMotif($requete(['libelle' => 'Exclusion temporaire']), $motif->id_motif);
+        $this->assertSame('Exclusion temporaire', $motif->fresh()->libelle);
+
+        // La suppression exige un motif.
+        try {
+            $controleur->destroyMotif($requete(['motif_suppression' => '   ']), $motif->id_motif);
+            $this->fail('Le motif de la suppression est obligatoire.');
+        } catch (ValidationException $e) {
+            $this->assertSame(['Indiquez le motif de la suppression.'], $e->errors()['motif_suppression']);
+        }
+        $this->assertNotNull(MotifCloture::find($motif->id_motif));
+
+        $controleur->destroyMotif($requete(['motif_suppression' => ' Saisi par erreur ']), $motif->id_motif);
+        $this->assertNull(MotifCloture::find($motif->id_motif));
+        $supprime = MotifCloture::withTrashed()->find($motif->id_motif);
+        $this->assertSame('Saisi par erreur', $supprime->motif_suppression);
+        $this->assertNull($supprime->cle);
+
+        // Un motif supprimé peut être recréé avec le même libellé.
+        $controleur->storeMotif($requete(['libelle' => 'Exclusion temporaire']));
+        $this->assertSame(1, MotifCloture::where('cle', MotifCloture::cle('Exclusion temporaire'))->count());
+    }
+
     public function test_demande_refusee_sans_sejour_en_cours(): void
     {
         try {
@@ -451,5 +516,8 @@ class DepartsPagesTest extends TestCase
         $this->assertSame('hebergement.departs.view', $routes['admin.hebergement.depart_etat_des_lieux.edl.pdf']);
         $this->assertSame('hebergement.departs.close', $routes['admin.hebergement.depart_etat_des_lieux.departure_request.decision']);
         $this->assertSame('hebergement.parametrage.configure', $routes['admin.hebergement.depart_etat_des_lieux.settings.update']);
+        foreach (['store', 'update', 'destroy'] as $action) {
+            $this->assertSame('hebergement.parametrage.configure', $routes["admin.hebergement.depart_etat_des_lieux.settings.motifs.{$action}"]);
+        }
     }
 }

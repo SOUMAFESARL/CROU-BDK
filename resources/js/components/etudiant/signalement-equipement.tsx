@@ -46,6 +46,8 @@ export type EquipementChambre = {
     quantite: number;
     etat: string | null;
     ton: "success" | "warning" | "danger" | "neutral";
+    /** Équipement de base du type de chambre (ni état ni quantité suivis, pas d'identifiant de stock). */
+    base?: boolean;
 };
 
 export type Categorie = { code: string; libelle: string };

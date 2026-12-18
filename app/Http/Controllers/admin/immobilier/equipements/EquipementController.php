@@ -68,6 +68,9 @@ class EquipementController extends Controller
             'stockTotal' => (float) $equipements->sum('stock_actuel'),
             'filters' => ['statut' => $statut, 'q' => $recherche, 'type' => $type],
             'types' => $types->map(fn ($item) => ['id' => (string) $item->id_type_equipement, 'name' => $item->name])->values(),
+            // Onglet « Types d'équipement » (`?onglet=types`) : familles de matériel du catalogue.
+            'onglet' => $request->query('onglet') === 'types' ? 'types' : 'equipements',
+            'typesEquipement' => $this->typesEquipement($types, $url),
             'urls' => [
                 'index' => route('admin.hebergement.equipements.index'),
                 'pdf' => $url('admin.hebergement.equipements.pdf', array_filter([
@@ -85,6 +88,24 @@ class EquipementController extends Controller
         ]);
     }
 
+
+    /** Types d'équipement avec le nombre d'équipements du catalogue qui les utilisent (la suppression est alors refusée). */
+    private function typesEquipement(\Illuminate\Support\Collection $types, \Closure $url): array
+    {
+        $utilisations = Equipement::query()->whereNotNull('type_equipement_id')
+            ->selectRaw('type_equipement_id, count(*) as total')->groupBy('type_equipement_id')->pluck('total', 'type_equipement_id');
+
+        return $types->map(fn (TypeEquipement $type) => [
+            'id' => (string) $type->id_type_equipement,
+            'name' => $type->name,
+            'description' => $type->description ?: null,
+            'equipements' => (int) ($utilisations[$type->id_type_equipement] ?? 0),
+            'urls' => [
+                'update' => $url('admin.hebergement.parametrage-herb.type-equipement.update', ['id' => $type->id_type_equipement]),
+                'destroy' => $url('admin.hebergement.parametrage-herb.type-equipement.destroy', ['id' => $type->id_type_equipement]),
+            ],
+        ])->values()->all();
+    }
 
     public function pdf(Request $request, AdminAccess $access)
     {

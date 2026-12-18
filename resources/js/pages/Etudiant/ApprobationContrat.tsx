@@ -30,6 +30,15 @@ type ApprobationContratProps = {
 
 const ETAPES = ['Lire le contrat', 'Approuver'];
 
+/**
+ * Lecture à l'écran : le contrat est mis en page pour l'A4 (corps de 10,5px). Ce style agrandit le texte et ajoute des marges
+ * dans le cadre uniquement ; le HTML approuvé (et son empreinte) reste celui envoyé par le serveur.
+ */
+const STYLE_ECRAN =
+    '<style>html{background:#fff}body{font-size:14px;padding:28px 32px}@media (max-width:640px){body{font-size:13px;padding:16px}.signature-grid td{display:block;width:100%;padding:0 0 20px}}</style>';
+
+const avecStyleEcran = (html: string) => (html.includes('</head>') ? html.replace('</head>', `${STYLE_ECRAN}</head>`) : STYLE_ECRAN + html);
+
 /** Page « Approbation de mon contrat » : lecture du contrat puis approbation en deux étapes. */
 export default function ApprobationContrat({ contrat, consentement, liens }: ApprobationContratProps) {
     return (
@@ -116,7 +125,7 @@ function FormulaireApprobation({
                             <iframe
                                 title="Contrat de logement"
                                 sandbox=""
-                                srcDoc={contrat.document}
+                                srcDoc={avecStyleEcran(contrat.document)}
                                 className="h-[60vh] min-h-80 w-full rounded-brand border bg-white"
                             />
                         ) : (

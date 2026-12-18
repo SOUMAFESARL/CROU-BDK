@@ -31,6 +31,8 @@ class Campagne extends Model
         'lien_demande_masque' => 'boolean',
         'suspendue_at' => 'datetime',
         'terminee_at' => 'datetime',
+        'cloturee_at' => 'datetime',
+        'sejours_clotures' => 'integer',
         'admission' => 'boolean',
         //'old_bachelier' => 'boolean',
         'readmission' => 'boolean',
@@ -75,6 +77,10 @@ class Campagne extends Model
         'terminee_at',
         'motif_terminaison',
         'terminee_par',
+        'cloturee_at',
+        'motif_cloture',
+        'cloturee_par',
+        'sejours_clotures',
         'statut',
         'admission',
        // 'old_bachelier',
@@ -247,6 +253,23 @@ class Campagne extends Model
     {
         return $this->terminee_at !== null && $this->periode_fin !== null
             && $this->terminee_at->isSameDay($this->periode_fin) && now()->gte($this->terminee_at);
+    }
+
+    /**
+     * Campagne clôturée : clôturée depuis la liste des campagnes (`cloturee_at`, fin des séjours), ou date d'échéance
+     * des contrats (fin de l'occupation des chambres) dépassée. Le jour de l'échéance compte encore dans la campagne ;
+     * sans échéance renseignée ni clôture, la campagne reste en cours.
+     */
+    public function estCloturee(): bool
+    {
+        return $this->estClotureeManuellement()
+            || ($this->date_echeance_contrat !== null && today()->gt($this->date_echeance_contrat));
+    }
+
+    /** Clôture enregistrée depuis la liste des campagnes (motif dans `motif_cloture`). */
+    public function estClotureeManuellement(): bool
+    {
+        return $this->cloturee_at !== null;
     }
 
     /** Validation automatique différée : la date fixée par l'admin n'est pas encore atteinte. */

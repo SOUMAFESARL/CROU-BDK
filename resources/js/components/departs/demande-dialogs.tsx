@@ -353,7 +353,7 @@ export function NouvelleDemandeDialog({ open, onClose, url, residents, motifs }:
 
                         {etape === 1 && (
                             <>
-                                <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="sm:max-w-xs">
                                     <Field id="ds-date" label="Date de sortie prévue" required error={errors.date_sortie_prevue?.message}>
                                         <Controller
                                             control={control}
@@ -363,31 +363,37 @@ export function NouvelleDemandeDialog({ open, onClose, url, residents, motifs }:
                                             )}
                                         />
                                     </Field>
-                                    <Field id="ds-motif" label="Motif" required error={errors.motif?.message} hint="Choisissez une proposition ou saisissez le motif.">
-                                        <Controller
-                                            control={control}
-                                            name="motif"
-                                            render={({ field }) => (
-                                                <InputSuggestions
-                                                    id="ds-motif"
-                                                    name={field.name}
-                                                    ref={field.ref}
-                                                    value={field.value}
-                                                    valeur={field.value}
-                                                    maxLength={100}
-                                                    placeholder="Ex. : Travaux de rénovation"
-                                                    invalid={!!errors.motif}
-                                                    suggestions={motifs.map((m) => m.label)}
-                                                    libelleListe="Motifs proposés"
-                                                    icone={null}
-                                                    onChange={(event) => field.onChange(event.target.value)}
-                                                    onChoisir={field.onChange}
-                                                    onBlur={field.onBlur}
-                                                />
-                                            )}
-                                        />
-                                    </Field>
                                 </div>
+                                <Field
+                                    id="ds-motif"
+                                    label="Motif"
+                                    required
+                                    error={errors.motif?.message}
+                                    hint="Choisissez un motif de clôture ou saisissez-en un nouveau : il sera ajouté aux motifs de clôture."
+                                >
+                                    <Controller
+                                        control={control}
+                                        name="motif"
+                                        render={({ field }) => (
+                                            <InputSuggestions
+                                                id="ds-motif"
+                                                name={field.name}
+                                                ref={field.ref}
+                                                value={field.value}
+                                                valeur={field.value}
+                                                maxLength={100}
+                                                placeholder="Ex. : Travaux de rénovation"
+                                                invalid={!!errors.motif}
+                                                suggestions={motifs.map((m) => m.label)}
+                                                libelleListe="Motifs proposés"
+                                                icone={null}
+                                                onChange={(event) => field.onChange(event.target.value)}
+                                                onChoisir={field.onChange}
+                                                onBlur={field.onBlur}
+                                            />
+                                        )}
+                                    />
+                                </Field>
                                 <Field id="ds-obs" label="Observations" error={errors.observations?.message} hint="Facultatif : informations complémentaires.">
                                     <Textarea id="ds-obs" rows={3} maxLength={2000} placeholder="Ex. : Départ en stage à Abidjan." invalid={!!errors.observations} {...register('observations')} />
                                 </Field>

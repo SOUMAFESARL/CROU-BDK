@@ -44,7 +44,13 @@ import {
 } from "@/components/etudiant/signalement-equipement";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
-import { Separator } from '@/components/ui/separator';
+import {
+    Accordion,
+    AccordionContent,
+    AccordionItem,
+    AccordionTrigger,
+} from "@/components/ui/accordion";
+import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
@@ -117,6 +123,95 @@ function iconeEquipement(nom: string): LucideIcon {
 
 const pluriel = (n: number, singulier: string, plurielForme: string) =>
     `${n} ${n > 1 ? plurielForme : singulier}`;
+
+type GroupeEquipements = {
+    cle: string;
+    titre: string;
+    icone: LucideIcon;
+    /** Équipements du groupe avec leur rang dans `chambre.equipements` (sélection du signalement). */
+    lignes: { equipement: EquipementChambre; index: number }[];
+    abimes: number;
+};
+
+/** Sections de l'accordéon : équipements de base du type de chambre, puis équipements affectés par le CROU. */
+function groupesEquipements(
+    equipements: EquipementChambre[],
+): GroupeEquipements[] {
+    const lignes = equipements.map((equipement, index) => ({
+        equipement,
+        index,
+    }));
+    return [
+        {
+            cle: "base",
+            titre: "Fournis avec la chambre",
+            icone: BedDouble,
+            lignes: lignes.filter((l) => l.equipement.base),
+        },
+        {
+            cle: "affectes",
+            titre: "Affectés par le CROU",
+            icone: Package,
+            lignes: lignes.filter((l) => !l.equipement.base),
+        },
+    ]
+        .filter((groupe) => groupe.lignes.length > 0)
+        .map((groupe) => ({
+            ...groupe,
+            abimes: groupe.lignes.filter(
+                (l) =>
+                    l.equipement.ton === "danger" ||
+                    l.equipement.ton === "warning",
+            ).length,
+        }));
+}
+
+/** Ligne d'un équipement : nom, quantité (équipement affecté), état et bouton de signalement. */
+function LigneEquipement({
+    equipement,
+    signaler,
+}: {
+    equipement: EquipementChambre;
+    signaler: () => void;
+}) {
+    return (
+        <li className="flex min-h-14 items-center gap-3 px-2 py-2">
+            <IconeLigne
+                icone={iconeEquipement(equipement.nom)}
+                ton={
+                    equipement.ton === "success"
+                        ? "vert"
+                        : equipement.ton === "neutral"
+                          ? undefined
+                          : "orange"
+                }
+            />
+            <span className="min-w-0 flex-1">
+                <strong className="block truncate text-sm font-medium text-gray-900">
+                    {equipement.nom}
+                </strong>
+                {!equipement.base && (
+                    <small className="block text-xs text-muted">
+                        Quantité : {equipement.quantite}
+                    </small>
+                )}
+            </span>
+            {equipement.etat && (
+                <Badge variant={equipement.ton}>{equipement.etat}</Badge>
+            )}
+            <Button
+                variant="ghost"
+                size="icon"
+                onClick={signaler}
+                aria-label={`Signaler un problème : ${equipement.nom}`}
+                title="Signaler un problème"
+                className="shrink-0 text-muted hover:text-primary"
+            >
+                <TriangleAlert {...ICON} />
+            </Button>
+        </li>
+    );
+}
 
 /** Page « Ma chambre » : chambre attribuée, équipements, colocataires et signalements. */
 export default function MaChambre({
@@ -323,7 +418,8 @@ function VueChambre({
                 />
             </div>
 
-            <div className="grid gap-5 lg:grid-cols-2">
+            {/* Chaque carte garde sa hauteur : déplier l'accordéon des équipements n'étire pas « Caractéristiques ». */}
+            <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 <Panneau surtitre="Logement" titre="Caractéristiques">
                     <ul className="-mx-2 grid sm:grid-cols-2">
                         {caracteristiques.map(({ icone, libelle, valeur }) => (
@@ -360,54 +456,62 @@ function VueChambre({
                                 plus d’informations.
                             </Vide>
                         ) : (
-                            <Liste>
-                                {chambre.equipements.map(
-                                    (equipement, index) => (
-                                        <li
-                                            key={`${equipement.nom}-${index}`}
-                                            className="flex min-h-14 items-center gap-3 px-2 py-2"
+                            <Accordion type="multiple" className="space-y-2">
+                                {groupesEquipements(chambre.equipements).map(
+                                    (groupe) => (
+                                        <AccordionItem
+                                            key={groupe.cle}
+                                            value={groupe.cle}
                                         >
-                                            <IconeLigne
-                                                icone={iconeEquipement(
-                                                    equipement.nom,
-                                                )}
-                                                ton={
-                                                    equipement.ton === "success"
-                                                        ? "vert"
-                                                        : equipement.ton ===
-                                                            "neutral"
-                                                          ? undefined
-                                                          : "orange"
-                                                }
-                                            />
-                                            <span className="min-w-0 flex-1">
-                                                <strong className="block truncate text-sm font-medium text-gray-900">
-                                                    {equipement.nom}
-                                                </strong>
-                                                <small className="block text-xs text-muted">
-                                                    Quantité :{" "}
-                                                    {equipement.quantite}
-                                                </small>
-                                            </span>
-                                            {equipement.etat && (
-                                                <Badge variant={equipement.ton}>
-                                                    {equipement.etat}
-                                                </Badge>
-                                            )}
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() => signaler(index)}
-                                                aria-label={`Signaler un problème : ${equipement.nom}`}
-                                                title="Signaler un problème"
-                                                className="shrink-0 text-muted hover:text-primary"
-                                            >
-                                                <TriangleAlert {...ICON} />
-                                            </Button>
-                                        </li>
+                                            <AccordionTrigger>
+                                                <IconeLigne
+                                                    icone={groupe.icone}
+                                                    ton={
+                                                        groupe.abimes > 0
+                                                            ? "orange"
+                                                            : undefined
+                                                    }
+                                                />
+                                                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                                    <span>{groupe.titre}</span>
+                                                    <span className="text-xs font-normal text-muted">
+                                                        {pluriel(
+                                                            groupe.lignes
+                                                                .length,
+                                                            "équipement",
+                                                            "équipements",
+                                                        )}
+                                                        {groupe.abimes > 0 &&
+                                                            ` · ${groupe.abimes} à surveiller`}
+                                                    </span>
+                                                </span>
+                                            </AccordionTrigger>
+                                            <AccordionContent className="max-h-80 overflow-y-auto px-2">
+                                                <Liste className="mx-0">
+                                                    {groupe.lignes.map(
+                                                        ({
+                                                            equipement,
+                                                            index,
+                                                        }) => (
+                                                            <LigneEquipement
+                                                                key={`${equipement.nom}-${index}`}
+                                                                equipement={
+                                                                    equipement
+                                                                }
+                                                                signaler={() =>
+                                                                    signaler(
+                                                                        index,
+                                                                    )
+                                                                }
+                                                            />
+                                                        ),
+                                                    )}
+                                                </Liste>
+                                            </AccordionContent>
+                                        </AccordionItem>
                                     ),
                                 )}
-                            </Liste>
+                            </Accordion>
                         )}
                         {nbAbimes > 0 && (
                             <Notice

@@ -4,17 +4,20 @@ namespace App\Services;
 
 use App\Models\AssignationChambre;
 use App\Models\Chambre;
+use App\Models\EquipementBase;
 use App\Models\Etudiant;
 use App\Models\OrdreTravail;
 use Illuminate\Support\Collection;
 
 /**
  * Props de la page React « Ma chambre » de l'espace étudiant (Etudiant/MaChambre).
- * Chambre de l'assignation confirmée (active, sinon la prochaine), équipements affectés,
- * colocataires et derniers signalements. Seules les valeurs affichées sont envoyées, déjà formatées.
+ * Chambre de l'assignation confirmée (active, sinon la prochaine), équipements (de base du type de chambre puis
+ * affectés), colocataires et derniers signalements. Seules les valeurs affichées sont envoyées, déjà formatées.
  */
 class EtudiantChambre
 {
+    public function __construct(private EquipementsChambreEdl $equipementsFournis) {}
+
     /** États des affectations d'équipement (EquipmentAllocationController) : libellé et variante du badge. */
     private const ETATS_EQUIPEMENT = [
         'bon' => ['Bon état', 'success'],
@@ -90,10 +93,30 @@ class EtudiantChambre
             'fin' => $assignation->date_fin ? formatDateFr($assignation->date_fin->format('Y-m-d'), true) : null,
             // Entrée future : la chambre est attribuée mais l'étudiant n'y réside pas encore.
             'aVenir' => $entree !== null && $entree->isFuture(),
-            'equipements' => $this->equipements($chambre),
+            'equipements' => $this->equipementsDeLaChambre($chambre),
             'colocataires' => $colocataires->all(),
             'signalements' => $this->signalements((string) $assignation->etudiant_id),
         ];
+    }
+
+    /**
+     * Équipements de base du type de chambre (`base`, sans état ni quantité suivis, par catégorie comme dans l'état
+     * des lieux : EquipementsChambreEdl) qui ne sont pas aussi affectés depuis le stock, puis les affectations actives.
+     *
+     * @return list<array{id: ?string, nom: string, quantite: int, etat: ?string, ton: string, base?: true}>
+     */
+    private function equipementsDeLaChambre(Chambre $chambre): array
+    {
+        $affectations = collect($this->equipements($chambre));
+        $affectes = $affectations->mapWithKeys(fn (array $e) => [EquipementBase::cle($e['nom']) => true]);
+        $deBase = collect(EquipementBase::coches($chambre->typeChambre?->equipement))
+            ->mapWithKeys(fn (string $libelle) => [EquipementBase::cle($libelle) => true]);
+
+        return collect($this->equipementsFournis->pourChambre($chambre))
+            ->filter(fn (array $e) => isset($deBase[EquipementBase::cle($e['libelle'])]) && ! isset($affectes[EquipementBase::cle($e['libelle'])]))
+            ->map(fn (array $e) => ['id' => null, 'nom' => ucfirst($e['libelle']), 'quantite' => 1, 'etat' => null, 'ton' => 'neutral', 'base' => true])
+            ->concat($affectations)
+            ->values()->all();
     }
 
     /**
@@ -135,7 +158,6 @@ class EtudiantChambre
 
         return $defaults->concat($affectations)->values()->all();
     }
-
 
     /** Autres occupants confirmés et actifs de la même chambre. */
     private function colocataires(AssignationChambre $assignation): Collection

@@ -62,6 +62,23 @@ class EquipementsPageTest extends TestCase
         $this->assertNull($data['equipements']['data'][0]['urls']['destroy']);
     }
 
+    public function test_onglet_des_types_d_equipement(): void
+    {
+        DB::table('type_equipement')->insert(['id_type_equipement' => 'vide', 'name' => 'Cuisine']);
+        $data = $this->page(['onglet' => 'types']);
+
+        $this->assertSame('types', $data['onglet']);
+        $this->assertSame('equipements', $this->page([])['onglet']);
+        $types = collect($data['typesEquipement'])->keyBy('id');
+        $this->assertSame(['Cuisine', 'Literie', 'Mobilier'], collect($data['typesEquipement'])->pluck('name')->all());
+        $this->assertSame(2, $types['lit']['equipements']);
+        $this->assertSame(11, $types['mob']['equipements']);
+        $this->assertSame(0, $types['vide']['equipements']);
+        // Sans admin connecté, aucune action n'est proposée.
+        $this->assertNull($types['lit']['urls']['update']);
+        $this->assertNull($data['urls']['storeType']);
+    }
+
     public function test_filtres_statut_type_et_recherche_sans_accents(): void
     {
         $this->assertSame(['Oreiller'], array_column($this->page(['statut' => 'faible'])['equipements']['data'], 'name'));

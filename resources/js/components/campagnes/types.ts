@@ -3,6 +3,8 @@ import type { EtatCriteres, Volet } from './criteres';
 
 export type StatutCampagne = 'active' | 'planifier' | 'terminer';
 export type FiltreCampagne = 'tous' | StatutCampagne;
+/** Filtre par état de la campagne (échéance des contrats) ; vide : tous les états. */
+export type FiltreCloture = '' | 'en_cours' | 'cloturee';
 
 export const NIVEAUX = {
     L1: 'Licence 1',
@@ -43,6 +45,12 @@ export const CONDITIONS = [
 
 export type Condition = (typeof TYPES_ADMISSION)[number]['name'] | (typeof CONDITIONS)[number]['name'];
 
+/** État de la campagne, d'après l'échéance des contrats (distinct de la période de dépôt). */
+export const ETATS_CAMPAGNE = {
+    en_cours: { label: 'En cours', variant: 'info' },
+    cloturee: { label: 'Clôturée', variant: 'neutral' },
+} as const;
+
 export const STATUTS_CAMPAGNE: Record<StatutCampagne, { label: string; variant: 'success' | 'info' | 'neutral' }> = {
     active: { label: 'Active', variant: 'success' },
     planifier: { label: 'Planifiée', variant: 'info' },
@@ -58,6 +66,14 @@ export type CampagneItem = {
     statut: StatutCampagne | string | null;
     periode_debut: string | null;
     periode_fin: string | null;
+    /** Échéance des contrats (fin de l'occupation des chambres) ; null pour une campagne antérieure non renseignée. */
+    date_echeance_contrat: string | null;
+    /** Campagne clôturée depuis la liste ou échéance des contrats dépassée (en cours sinon). */
+    cloturee: boolean;
+    /** Clôture depuis la liste (fin des séjours) : date, motif et libérations de chambre enregistrées ; null sinon. */
+    cloture: { date: string; motif: string; liberations: number } | null;
+    /** Résidents en séjour au titre de la campagne (libérations enregistrées à la clôture). */
+    sejours_actifs: number;
     /** Date de la validation automatique en lot ; null = chaque dossier est décidé dès sa réception. */
     date_validation_auto: string | null;
     /** Lien « Faire une demande d'hébergement » masqué sur la page de connexion étudiant (dates inchangées). */
@@ -90,6 +106,8 @@ export type CampagneItem = {
         suspendre: string | null;
         /** Reprise d'une campagne suspendue (PATCH). */
         reprendre: string | null;
+        /** Clôture : fin des séjours (PATCH `motif`, `date_sortie_prevue`) ; null avant la fin des dépôts, après la clôture ou sans droit. */
+        cloturer: string | null;
     };
 };
 
@@ -97,10 +115,12 @@ export type CampagnesProps = {
     campagnes: Paginated<CampagneItem>;
     stats: { active: number; planifier: number; terminer: number; total: number };
     etat: FiltreCampagne;
-    /** Recherche (libellé, année, description) et année universitaire, appliquées côté serveur. */
-    filters: { q: string; annee: string };
+    /** Recherche (libellé, année, description), année universitaire et état de la campagne, appliqués côté serveur. */
+    filters: { q: string; annee: string; cloture: FiltreCloture };
     /** Années universitaires des campagnes existantes, la plus récente d'abord. */
     annees: string[];
+    /** Motifs de clôture proposés (paramètres de clôture des départs) ; saisie libre possible. */
+    motifsCloture: string[];
     urls: {
         hebergement: string;
         admissions: string | null;
@@ -139,6 +159,8 @@ export type CampagneFormValues = {
     description: string;
     periode_debut: string;
     periode_fin: string;
+    /** Échéance des contrats : la campagne est clôturée le lendemain. */
+    date_echeance_contrat: string;
     residences: string[];
     documents: string[];
 };

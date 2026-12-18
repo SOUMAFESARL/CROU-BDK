@@ -16,6 +16,7 @@ use App\Repositories\Interfaces\DocumentEtudiantRepositoryInterface;
 use App\Repositories\Interfaces\EtudiantRepositoryInterface;
 use App\Http\Services\CampagneValidationService;
 use App\Models\Campagne;
+use App\Models\MotifCloture;
 use App\Services\AdminAccess;
 use App\Services\AdmissionPermissions;
 use Illuminate\Support\Facades\DB;
@@ -1956,13 +1957,16 @@ class CampagnesAdmissionController extends Controller
         // En cas d'erreur, le service renvoie une liste vide (et le dépôt une chaîne) : la page reste affichable.
         $campagnes = $result['data']['campagnes'] instanceof EloquentCollection ? $result['data']['campagnes'] : new EloquentCollection();
         // Recherche (libellé, année, description) et filtre par année universitaire, appliqués avant la pagination.
-        // Le statut est filtré par le segment `{etat}` de l'URL (indicateurs et liste « Statut »).
+        // La période de dépôt est filtrée par le segment `{etat}` de l'URL (indicateurs et liste « Période de dépôt »).
         $annees = Campagne::query()->whereNotNull('annee_campagne')->where('annee_campagne', '!=', '')
             ->distinct()->orderByDesc('annee_campagne')->pluck('annee_campagne')->map(fn ($annee) => (string) $annee)->values();
         $recherche = trim((string) $request->query('q', ''));
         $annee = (string) $request->query('annee', '');
         $annee = $annees->contains($annee) ? $annee : '';
-        $campagnes = $this->rechercherCampagnes($campagnes, $recherche, $annee);
+        // État de la campagne d'après l'échéance des contrats (`en_cours` / `cloturee`), vide : tous les états.
+        $cloture = (string) $request->query('cloture', '');
+        $cloture = in_array($cloture, ['en_cours', 'cloturee'], true) ? $cloture : '';
+        $campagnes = $this->rechercherCampagnes($campagnes, $recherche, $annee, $cloture);
         $campagnes->loadMissing('residences.cites.batiment.chambresDisponibles');
         $page = LengthAwarePaginator::resolveCurrentPage();
         $admin = $request->user('admin');
@@ -1974,16 +1978,19 @@ class CampagnesAdmissionController extends Controller
         $etatsCriteres = $criteres->etats($pageCampagnes->map(fn (Campagne $campagne) => (string) $campagne->id_campagne)->values()->all());
         $lien = fn (string $route, Campagne $campagne) => $access->allows($admin, $route) ? route($route, $campagne->id_campagne) : null;
         $voirCriteres = $vueCriteres->visible($admin);
+        // Résidents en séjour au titre de chaque campagne de la page (libérations enregistrées par « Clôturer »).
+        $sejoursActifs = $this->campagneService->sejoursActifs($pageCampagnes->map(fn (Campagne $campagne) => (string) $campagne->id_campagne)->values()->all());
 
         return Inertia::render('Admin/Hebergement/Campagnes/Index', [
             'campagnes' => (new LengthAwarePaginator(
-                $pageCampagnes->map(function (Campagne $campagne) use ($lien, $admin, $criteres, $vueCriteres, $voirCriteres, $etatsCriteres) {
+                $pageCampagnes->map(function (Campagne $campagne) use ($lien, $admin, $criteres, $vueCriteres, $voirCriteres, $etatsCriteres, $sejoursActifs) {
                     // Un état et un lien par volet ouvert par la campagne (null pour un volet fermé).
                     $volets = $criteres->volets($campagne);
                     $parVolet = fn (callable $valeur) => collect($volets)->map(fn (bool $ouvert, string $volet) => $ouvert ? $valeur($volet) : null)->all();
 
                     return $this->campagneListe($campagne) + [
                         'criteres_etat' => $parVolet(fn (string $volet) => $etatsCriteres[(string) $campagne->id_campagne][$volet]),
+                        'sejours_actifs' => $sejoursActifs[(string) $campagne->id_campagne] ?? 0,
                         'urls' => [
                             'edit' => $lien('admin.hebergement.campagnes_admission.edit_campagne', $campagne),
                             'destroy' => $lien('admin.hebergement.campagnes_admission.destroy_campagne', $campagne),
@@ -1992,6 +1999,8 @@ class CampagnesAdmissionController extends Controller
                             'suspendre' => !$campagne->estSuspendue() && ($campagne->periode_fin === null || ! $campagne->clotureDepassee())
                                 ? $lien('admin.hebergement.campagnes_admission.suspendre_campagne', $campagne) : null,
                             'reprendre' => $campagne->estSuspendue() ? $lien('admin.hebergement.campagnes_admission.reprendre_campagne', $campagne) : null,
+                            // Clôture (fin des séjours) une fois la période de dépôt terminée, une seule fois.
+                            'cloturer' => CampagneService::peutCloturer($campagne) ? $lien('admin.hebergement.campagnes_admission.cloturer_campagne', $campagne) : null,
                             'criteres' => $voirCriteres ? $vueCriteres->lienPage($admin, $campagne) : null,
                         ],
                     ];
@@ -2003,8 +2012,10 @@ class CampagnesAdmissionController extends Controller
             )),
             'stats' => $result['data']['stats'],
             'etat' => $etat,
-            'filters' => ['q' => $recherche, 'annee' => $annee],
+            'filters' => ['q' => $recherche, 'annee' => $annee, 'cloture' => $cloture],
             'annees' => $annees,
+            // Motifs proposés à la clôture d'une campagne (paramètres de clôture des départs) ; saisie libre possible.
+            'motifsCloture' => Schema::hasTable('motifs_cloture') ? MotifCloture::orderBy('libelle')->pluck('libelle')->values() : [],
             'urls' => [
                 'hebergement' => route('admin.hebergement.index'),
                 'admissions' => $permissions->demandesUrl($admin),
@@ -2012,11 +2023,12 @@ class CampagnesAdmissionController extends Controller
                 'definitives' => $permissions->url($admin, 'definitives'),
                 'create' => $url('admin.hebergement.campagnes_admission.create_campagne'),
                 'filtres' => collect(self::FILTRES_CAMPAGNE)
-                    // Changer de statut conserve la recherche et l'année universitaire en cours.
+                    // Changer de statut conserve la recherche, l'année universitaire et l'état de la campagne en cours.
                     ->mapWithKeys(fn ($filtre) => [$filtre => route('admin.hebergement.campagnes_admission.campagnes', array_filter([
                         'etat' => $filtre,
                         'q' => $recherche,
                         'annee' => $annee,
+                        'cloture' => $cloture,
                     ], fn ($valeur) => $valeur !== ''))]),
             ],
         ]);
@@ -2024,10 +2036,15 @@ class CampagnesAdmissionController extends Controller
 
     /**
      * Recherche insensible à la casse dans le libellé, l'année et la description,
-     * puis filtre sur l'année universitaire (`annee_campagne`, valeur exacte). L'ordre du dépôt est conservé.
+     * puis filtre sur l'année universitaire (`annee_campagne`, valeur exacte) et l'état de la campagne (`en_cours` /
+     * `cloturee`, d'après l'échéance des contrats). L'ordre du dépôt est conservé.
      */
-    private function rechercherCampagnes(EloquentCollection $campagnes, string $recherche, string $annee): EloquentCollection
+    private function rechercherCampagnes(EloquentCollection $campagnes, string $recherche, string $annee, string $cloture = ''): EloquentCollection
     {
+        if ($cloture !== '') {
+            $campagnes = $campagnes->filter(fn (Campagne $campagne) => $campagne->estCloturee() === ($cloture === 'cloturee'));
+        }
+
         if ($annee !== '') {
             $campagnes = $campagnes->filter(fn (Campagne $campagne) => (string) $campagne->annee_campagne === $annee);
         }
@@ -2074,6 +2091,7 @@ class CampagnesAdmissionController extends Controller
                 'description' => (string) $campagne->description,
                 'periode_debut' => $date($campagne->periode_debut),
                 'periode_fin' => $date($campagne->periode_fin),
+                'date_echeance_contrat' => $date($campagne->date_echeance_contrat),
                 'residences' => $citeIds,
                 'documents' => $documentIds,
             ],
@@ -2220,6 +2238,42 @@ class CampagnesAdmissionController extends Controller
         return back()->with('success', 'La campagne a repris. Le lien de la page de connexion suit de nouveau la période d’admission.');
     }
 
+    /**
+     * Clôture la campagne : fin des séjours (une libération de chambre par résident en séjour au titre de la campagne,
+     * l'état des lieux de sortie clôt ensuite chaque séjour). Motif obligatoire.
+     */
+    public function cloturerCampagne(Request $request, string $id): RedirectResponse
+    {
+        $donnees = $request->validate([
+            'motif' => ['required', 'string', 'max:100'],
+            'date_sortie_prevue' => ['required', 'date', 'after_or_equal:today'],
+        ], [
+            'motif.required' => 'Indiquez le motif de la clôture.',
+            'motif.string' => 'Le motif de la clôture n’est pas valide.',
+            'motif.max' => 'Le motif ne doit pas dépasser 100 caractères.',
+            'date_sortie_prevue.required' => 'Indiquez la date de sortie prévue.',
+            'date_sortie_prevue.date' => 'La date de sortie prévue n’est pas valide.',
+            'date_sortie_prevue.after_or_equal' => 'La date de sortie prévue ne peut pas précéder la date du jour.',
+        ]);
+        if (MotifCloture::nettoyer($donnees['motif']) === '') {
+            throw ValidationException::withMessages(['motif' => 'Indiquez le motif de la clôture.']);
+        }
+
+        try {
+            $resultat = $this->campagneService->cloturerCampagne($id, $donnees['motif'], $donnees['date_sortie_prevue'], $request->user('admin')?->id_user);
+        } catch (ValidationException $e) {
+            return back()->with('error', collect($e->errors())->flatten()->first());
+        }
+
+        $nombre = $resultat['liberations'];
+
+        return back()->with('success', 'Campagne clôturée. '.match (true) {
+            $nombre === 0 => 'Aucun résident n’était en séjour au titre de cette campagne.',
+            $nombre === 1 => 'Une libération de chambre est enregistrée : l’état des lieux de sortie peut être réalisé.',
+            default => "{$nombre} libérations de chambre sont enregistrées : les états des lieux de sortie peuvent être réalisés.",
+        });
+    }
+
     /** Ligne de la liste des campagnes, avec tout ce qu'affiche le panneau de détail. */
     private function campagneListe(Campagne $campagne): array
     {
@@ -2237,6 +2291,9 @@ class CampagnesAdmissionController extends Controller
             'statut' => $campagne->statut,
             'periode_debut' => $date($campagne->periode_debut),
             'periode_fin' => $date($campagne->periode_fin),
+            // Échéance des contrats : la campagne est clôturée une fois cette date passée (en cours sinon).
+            'date_echeance_contrat' => $date($campagne->date_echeance_contrat),
+            'cloturee' => $campagne->estCloturee(),
             // null : chaque dossier est décidé par le barème dès sa réception.
             'date_validation_auto' => $date($campagne->date_validation_auto),
             // Lien « Faire une demande d'hébergement » masqué sur la page de connexion (dates inchangées).
@@ -2247,6 +2304,12 @@ class CampagnesAdmissionController extends Controller
                 'motif' => (string) $campagne->motif_suspension,
             ] : null,
             // Terminaison avant la date de clôture prévue (publication des listes définitives) ; null sinon.
+            // Clôture depuis la liste (fin des séjours) ; null sinon.
+            'cloture' => $campagne->cloturee_at ? [
+                'date' => $campagne->cloturee_at->toDateString(),
+                'motif' => (string) $campagne->motif_cloture,
+                'liberations' => (int) $campagne->sejours_clotures,
+            ] : null,
             'terminaison' => $campagne->terminee_at ? [
                 'date' => $campagne->terminee_at->toDateString(),
                 'motif' => (string) $campagne->motif_terminaison,

@@ -17,12 +17,15 @@ use App\Repositories\Interfaces\EtatDesLieuxRepositoryInterface;
  * et ce que l'étudiant peut encore y faire : saisir ou modifier l'entrée tant que le CROU ne l'a pas signée,
  * signer la sortie établie par le CROU. Les règles sont revérifiées par dashboardController::storeEdl / updateEdl.
  * `historique` : tous ses constats (toutes chambres), du plus récent au plus ancien, pour la liste de la page.
+ * `equipements` : équipements fournis avec la chambre, ceux de son type puis ceux affectés ensuite (EquipementsChambreEdl),
+ * qui structurent la saisie de l'entrée.
  */
 class EtudiantEtatDesLieux
 {
     public function __construct(
         private EtudiantChambre $chambres,
         private EtatDesLieuxRepositoryInterface $etatsDesLieux,
+        private EquipementsChambreEdl $equipements,
     ) {}
 
     public function props(Etudiant $etudiant): array
@@ -44,6 +47,7 @@ class EtudiantEtatDesLieux
                 'batiment' => $chambre->batiment?->name,
                 'numero' => $chambre->numero_chambre ?: $chambre->code_chambre,
             ] : null,
+            'equipements' => $this->equipements->pourChambre($chambre),
             'entree' => $entree ? $this->constat($entree) : null,
             'sortie' => $sortie ? $this->constat($sortie) : null,
             'historique' => EtatDesLieux::with(['pieces.elements', 'pieces.images', 'chambre', 'cite', 'batiment'])

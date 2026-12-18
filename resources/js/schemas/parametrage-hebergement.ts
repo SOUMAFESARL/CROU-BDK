@@ -57,6 +57,20 @@ export const typeChambreSchema = z.object({
 });
 export type TypeChambreValeurs = z.infer<typeof typeChambreSchema>;
 
+/** `TypeChambreController::storeEquipement/updateEquipement` : équipement de base proposé dans le formulaire des types de chambre. */
+export const equipementBaseSchema = z.object({
+    // Facultative : '' = sans catégorie.
+    categorie_id: z.string(),
+    libelle: z.string().trim().min(1, 'Renseignez le libellé de l’équipement.').max(100, 'Le libellé ne doit pas dépasser 100 caractères.'),
+});
+export type EquipementBaseValeurs = z.infer<typeof equipementBaseSchema>;
+
+/** `TypeChambreController::storeCategorie/updateCategorie` : catégorie d'équipements de base. */
+export const categorieEquipementSchema = z.object({
+    libelle: z.string().trim().min(1, 'Renseignez le nom de la catégorie.').max(100, 'Le nom ne doit pas dépasser 100 caractères.'),
+});
+export type CategorieEquipementValeurs = z.infer<typeof categorieEquipementSchema>;
+
 /** `documentController::store/update`. */
 export const documentSchema = z.object({
     name: z.string().trim().min(1, 'Renseignez le nom du document.').max(100, 'Le nom ne doit pas dépasser 100 caractères.'),

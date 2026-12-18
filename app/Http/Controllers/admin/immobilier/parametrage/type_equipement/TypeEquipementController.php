@@ -4,46 +4,18 @@ namespace App\Http\Controllers\admin\immobilier\parametrage\type_equipement;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
-use App\Http\Controllers\admin\immobilier\parametrage\ReferentielInertia;
 use App\Models\Equipement;
 use App\Models\TypeEquipement;
-use Inertia\Inertia;
 
 class TypeEquipementController extends Controller
 {
-    use ReferentielInertia;
-
     /**
-     * Afficher la liste des types d'équipements
+     * Les types d'équipement se gèrent dans l'onglet « Types d'équipement » de « Gestion de stocks »
+     * (`EquipementController::index`, `?onglet=types`) : l'ancienne adresse y mène.
      */
-    public function index(Request $request)
+    public function index()
     {
-        $url = $this->urlSiAutorise($request);
-        $query = TypeEquipement::query()->orderBy('name');
-        $q = $this->rechercher($request, $query);
-        $equipements = Equipement::query()->selectRaw('type_equipement_id, count(*) as total')->groupBy('type_equipement_id')->pluck('total', 'type_equipement_id');
-        $total = TypeEquipement::count();
-        $utilises = TypeEquipement::pluck('id_type_equipement')->filter(fn ($id) => ($equipements[$id] ?? 0) > 0)->count();
-
-        return Inertia::render('Admin/Hebergement/Parametrage/TypesEquipement', [
-            'types' => $query->paginate(10)->withQueryString()->through(fn (TypeEquipement $type) => [
-                'id' => (string) $type->id_type_equipement,
-                'name' => $type->name,
-                'description' => $type->description,
-                'equipements' => (int) ($equipements[$type->id_type_equipement] ?? 0),
-                'urls' => [
-                    'update' => $url('admin.hebergement.parametrage-herb.type-equipement.update', $type->id_type_equipement),
-                    'destroy' => $url('admin.hebergement.parametrage-herb.type-equipement.destroy', $type->id_type_equipement),
-                ],
-            ]),
-            'stats' => ['total' => $total, 'utilises' => $utilises, 'inutilises' => $total - $utilises],
-            'filters' => ['q' => $q],
-            'urls' => [
-                'index' => route('admin.hebergement.parametrage-herb.type-equipement.index'),
-                'store' => $url('admin.hebergement.parametrage-herb.type-equipement.store'),
-                'equipements' => $url('admin.hebergement.equipements.index'),
-            ],
-        ]);
+        return redirect()->route('admin.hebergement.equipements.index', ['onglet' => 'types']);
     }
 
     /**
@@ -84,6 +56,10 @@ class TypeEquipementController extends Controller
     public function destroy($id)
     {
         $type_equipement = TypeEquipement::findOrFail($id);
+        $utilisations = Equipement::where('type_equipement_id', $type_equipement->id_type_equipement)->count();
+        if ($utilisations > 0) {
+            return back()->with('error', "Ce type est utilisé par {$utilisations} équipement(s) du catalogue : choisissez-leur un autre type avant de le supprimer.");
+        }
         $type_equipement->delete();
 
         return back()->with('success', 'Type d\'équipement supprimé avec succès !');

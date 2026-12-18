@@ -130,3 +130,15 @@ export const parametresSchema = z
 export type Parametres = z.infer<typeof parametresSchema>;
 
 export const enEntier = (valeur: string) => Number(valeur.replace(/\D/g, '') || 0);
+
+/** `DepartureSettingController::storeMotif/updateMotif` : motif de clôture proposé dans « Libérer chambre ». */
+export const motifClotureSchema = z.object({
+    libelle: z.string().trim().min(1, 'Renseignez le libellé du motif.').max(100, 'Le libellé ne doit pas dépasser 100 caractères.'),
+});
+export type MotifClotureValeurs = z.infer<typeof motifClotureSchema>;
+
+/** `DepartureSettingController::destroyMotif` : le motif de la suppression est obligatoire. */
+export const suppressionMotifClotureSchema = z.object({
+    motif_suppression: z.string().trim().min(1, 'Indiquez le motif de la suppression.').max(2000, 'Le motif de la suppression ne doit pas dépasser 2000 caractères.'),
+});
+export type SuppressionMotifCloture = z.infer<typeof suppressionMotifClotureSchema>;

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use Exception;
 use App\Models\Campagne;
 use App\Models\DocumentCampagne;
+use App\Models\MotifCloture;
 use App\Models\ResidenceCampagne;
 use Illuminate\Validation\ValidationException;
 
@@ -258,6 +259,70 @@ class CampagneService
         $this->campagneRepository->update($campagne->id_campagne, ['suspendue_at' => null, 'motif_suspension' => null, 'suspendue_par' => null]);
 
         return $campagne->fresh();
+    }
+
+    /**
+     * Résidents en séjour pour la campagne (un séjour par résident, le plus récent), par campagne.
+     *
+     * @param  list<string>  $campagneIds
+     * @return array<string, int>
+     */
+    public function sejoursActifs(array $campagneIds): array
+    {
+        if ($campagneIds === []) {
+            return [];
+        }
+
+        return \App\Models\AssignationChambre::actives()->whereIn('campagne_id', $campagneIds)
+            ->selectRaw('campagne_id, count(distinct etudiant_id) as total')->groupBy('campagne_id')
+            ->pluck('total', 'campagne_id')->map(fn ($total) => (int) $total)->all();
+    }
+
+    /** Clôture proposée : pas encore clôturée depuis la liste, et période de dépôt terminée (plus aucune demande attendue). */
+    public static function peutCloturer(Campagne $campagne): bool
+    {
+        return ! $campagne->estClotureeManuellement() && $campagne->clotureDepassee();
+    }
+
+    /**
+     * Clôture une campagne : fin des séjours de la campagne. Une libération de chambre (demande de sortie approuvée
+     * d'office, voir `LiberationChambres`) est enregistrée pour chaque résident en séjour au titre de la campagne ;
+     * l'état des lieux de sortie clôt ensuite chaque séjour. Motif obligatoire, ajouté aux motifs de clôture s'il est
+     * nouveau. La campagne est clôturée dès cet instant, même avant l'échéance des contrats.
+     *
+     * @return array{campagne: Campagne, liberations: int}
+     */
+    public function cloturerCampagne(string $id, string $motif, string $dateSortie, ?string $auteur = null): array
+    {
+        return DB::transaction(function () use ($id, $motif, $dateSortie, $auteur) {
+            $campagne = Campagne::whereKey($id)->lockForUpdate()->first();
+            if (! $campagne) {
+                throw ValidationException::withMessages(['campagne' => 'Campagne introuvable ou déjà supprimée.']);
+            }
+            if ($campagne->estClotureeManuellement()) {
+                throw ValidationException::withMessages(['campagne' => 'Cette campagne est déjà clôturée.']);
+            }
+            if (! $campagne->clotureDepassee()) {
+                throw ValidationException::withMessages(['campagne' => 'La période de dépôt de cette campagne n’est pas terminée : elle ne peut pas encore être clôturée.']);
+            }
+
+            $sejours = \App\Models\AssignationChambre::actives()->where('campagne_id', $campagne->id_campagne)
+                ->orderByDesc('date_assignation')->get()->unique('etudiant_id')->values();
+            $liberations = app(LiberationChambres::class)->liberer($sejours, [
+                'date_sortie_prevue' => $dateSortie,
+                'motif' => $motif,
+                'observations' => 'Clôture de la campagne « '.($campagne->libelle ?: $campagne->annee_campagne).' ».',
+            ], $auteur);
+
+            $campagne->update([
+                'cloturee_at' => now(),
+                'motif_cloture' => MotifCloture::nettoyer($motif),
+                'cloturee_par' => $auteur,
+                'sejours_clotures' => $liberations,
+            ]);
+
+            return ['campagne' => $campagne->fresh(), 'liberations' => $liberations];
+        });
     }
 
     /** Remplace les résidences de la campagne par la sélection (ajouts et retraits uniquement). */

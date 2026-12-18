@@ -22,6 +22,8 @@ class CampagneRequest extends FormRequest
             'description' => 'nullable|string|max:1000',
             'periode_debut' => 'required|date|before:periode_fin',
             'periode_fin' => 'required|date|after:periode_debut',
+            // Fin de l'occupation des chambres : la campagne est clôturée le lendemain.
+            'date_echeance_contrat' => 'required|date|after:periode_fin',
             'residences' => 'required|array|min:1',
             'residences.*' => 'exists:cite,id_cite',
             'documents' => 'sometimes|array',
@@ -41,6 +43,9 @@ class CampagneRequest extends FormRequest
             'description.max' => 'La description ne doit pas dépasser 1 000 caractères',
             'periode_debut.required' => 'La date de début est obligatoire',
             'periode_fin.required' => 'La date de fin est obligatoire',
+            'date_echeance_contrat.required' => 'La date d\'échéance des contrats est obligatoire',
+            'date_echeance_contrat.date' => 'La date d\'échéance des contrats n\'est pas valide',
+            'date_echeance_contrat.after' => 'L\'échéance des contrats doit être postérieure à la clôture des dépôts',
             'residences.required' => 'Veuillez sélectionner au moins une cité',
             'residences.min' => 'Veuillez sélectionner au moins une cité',
         ];

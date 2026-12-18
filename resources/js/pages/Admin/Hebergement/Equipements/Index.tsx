@@ -8,6 +8,7 @@ import { DataTable, type DataTableColumn } from '@/components/data-table/data-ta
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { EquipementThumb, StockBadge } from '@/components/equipements/stock-badge';
 import { MouvementDialog } from '@/components/equipements/mouvement-dialog';
+import { TypesEquipement, type TypeEquipementLigne } from '@/components/equipements/types-equipement';
 import { STATUTS_STOCK, tauxStock, type EquipementItem, type StatutStock, type TypeEquipement } from '@/components/equipements/types';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
@@ -22,6 +23,7 @@ import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { envoyer } from '@/lib/inertia-form';
 import { symboleDevise } from '@/lib/systeme';
@@ -39,6 +41,9 @@ type Props = {
     chambres: { value: string; label: string }[];
     filters: { statut: Filtre; q: string; type: string };
     types: TypeEquipement[];
+    /** Onglet « Types d'équipement » : familles de matériel du catalogue. */
+    typesEquipement: TypeEquipementLigne[];
+    onglet: 'equipements' | 'types';
     urls: {
         index: string;
         pdf: string | null;
@@ -54,10 +59,10 @@ type Props = {
 const TOUS_TYPES = '__tous__';
 
 /** Catalogue du matériel en magasin (remplace `equipements/index.blade.php` et son script). */
-export default function EquipementsIndex({ equipements, stats, stockTotal, filters, types, urls, canAllocate, chambres }: Props) {
+export default function EquipementsIndex({ equipements, stats, stockTotal, filters, types, typesEquipement, onglet: ongletInitial, urls, canAllocate, chambres }: Props) {
+    const [onglet, setOnglet] = useState<string>(ongletInitial);
     const [recherche, setRecherche] = useState(filters.q);
     const [creation, setCreation] = useState(false);
-    const [nouveauType, setNouveauType] = useState(false);
     const [mouvement, setMouvement] = useState<Ligne | null>(null);
     const [edition, setEdition] = useState<Ligne | null>(null);
     const [suppression, setSuppression] = useState<Ligne | null>(null);
@@ -83,6 +88,15 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
         return () => clearTimeout(minuteur);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recherche]);
+
+    // L'onglet est conservé dans l'adresse (retour sur le même onglet après un rechargement).
+    const changerOnglet = (valeur: string) => {
+        setOnglet(valeur);
+        const adresse = new URL(window.location.href);
+        if (valeur === 'types') adresse.searchParams.set('onglet', 'types');
+        else adresse.searchParams.delete('onglet');
+        window.history.replaceState(window.history.state, '', adresse.toString());
+    };
 
     const filtresActifs = filters.q !== '' || filters.type !== '' || filters.statut !== 'tous';
 
@@ -145,7 +159,8 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
                 title="Gestion de stocks"
                 description="Catalogue du matériel en magasin : stock disponible, seuils d’alerte et mouvements d’entrée ou de sortie."
                 actions={
-                    (urls.pdf || urls.affectations || urls.storeType || urls.store) && (
+                    onglet === 'equipements' &&
+                    (urls.pdf || urls.affectations || urls.store) && (
                         <>
                             {urls.pdf && (
                                 <a href={urls.pdf} className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-medium text-primary hover:bg-soft">
@@ -159,12 +174,6 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
                                     Affectations au parc
                                 </a>
                             )}
-                            {urls.storeType && (
-                                <Button variant="secondary" size="sm" className="h-10 px-4" onClick={() => setNouveauType(true)}>
-                                    <Tag {...ICON} aria-hidden />
-                                    Nouveau type
-                                </Button>
-                            )}
                             {urls.store && (
                                 <Button size="sm" className="h-10 px-4" onClick={() => setCreation(true)}>
                                     <Plus {...ICON} aria-hidden />
@@ -176,80 +185,96 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
                 }
             />
 
-            <KpiFilters
-                label="Filtrer les équipements par statut de stock"
-                active={filters.statut}
-                items={[
-                    { key: 'tous', label: 'Tous les équipements', value: nombre(stats.tous), tone: 'blue', href: urls.filtres.tous, extra: `${nombre(stockTotal)} unité(s) en magasin` },
-                    { key: 'disponible', label: 'Stock suffisant', value: nombre(stats.disponible), tone: 'green', href: urls.filtres.disponible },
-                    { key: 'faible', label: 'Stock faible', value: nombre(stats.faible), tone: 'amber', href: urls.filtres.faible },
-                    { key: 'rupture', label: 'En rupture', value: nombre(stats.rupture), tone: 'plum', href: urls.filtres.rupture },
-                ]}
-            />
+            <Tabs value={onglet} onValueChange={changerOnglet}>
+                <TabsList aria-label="Gestion de stocks">
+                    <TabsTrigger value="equipements">
+                        <Package {...ICON} aria-hidden /> Catalogue des équipements
+                    </TabsTrigger>
+                    <TabsTrigger value="types">
+                        <Tag {...ICON} aria-hidden /> Types d’équipement
+                    </TabsTrigger>
+                </TabsList>
 
-            <section className="mt-6">
-                <div className="mb-3 flex items-baseline justify-between gap-3">
-                    <h2 className="text-base font-medium text-gray-900">Catalogue &amp; disponibilités</h2>
-                    <span className="text-sm text-muted">{equipements.total} équipement(s)</span>
-                </div>
-                <DataTable
-                    columns={colonnes}
-                    data={equipements}
-                    rowKey={(ligne) => ligne.id}
-                    toolbar={
-                        <>
-                            <div className="w-full sm:max-w-xs">
-                                <Input
-                                    type="search"
-                                    value={recherche}
-                                    onChange={(event) => setRecherche(event.target.value)}
-                                    placeholder="Rechercher un équipement…"
-                                    aria-label="Rechercher un équipement"
-                                    icon={<Search />}
-                                    className="h-10"
-                                />
-                            </div>
-                            <div className="w-full sm:w-56">
-                                <Select value={filters.type || TOUS_TYPES} onValueChange={(valeur) => filtrer({ type: valeur === TOUS_TYPES ? '' : valeur })}>
-                                    <SelectTrigger className="h-10" aria-label="Type d’équipement">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value={TOUS_TYPES}>Tous les types</SelectItem>
-                                        {types.map((type) => (
-                                            <SelectItem key={type.id} value={type.id}>
-                                                {type.name}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                            {filtresActifs && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-10"
-                                    onClick={() => {
-                                        setRecherche('');
-                                        router.get(urls.index, {}, { preserveScroll: true, replace: true });
-                                    }}
-                                >
-                                    Réinitialiser
-                                </Button>
-                            )}
-                        </>
-                    }
-                    emptyMessage={
-                        <span className="flex flex-col items-center gap-2">
-                            <Package {...ICON} aria-hidden />
-                            {filtresActifs ? 'Aucun équipement ne correspond à ces critères.' : 'Aucun équipement enregistré pour le moment.'}
-                        </span>
-                    }
-                />
-            </section>
+                <TabsContent value="equipements">
+                    <KpiFilters
+                        label="Filtrer les équipements par statut de stock"
+                        active={filters.statut}
+                        items={[
+                            { key: 'tous', label: 'Tous les équipements', value: nombre(stats.tous), tone: 'blue', href: urls.filtres.tous, extra: `${nombre(stockTotal)} unité(s) en magasin` },
+                            { key: 'disponible', label: 'Stock suffisant', value: nombre(stats.disponible), tone: 'green', href: urls.filtres.disponible },
+                            { key: 'faible', label: 'Stock faible', value: nombre(stats.faible), tone: 'amber', href: urls.filtres.faible },
+                            { key: 'rupture', label: 'En rupture', value: nombre(stats.rupture), tone: 'plum', href: urls.filtres.rupture },
+                        ]}
+                    />
+
+                    <section className="mt-6">
+                        <div className="mb-3 flex items-baseline justify-between gap-3">
+                            <h2 className="text-base font-medium text-gray-900">Catalogue &amp; disponibilités</h2>
+                            <span className="text-sm text-muted">{equipements.total} équipement(s)</span>
+                        </div>
+                        <DataTable
+                            columns={colonnes}
+                            data={equipements}
+                            rowKey={(ligne) => ligne.id}
+                            toolbar={
+                                <>
+                                    <div className="w-full sm:max-w-xs">
+                                        <Input
+                                            type="search"
+                                            value={recherche}
+                                            onChange={(event) => setRecherche(event.target.value)}
+                                            placeholder="Rechercher un équipement…"
+                                            aria-label="Rechercher un équipement"
+                                            icon={<Search />}
+                                            className="h-10"
+                                        />
+                                    </div>
+                                    <div className="w-full sm:w-56">
+                                        <Select value={filters.type || TOUS_TYPES} onValueChange={(valeur) => filtrer({ type: valeur === TOUS_TYPES ? '' : valeur })}>
+                                            <SelectTrigger className="h-10" aria-label="Type d’équipement">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value={TOUS_TYPES}>Tous les types</SelectItem>
+                                                {types.map((type) => (
+                                                    <SelectItem key={type.id} value={type.id}>
+                                                        {type.name}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    {filtresActifs && (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-10"
+                                            onClick={() => {
+                                                setRecherche('');
+                                                router.get(urls.index, {}, { preserveScroll: true, replace: true });
+                                            }}
+                                        >
+                                            Réinitialiser
+                                        </Button>
+                                    )}
+                                </>
+                            }
+                            emptyMessage={
+                                <span className="flex flex-col items-center gap-2">
+                                    <Package {...ICON} aria-hidden />
+                                    {filtresActifs ? 'Aucun équipement ne correspond à ces critères.' : 'Aucun équipement enregistré pour le moment.'}
+                                </span>
+                            }
+                        />
+                    </section>
+                </TabsContent>
+
+                <TabsContent value="types">
+                    <TypesEquipement types={typesEquipement} urlAjout={urls.storeType} />
+                </TabsContent>
+            </Tabs>
 
             {urls.store && <CreationDialog open={creation} onClose={() => setCreation(false)} url={urls.store} types={types} />}
-            {urls.storeType && <TypeDialog open={nouveauType} onClose={() => setNouveauType(false)} url={urls.storeType} />}
             {urls.storeMouvement && <MouvementDialog equipement={mouvement} url={urls.storeMouvement} canAllocate={canAllocate} chambres={chambres} onClose={() => setMouvement(null)} />}
             {urls.update && <EditionDialog equipement={edition} onClose={() => setEdition(null)} url={urls.update} types={types} />}
             <ConfirmDialog
@@ -449,49 +474,6 @@ function EditionDialog({ equipement, onClose, url, types }: { equipement: Ligne 
                                 title="Choisir une nouvelle photo"
                                 hint="Facultatif — laisser vide pour conserver la photo actuelle."
                             />
-                        </Field>
-                    </DialogBody>
-                    <PiedFormulaire onClose={onClose} enCours={isSubmitting} />
-                </form>
-            </DialogContent>
-        </Dialog>
-    );
-}
-
-const typeSchema = z.object({
-    name: z.string().trim().min(1, 'Le nom est obligatoire.').max(255, '255 caractères au maximum.'),
-    description: z.string().trim(),
-});
-
-/** Nouveau type d'équipement (action du paramétrage `type-equipement.store`, inchangée). */
-function TypeDialog({ open, onClose, url }: { open: boolean; onClose: () => void; url: string }) {
-    const {
-        register,
-        handleSubmit,
-        reset,
-        setError,
-        formState: { errors, isSubmitting },
-    } = useForm<z.input<typeof typeSchema>, unknown, z.output<typeof typeSchema>>({ resolver: zodResolver(typeSchema), mode: 'onTouched' });
-
-    useEffect(() => {
-        if (open) reset({ name: '', description: '' });
-    }, [open, reset]);
-
-    const onSubmit = (valeurs: z.output<typeof typeSchema>) => envoyer(url, valeurs, { setError, champs: ['name', 'description'], onSuccess: onClose });
-
-    return (
-        <Dialog open={open} onOpenChange={(ouvert) => !ouvert && onClose()}>
-            <DialogContent>
-                <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex min-h-0 flex-col">
-                    <DialogHeader>
-                        <DialogTitle>Nouveau type d’équipement</DialogTitle>
-                    </DialogHeader>
-                    <DialogBody className="space-y-4">
-                        <Field id="type-name" label="Nom" required error={errors.name?.message}>
-                            <Input id="type-name" maxLength={255} placeholder="Ex. Literie" invalid={!!errors.name} {...register('name')} />
-                        </Field>
-                        <Field id="type-description" label="Description" error={errors.description?.message}>
-                            <Textarea id="type-description" rows={3} placeholder="Description du type d’équipement" {...register('description')} />
                         </Field>
                     </DialogBody>
                     <PiedFormulaire onClose={onClose} enCours={isSubmitting} />

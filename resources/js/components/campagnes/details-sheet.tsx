@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { BedDouble, Building, Building2, CalendarClock, CalendarDays, CircleCheck, CircleX, FileText, FolderOpen, GraduationCap, Houses, ListChecks, Loader2, LogIn, PauseCircle, X } from 'lucide-react';
+import { BedDouble, Building, Building2, CalendarClock, CalendarDays, CalendarX2, CircleCheck, CircleX, FileText, FolderOpen, GraduationCap, Houses, ListChecks, Loader2, LogIn, PauseCircle, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
-import { CONDITIONS, dureeJours, formatDate, NIVEAUX, nomCampagne, STATUTS_CAMPAGNE, TYPES_ADMISSION, typeCampagne, type CampagneItem, type Niveau, type StatutCampagne } from './types';
+import { CONDITIONS, dureeJours, ETATS_CAMPAGNE, formatDate, NIVEAUX, nomCampagne, STATUTS_CAMPAGNE, TYPES_ADMISSION, typeCampagne, type CampagneItem, type Niveau, type StatutCampagne } from './types';
 
 type DetailsSheetProps = {
     campagne: CampagneItem | null;
@@ -30,6 +30,12 @@ export function StatutCampagneBadge({ statut }: { statut: CampagneItem['statut']
     return <Badge variant={info.variant}>{info.label}</Badge>;
 }
 
+/** En cours / Clôturée, d'après l'échéance des contrats. */
+export function EtatCampagneBadge({ cloturee }: { cloturee: boolean }) {
+    const info = ETATS_CAMPAGNE[cloturee ? 'cloturee' : 'en_cours'];
+    return <Badge variant={info.variant}>{info.label}</Badge>;
+}
+
 function Contenu({ campagne }: { campagne: CampagneItem }) {
     const places = campagne.residences.reduce((total, residence) => total + residence.places, 0);
     const duree = dureeJours(campagne.periode_debut, campagne.periode_fin);
@@ -44,6 +50,7 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
                     <SheetTitle className="truncate text-lg font-medium text-gray-900">{nomCampagne(campagne)}</SheetTitle>
                     {campagne.libelle && <p className="text-xs text-muted tabular-nums">Année universitaire {campagne.annee}</p>}
                     <div className="mt-2 flex flex-wrap gap-1.5">
+                        <EtatCampagneBadge cloturee={campagne.cloturee} />
                         <StatutCampagneBadge statut={campagne.statut} />
                         {campagne.suspension && <Badge variant="danger">Suspendue</Badge>}
                         <Badge variant="success">{typeCampagne(campagne.conditions)}</Badge>
@@ -79,6 +86,20 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
                     </Section>
                 )}
 
+                {campagne.cloture && (
+                    <Section titre="Clôture" icon={<CalendarX2 />}>
+                        <div className="space-y-1 rounded-brand border bg-[#F8F8F8] px-3.5 py-3 text-sm text-gray-800">
+                            <p className="font-medium">Clôturée le {formatDate(campagne.cloture.date)}</p>
+                            <p className="whitespace-pre-line">{campagne.cloture.motif}</p>
+                            <p className="text-xs text-muted">
+                                {campagne.cloture.liberations === 0
+                                    ? 'Aucun résident n’était en séjour au titre de la campagne.'
+                                    : `${campagne.cloture.liberations} libération${campagne.cloture.liberations > 1 ? 's' : ''} de chambre enregistrée${campagne.cloture.liberations > 1 ? 's' : ''}.`}
+                            </p>
+                        </div>
+                    </Section>
+                )}
+
                 {campagne.terminaison && (
                     <Section titre="Terminaison anticipée" icon={<CircleX />}>
                         <div className="space-y-1 rounded-brand border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
@@ -91,8 +112,9 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
                 <Section titre="Calendrier" icon={<CalendarClock />}>
                     <Lignes
                         lignes={[
-                            ['Ouverture', formatDate(campagne.periode_debut)],
-                            ['Clôture', formatDate(campagne.periode_fin)],
+                            ['Ouverture des dépôts', formatDate(campagne.periode_debut)],
+                            ['Clôture des dépôts', formatDate(campagne.periode_fin)],
+                            ['Échéance des contrats', formatDate(campagne.date_echeance_contrat)],
                             ['Validation automatique', campagne.date_validation_auto ? `Le ${formatDate(campagne.date_validation_auto)}` : 'Dès la réception'],
                         ]}
                     />

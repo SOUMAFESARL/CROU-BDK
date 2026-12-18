@@ -13,6 +13,47 @@ export const ELEMENTS_PAR_DEFAUT = ["Sol", "Murs", "Plafond", "Fenêtres", "Port
 
 export const PIECES_PAR_DEFAUT = ["Chambre", "Cuisine", "Salle de bain"];
 
+/** Équipement fourni avec la chambre de l'étudiant : de base (type de chambre) ou affecté ensuite (EquipementsChambreEdl). */
+export type EquipementFourni = { libelle: string; categorie: string | null };
+
+/** Clé de comparaison d'un libellé, comme `EquipementBase::cle` (sans casse, accents, apostrophes ni tirets). */
+export const cleLibelle = (libelle: string) =>
+    libelle
+        .replace(/[’'-]/g, " ")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+
+/**
+ * Pièce de rangement d'un équipement fourni : sa catégorie ; sans catégorie, « Équipements » (ou « Autres
+ * équipements » quand d'autres équipements de la chambre ont une catégorie).
+ */
+export const pieceDeLEquipement = (equipement: EquipementFourni, equipements: EquipementFourni[]) =>
+    equipement.categorie || (equipements.some((e) => e.categorie) ? "Autres équipements" : "Équipements");
+
+/**
+ * Pièces proposées pour un nouvel état des lieux d'entrée : sans équipement fourni, les pièces et éléments par
+ * défaut ; sinon uniquement les équipements fournis (type de chambre et affectations), une pièce par catégorie.
+ */
+export function piecesProposees(equipements: EquipementFourni[]): { nom: string; elements: { nom: string; fourni: boolean }[] }[] {
+    if (!equipements.length) {
+        return PIECES_PAR_DEFAUT.map((nom) => ({ nom, elements: ELEMENTS_PAR_DEFAUT.map((n) => ({ nom: n, fourni: false })) }));
+    }
+    const pieces: { nom: string; elements: { nom: string; fourni: boolean }[] }[] = [];
+    equipements.forEach((equipement) => {
+        const nom = pieceDeLEquipement(equipement, equipements);
+        let piece = pieces.find((p) => cleLibelle(p.nom) === cleLibelle(nom));
+        if (!piece) {
+            piece = { nom, elements: [] };
+            pieces.push(piece);
+        }
+        piece.elements.push({ nom: equipement.libelle, fourni: true });
+    });
+    return pieces;
+}
+
 /** Limite de `EdlPhotoService` : 6 photos générales par pièce. */
 export const MAX_PHOTOS_PIECE = 6;
 
@@ -33,6 +74,8 @@ const element = z
         observation: z.string().max(2000, "2 000 caractères maximum."),
         /** Chemin déjà enregistré ou image `data:` à téléverser. */
         photo: z.string().nullable(),
+        /** Équipement fourni avec la chambre : libellé imposé, élément non retirable (non envoyé). */
+        fourni: z.boolean().optional(),
     })
     // Même règle que dashboardController::buildData (revérifiée côté serveur).
     .refine((e) => e.etat !== "mauvais" || e.observation.trim() !== "", {
@@ -61,9 +104,6 @@ export function entreeSchema(signatureExistante: boolean) {
             .string()
             .min(1, "Indiquez la date de l’état des lieux.")
             .refine((v) => v <= aujourdHui(), "La date ne peut pas être dans le futur."),
-        nbre_cle_recus: z
-            .string()
-            .regex(/^\d{1,2}$/, "Indiquez le nombre de clés remises (0 à 99)."),
         pieces: piecesSchema,
         observation_generale: z.string().max(5000, "5 000 caractères maximum."),
         signature_etudiant: z
@@ -80,7 +120,7 @@ export type EntreeSaisie = z.input<ReturnType<typeof entreeSchema>>;
 
 /** Champs validés à chaque étape de l'assistant. */
 export const CHAMPS_ETAPE: (keyof Entree)[][] = [
-    ["date_etat", "nbre_cle_recus"],
+    ["date_etat"],
     ["pieces"],
     ["observation_generale", "signature_etudiant"],
 ];

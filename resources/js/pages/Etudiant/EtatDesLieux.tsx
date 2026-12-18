@@ -33,7 +33,7 @@ import { Field } from "@/components/ui/field";
 import { StatCard, type KpiTone } from "@/components/ui/stat-card";
 import { envoyer } from "@/lib/inertia-form";
 import { cn } from "@/lib/utils";
-import { ETATS, signatureSortieSchema, type Etat, type SignatureSortie } from "@/schemas/etat-des-lieux";
+import { ETATS, signatureSortieSchema, type EquipementFourni, type Etat, type SignatureSortie } from "@/schemas/etat-des-lieux";
 
 export type Lieu = { idCite: string; idBatiment: string; idChambre: string };
 
@@ -67,14 +67,16 @@ type ConstatListe = Constat & { type: "entree" | "sortie"; logement: Logement };
 type EtatDesLieuxProps = {
     etudiant: { id: string; nom: string };
     chambre: Chambre | null;
+    /** Équipements fournis avec la chambre : ceux de son type puis ceux affectés ensuite (EquipementsChambreEdl). */
+    equipements: EquipementFourni[];
     entree: Constat | null;
     sortie: Constat | null;
     historique: ConstatListe[];
     urls: { enregistrer: string; chambre: string; maintenance: string };
 };
 
-/** Vue affichée : la liste des constats, la saisie de l'état des lieux d'entrée ou le détail d'un constat. */
-type Vue = { type: "liste" } | { type: "saisie" } | { type: "detail"; id: string };
+/** Vue affichée : la liste des constats ou le détail d'un constat (la saisie de l'entrée s'ouvre dans une fenêtre). */
+type Vue = { type: "liste" } | { type: "detail"; id: string };
 
 const libelleLogement = (logement: Logement) => [logement.numero && `Chambre ${logement.numero}`, logement.batiment].filter(Boolean).join(" · ");
 
@@ -97,8 +99,9 @@ function statutSortie(sortie: Constat | null): { libelle: string; ton: KpiTone; 
  * Page « État des lieux » : liste de tous les constats de l'étudiant (entrée et sortie, toutes chambres), puis détail
  * d'un constat au clic ; saisie de l'état des lieux d'entrée de la chambre actuelle et signature de celui de sortie.
  */
-export default function EtatDesLieux({ etudiant, chambre, entree, sortie, historique, urls }: EtatDesLieuxProps) {
+export default function EtatDesLieux({ etudiant, chambre, equipements, entree, sortie, historique, urls }: EtatDesLieuxProps) {
     const [vue, setVue] = useState<Vue>({ type: "liste" });
+    const [saisie, setSaisie] = useState(false);
     const se = statutEntree(entree);
     const ss = statutSortie(sortie);
     const elements = entree?.pieces.flatMap((p) => p.elements) ?? [];
@@ -137,17 +140,19 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, histor
                     </div>
                 )}
 
-                {vue.type === "saisie" && chambre && modifiable ? (
+                {saisie && chambre && modifiable && (
                     <FormulaireEntreeEdl
                         key={entree?.id ?? "nouveau"}
                         entree={entree}
                         lieu={chambre}
+                        equipements={equipements ?? []}
                         etudiantId={etudiant.id}
                         urlCreation={urls.enregistrer}
-                        annuler={retour}
-                        onEnregistre={retour}
+                        fermer={() => setSaisie(false)}
                     />
-                ) : selection ? (
+                )}
+
+                {selection ? (
                     <DetailConstat
                         constat={selection}
                         historique={historique}
@@ -155,7 +160,7 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, histor
                         entreeActuelle={selection.id === entree?.id}
                         sortieActuelle={selection.id === sortie?.id}
                         modifiable={modifiable}
-                        modifier={() => setVue({ type: "saisie" })}
+                        modifier={() => setSaisie(true)}
                     />
                 ) : !chambre && historique.length === 0 ? (
                     <Panneau surtitre="Logement" titre="Aucune chambre attribuée">
@@ -168,7 +173,7 @@ export default function EtatDesLieux({ etudiant, chambre, entree, sortie, histor
                     <ListeConstats
                         historique={historique}
                         aRemplir={!!chambre && !entree}
-                        remplir={() => setVue({ type: "saisie" })}
+                        remplir={() => setSaisie(true)}
                         ouvrir={(id) => setVue({ type: "detail", id })}
                     />
                 )}

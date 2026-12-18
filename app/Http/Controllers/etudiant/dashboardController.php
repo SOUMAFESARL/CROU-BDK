@@ -571,6 +571,7 @@ class dashboardController extends Controller
         $existing = $this->etatDesLieux->findEntree($validated['id_chambre'], $etudiantId);
 
         $data = $this->buildData($validated, $request);
+        $this->exigerEquipementsChambre((string) $validated['id_chambre'], $data['pieces']);
 
         if ($existing) {
             if ($existing->signature_crou) {
@@ -626,9 +627,29 @@ class dashboardController extends Controller
         }
 
         $data = $this->buildData($validated, $request);
+        $this->exigerEquipementsChambre((string) $existing->id_chambre, $data['pieces']);
         $this->etatDesLieux->update($id, $data);
 
         return redirect()->back()->with('success', 'État des lieux mis à jour avec succès.');
+    }
+
+    /**
+     * L'état des lieux d'entrée doit relever chaque équipement fourni avec la chambre (type de chambre et affectations,
+     * EquipementsChambreEdl), sous le même libellé.
+     */
+    private function exigerEquipementsChambre(string $chambreId, array $pieces): void
+    {
+        $manquants = app(\App\Services\EquipementsChambreEdl::class)->manquants(\App\Models\Chambre::find($chambreId), $pieces);
+        if ($manquants === []) {
+            return;
+        }
+        $liste = implode(', ', array_map(fn (string $libelle) => "« {$libelle} »", $manquants));
+
+        throw ValidationException::withMessages([
+            'pieces_json' => count($manquants) > 1
+                ? "Les équipements {$liste} sont fournis avec votre chambre : indiquez leur état dans l’état des lieux."
+                : "L’équipement {$liste} est fourni avec votre chambre : indiquez son état dans l’état des lieux.",
+        ]);
     }
 
 

@@ -190,6 +190,102 @@ class StudentInventoryPageTest extends TestCase
         $this->assertSame('data:image/png;base64,AAAA', $entree['signatureEtudiant']);
     }
 
+    /** Type de chambre « Double » avec ses équipements de base cochés, rangés ou non dans une catégorie. */
+    private function typeAvecEquipements(): void
+    {
+        Schema::create('type_chambre', function (Blueprint $t) {
+            $t->string('id_type_chambre')->primary();
+            $t->string('name');
+            $t->text('equipement')->nullable();
+        });
+        (require base_path('database/migrations/2026_12_18_000008_create_equipements_base_table.php'))->up();
+        (require base_path('database/migrations/2026_12_18_000009_create_categories_equipement_base.php'))->up();
+        DB::table('equipements_base')->insert(['id_equipement_base' => 'lampe', 'libelle' => 'Lampe de bureau', 'cle' => 'lampe de bureau']);
+        DB::table('type_chambre')->insert(['id_type_chambre' => 'double', 'name' => 'Double',
+            // Décoché (false) : ignoré ; « wc » en doublon de « WC » ; « Lampe de bureau » sans catégorie.
+            'equipement' => json_encode(['WC' => 'WC', 'Table' => 'Table', 'Lampe de bureau' => 'Lampe de bureau', 'Chaise' => 'Chaise', 'Douche' => false, 'wc' => 'wc'])]);
+        DB::table('chambre')->where('id_chambre', 'room')->update(['type_chambre_id' => 'double']);
+    }
+
+    public function test_base_equipment_of_room_type_structures_the_entry_form(): void
+    {
+        $this->typeAvecEquipements();
+
+        $this->assertSame([
+            ['libelle' => 'Chaise', 'categorie' => 'Mobilier'],
+            ['libelle' => 'Table', 'categorie' => 'Mobilier'],
+            ['libelle' => 'WC', 'categorie' => 'Sanitaires'],
+            ['libelle' => 'Lampe de bureau', 'categorie' => null],
+        ], $this->props()['equipements']);
+    }
+
+    /** Équipements du stock affectés à la chambre après coup (`equipement_affectations`). */
+    private function affectations(array $affectations): void
+    {
+        Schema::create('equipement', function (Blueprint $t) {
+            $t->string('equipement_id')->primary();
+            $t->string('name');
+        });
+        (require database_path('migrations/2026_09_28_000002_create_equipement_affectations.php'))->up();
+        DB::table('equipement')->insert([
+            ['equipement_id' => 'fan', 'name' => 'ventilateur'],
+            ['equipement_id' => 'chair', 'name' => 'chaise'],
+            ['equipement_id' => 'fridge', 'name' => 'Réfrigérateur'],
+            ['equipement_id' => 'kettle', 'name' => 'bouilloire'],
+        ]);
+        foreach ($affectations as $equipement => $retour) {
+            DB::table('equipement_affectations')->insert([
+                'id' => (string) \Illuminate\Support\Str::uuid(), 'equipement_id' => $equipement, 'cite_id' => 'cite', 'batiment_id' => 'building',
+                'chambre_id' => 'room', 'quantite' => 1, 'etat' => 'bon', 'returned_at' => $retour, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
+    public function test_equipment_allocated_to_the_room_joins_the_entry_form(): void
+    {
+        $this->typeAvecEquipements();
+        // « chaise » est déjà un équipement de base (pas de doublon) ; le réfrigérateur a été réintégré au stock ;
+        // le ventilateur reprend la catégorie de l'équipement de base de même libellé, la bouilloire n'en a pas.
+        $this->affectations(['fan' => null, 'chair' => null, 'fridge' => now(), 'kettle' => null]);
+
+        $this->assertSame([
+            ['libelle' => 'Ventilateur', 'categorie' => 'Climatisation et ventilation'],
+            ['libelle' => 'Chaise', 'categorie' => 'Mobilier'],
+            ['libelle' => 'Table', 'categorie' => 'Mobilier'],
+            ['libelle' => 'WC', 'categorie' => 'Sanitaires'],
+            ['libelle' => 'Bouilloire', 'categorie' => null],
+            ['libelle' => 'Lampe de bureau', 'categorie' => null],
+        ], $this->props()['equipements']);
+
+        $pieces = [['name_piece' => 'Équipements', 'elements' => array_map(fn ($n) => ['name_element' => $n], ['Chaise', 'Table', 'WC', 'Lampe de bureau'])]];
+        $this->assertSame(['Ventilateur', 'Bouilloire'], app(\App\Services\EquipementsChambreEdl::class)->manquants(\App\Models\Chambre::find('room'), $pieces));
+    }
+
+    public function test_room_without_type_but_with_allocated_equipment(): void
+    {
+        $this->affectations(['fan' => null]);
+
+        $this->assertSame([['libelle' => 'Ventilateur', 'categorie' => null]], $this->props()['equipements']);
+    }
+
+    public function test_room_without_type_or_equipment_keeps_default_form(): void
+    {
+        $this->assertSame([], $this->props()['equipements']);
+    }
+
+    public function test_every_base_equipment_must_be_inspected(): void
+    {
+        $this->typeAvecEquipements();
+        $service = app(\App\Services\EquipementsChambreEdl::class);
+        $chambre = \App\Models\Chambre::find('room');
+        $pieces = [['name_piece' => 'Mobilier', 'elements' => [['name_element' => 'chaise'], ['name_element' => 'Table']]]];
+
+        // Comparaison sans casse ni accents ; les équipements absents sont signalés.
+        $this->assertSame(['WC', 'Lampe de bureau'], $service->manquants($chambre, $pieces));
+        $pieces[] = ['name_piece' => 'Chambre', 'elements' => [['name_element' => 'Lampe  de bureau'], ['name_element' => 'WC']]];
+        $this->assertSame([], $service->manquants($chambre, $pieces));
+    }
+
     public function test_section_is_served_by_react(): void
     {
         $this->assertContains('etat-lieux', EtudiantMenu::SECTIONS_REACT);

@@ -212,10 +212,10 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
         <AdminLayout title="Départs et états des lieux">
             <PageHeader
                 title="Départs et états des lieux"
-                description="États des lieux d’entrée et de sortie, demandes de sortie (préavis), décision et décompte final. La sortie n’est clôturée qu’à l’enregistrement de l’état des lieux de sortie."
-                actions={
+                separator
+                aside={
                     (urls.parametres || urls.store) && (
-                        <>
+                        <div className="flex flex-wrap items-center gap-2">
                             {urls.parametres && (
                                 <a href={urls.parametres} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
                                     <SlidersHorizontal {...ICON} aria-hidden /> Paramètres de clôture
@@ -226,7 +226,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
                                     <Plus {...ICON} aria-hidden /> Libérer chambre
                                 </Button>
                             )}
-                        </>
+                        </div>
                     )
                 }
             />

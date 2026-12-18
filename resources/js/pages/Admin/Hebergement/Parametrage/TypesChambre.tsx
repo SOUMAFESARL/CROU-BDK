@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BedDouble, Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { BedDouble, Check, Pencil, Plus, Sofa, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm, type Path } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { fcfa } from '@/components/paiements/shared';
+import { EquipementsBase, type CategorieEquipement, type EquipementBase } from '@/components/parametrage-hebergement/equipements-base';
 import { ChampRecherche, ErreurGenerale, PiedAssistant, Recap, useAssistant, useRecherche } from '@/components/parametrage-hebergement/shared';
 import { repartirErreurs } from '@/components/vie-residentielle/shared';
 import { Badge } from '@/components/ui/badge';
@@ -19,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
 import { Stepper } from '@/components/ui/stepper';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { envoyer } from '@/lib/inertia-form';
 import { symboleDevise } from '@/lib/systeme';
@@ -41,13 +43,33 @@ type TypeChambre = {
 type Props = {
     types: Paginated<TypeChambre>;
     stats: { total: number; chambres: number; loyer_min: number | null; loyer_max: number | null };
+    /** Équipements de base proposés dans le formulaire (onglet « Équipements de base »). */
     equipementsDisponibles: string[];
+    /** Catégorie de chaque équipement proposé (libellé => catégorie) : regroupe les cases du formulaire. */
+    categoriesEquipements: Record<string, string | null>;
+    equipementsBase: EquipementBase[];
+    /** Catégories des équipements de base (facultatives). */
+    categoriesEquipementBase: CategorieEquipement[];
+    onglet: 'types' | 'equipements';
     filters: { q: string };
-    urls: { index: string; store: string | null };
+    urls: { index: string; store: string | null; equipement_store: string | null; categorie_store: string | null };
 };
 
-/** Types de chambre (remplace `parametrage-herb/type-chambre/index.blade.php`) ; actions `store`, `update`, `destroy` inchangées. */
-export default function TypesChambre({ types, stats, equipementsDisponibles, filters, urls }: Props) {
+/**
+ * Types de chambre (remplace `parametrage-herb/type-chambre/index.blade.php`) ; actions `store`, `update`, `destroy` inchangées.
+ * Onglet « Équipements de base » : équipements proposés dans le formulaire d'un type de chambre.
+ */
+export default function TypesChambre({ types, stats, equipementsDisponibles, categoriesEquipements, equipementsBase, categoriesEquipementBase, onglet: ongletInitial, filters, urls }: Props) {
+    const [onglet, setOnglet] = useState<string>(ongletInitial);
+    const [ajoutEquipement, setAjoutEquipement] = useState(false);
+    // L'onglet est conservé dans l'adresse (retour sur le même onglet après un rechargement).
+    const changerOnglet = (valeur: string) => {
+        setOnglet(valeur);
+        const adresse = new URL(window.location.href);
+        if (valeur === 'equipements') adresse.searchParams.set('onglet', 'equipements');
+        else adresse.searchParams.delete('onglet');
+        window.history.replaceState(window.history.state, '', adresse.toString());
+    };
     const [recherche, setRecherche] = useRecherche(urls.index, filters.q, {}, ['types', 'stats', 'filters']);
     const [edition, setEdition] = useState<TypeChambre | 'nouveau' | null>(null);
     const [suppression, setSuppression] = useState<TypeChambre | null>(null);
@@ -109,48 +131,78 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, fil
         <AdminLayout title="Types de chambre">
             <PageHeader
                 title="Types de chambre"
-                description="Loyer et équipements de base proposés à la création des chambres. La caution et l’avance se paramètrent dans les critères de chaque campagne (admission, réadmission)."
-                actions={
-                    urls.store && (
-                        <Button size="sm" className="h-10" onClick={() => setEdition('nouveau')}>
-                            <Plus className="size-4" aria-hidden /> Ajouter un type de chambre
-                        </Button>
-                    )
+                separator
+                aside={
+                    onglet === 'types'
+                        ? urls.store && (
+                              <Button size="sm" className="h-10" onClick={() => setEdition('nouveau')}>
+                                  <Plus className="size-4" aria-hidden /> Ajouter un type de chambre
+                              </Button>
+                          )
+                        : urls.equipement_store && (
+                              <Button size="sm" className="h-10" onClick={() => setAjoutEquipement(true)}>
+                                  <Plus className="size-4" aria-hidden /> Ajouter un équipement de base
+                              </Button>
+                          )
                 }
             />
 
-            <KpiFilters
-                label="Indicateurs des types de chambre"
-                className="mb-4 xl:grid-cols-3"
-                items={[
-                    { key: 'total', label: 'Types de chambre', value: nombre(stats.total), tone: 'green' },
-                    { key: 'chambres', label: 'Chambres rattachées', value: nombre(stats.chambres), tone: 'blue' },
-                    {
-                        key: 'loyers',
-                        label: 'Loyers mensuels',
-                        value: stats.loyer_min === null ? '—' : stats.loyer_min === stats.loyer_max ? fcfa(stats.loyer_min) : `${nombre(stats.loyer_min)} à ${fcfa(stats.loyer_max ?? 0)}`,
-                        tone: 'amber',
-                    },
-                ]}
-            />
+            <Tabs value={onglet} onValueChange={changerOnglet}>
+                <TabsList aria-label="Types de chambre">
+                    <TabsTrigger value="types">
+                        <BedDouble {...ICON} aria-hidden /> Types de chambre
+                    </TabsTrigger>
+                    <TabsTrigger value="equipements">
+                        <Sofa {...ICON} aria-hidden /> Équipements de base
+                    </TabsTrigger>
+                </TabsList>
 
-            <DataTable
-                columns={colonnes}
-                data={types}
-                rowKey={(t) => t.id}
-                toolbar={
-                    <>
-                        <ChampRecherche value={recherche} onChange={setRecherche} placeholder="Rechercher un type de chambre" />
-                        <span className="text-sm text-muted sm:ml-auto">{nombre(types.total)} résultat(s)</span>
-                    </>
-                }
-                emptyMessage={
-                    <span className="flex flex-col items-center gap-2">
-                        <BedDouble {...ICON} className="text-gray-400" aria-hidden />
-                        {filters.q ? 'Aucun résultat pour cette recherche.' : 'Aucun type de chambre enregistré.'}
-                    </span>
-                }
-            />
+                <TabsContent value="types">
+                    <KpiFilters
+                        label="Indicateurs des types de chambre"
+                        className="mb-4 xl:grid-cols-3"
+                        items={[
+                            { key: 'total', label: 'Types de chambre', value: nombre(stats.total), tone: 'green' },
+                            { key: 'chambres', label: 'Chambres rattachées', value: nombre(stats.chambres), tone: 'blue' },
+                            {
+                                key: 'loyers',
+                                label: 'Loyers mensuels',
+                                value: stats.loyer_min === null ? '—' : stats.loyer_min === stats.loyer_max ? fcfa(stats.loyer_min) : `${nombre(stats.loyer_min)} à ${fcfa(stats.loyer_max ?? 0)}`,
+                                tone: 'amber',
+                            },
+                        ]}
+                    />
+
+                    <DataTable
+                        columns={colonnes}
+                        data={types}
+                        rowKey={(t) => t.id}
+                        toolbar={
+                            <>
+                                <ChampRecherche value={recherche} onChange={setRecherche} placeholder="Rechercher un type de chambre" />
+                                <span className="text-sm text-muted sm:ml-auto">{nombre(types.total)} résultat(s)</span>
+                            </>
+                        }
+                        emptyMessage={
+                            <span className="flex flex-col items-center gap-2">
+                                <BedDouble {...ICON} className="text-gray-400" aria-hidden />
+                                {filters.q ? 'Aucun résultat pour cette recherche.' : 'Aucun type de chambre enregistré.'}
+                            </span>
+                        }
+                    />
+                </TabsContent>
+
+                <TabsContent value="equipements">
+                    <EquipementsBase
+                        equipements={equipementsBase}
+                        categories={categoriesEquipementBase}
+                        urlAjout={urls.equipement_store}
+                        urlAjoutCategorie={urls.categorie_store}
+                        ajout={ajoutEquipement}
+                        onAjoutFerme={() => setAjoutEquipement(false)}
+                    />
+                </TabsContent>
+            </Tabs>
 
             <Dialog open={edition !== null} onOpenChange={(ouvert) => !ouvert && setEdition(null)}>
                 <DialogContent className="max-w-2xl">
@@ -160,6 +212,7 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, fil
                             type={edition === 'nouveau' ? null : edition}
                             url={edition === 'nouveau' ? urls.store : edition.urls.update}
                             disponibles={equipementsDisponibles}
+                            categories={categoriesEquipements}
                             onClose={() => setEdition(null)}
                         />
                     )}
@@ -189,7 +242,31 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, fil
 const ETAPES = ['Identification', 'Loyer', 'Équipements', 'Vérification'];
 const CHAMPS: Path<TypeChambreValeurs>[][] = [['name', 'description', 'superficie'], ['montant'], ['equipements'], []];
 
-function Formulaire({ type, url, disponibles, onClose }: { type: TypeChambre | null; url: string | null; disponibles: string[]; onClose: () => void }) {
+/** Cases d'équipements regroupées par catégorie. */
+function groupesEquipements(liste: string[], categories: Record<string, string | null>): { categorie: string; equipements: string[] }[] {
+    // Catégories pas encore paramétrées (migration non passée) : un seul groupe.
+    if (Object.keys(categories).length === 0) return [{ categorie: 'Équipements', equipements: liste }];
+    const groupes = new Map<string, string[]>();
+    liste.forEach((equipement) => {
+        const categorie = categories[equipement] || 'Sans catégorie';
+        groupes.set(categorie, [...(groupes.get(categorie) ?? []), equipement]);
+    });
+    return [...groupes.entries()].map(([categorie, equipements]) => ({ categorie, equipements }));
+}
+
+function Formulaire({
+    type,
+    url,
+    disponibles,
+    categories,
+    onClose,
+}: {
+    type: TypeChambre | null;
+    url: string | null;
+    disponibles: string[];
+    categories: Record<string, string | null>;
+    onClose: () => void;
+}) {
     const [erreur, setErreur] = useState<string | null>(null);
     const {
         register,
@@ -208,7 +285,8 @@ function Formulaire({ type, url, disponibles, onClose }: { type: TypeChambre | n
             description: type?.description ?? '',
             superficie: type?.superficie ? String(type.superficie) : '',
             montant: type ? String(type.montant) : '',
-            equipements: type?.equipements ?? [],
+            // Seuls les équipements de la liste proposée sont repris (les anciens hors liste sont écartés pour l'instant).
+            equipements: (type?.equipements ?? []).filter((e) => disponibles.includes(e)),
         },
     });
     // Navigation libre entre les étapes : la saisie n'est vérifiée qu'à l'enregistrement.
@@ -222,8 +300,7 @@ function Formulaire({ type, url, disponibles, onClose }: { type: TypeChambre | n
     };
     const incomplet = Object.values(manquants).some(Boolean);
     const aRenseigner = <span className="font-medium text-red-600">À renseigner</span>;
-    // Équipements enregistrés hors de la liste proposée : affichés pour ne pas les perdre à l'enregistrement.
-    const liste = [...disponibles, ...v.equipements.filter((e) => !disponibles.includes(e))];
+    const liste = disponibles;
 
     const enregistrer = (valeurs: TypeChambreValeurs) =>
         envoyer<TypeChambreValeurs>(
@@ -317,9 +394,7 @@ function Formulaire({ type, url, disponibles, onClose }: { type: TypeChambre | n
                             <button
                                 type="button"
                                 className="cursor-pointer text-sm font-normal text-primary hover:underline"
-                                onClick={() =>
-                                    setValue('equipements', v.equipements.length === liste.length ? [] : liste, { shouldValidate: true, shouldDirty: true })
-                                }
+                                onClick={() => setValue('equipements', v.equipements.length === liste.length ? [] : liste, { shouldValidate: true, shouldDirty: true })}
                             >
                                 {v.equipements.length === liste.length ? 'Tout décocher' : 'Tout cocher'}
                             </button>
@@ -328,30 +403,39 @@ function Formulaire({ type, url, disponibles, onClose }: { type: TypeChambre | n
                             control={control}
                             name="equipements"
                             render={({ field }) => (
-                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                    {liste.map((equipement) => {
-                                        const coche = field.value.includes(equipement);
-                                        const id = `tc-eq-${equipement}`;
-                                        return (
-                                            <label
-                                                key={equipement}
-                                                htmlFor={id}
-                                                className={cn(
-                                                    'flex cursor-pointer items-center gap-2.5 rounded-brand border px-3 py-2.5 text-sm transition-colors',
-                                                    coche ? 'border-primary bg-soft text-gray-900' : 'border-gray-200 bg-white text-muted hover:border-gray-300',
-                                                )}
-                                            >
-                                                <Checkbox
-                                                    id={id}
-                                                    checked={coche}
-                                                    onCheckedChange={(valeur) =>
-                                                        field.onChange(valeur === true ? [...field.value, equipement] : field.value.filter((e) => e !== equipement))
-                                                    }
-                                                />
-                                                {equipement}
-                                            </label>
-                                        );
-                                    })}
+                                <div className="space-y-4">
+                                    {groupesEquipements(liste, categories).map((groupe, rang) => (
+                                        <div key={groupe.categorie} role="group" aria-labelledby={`tc-cat-${rang}`} className="space-y-2">
+                                            <p id={`tc-cat-${rang}`} className="text-xs font-medium tracking-wide text-muted uppercase">
+                                                {groupe.categorie}
+                                            </p>
+                                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                                {groupe.equipements.map((equipement) => {
+                                                    const coche = field.value.includes(equipement);
+                                                    const id = `tc-eq-${equipement}`;
+                                                    return (
+                                                        <label
+                                                            key={equipement}
+                                                            htmlFor={id}
+                                                            className={cn(
+                                                                'flex cursor-pointer items-center gap-2.5 rounded-brand border px-3 py-2.5 text-sm transition-colors',
+                                                                coche ? 'border-primary bg-soft text-gray-900' : 'border-gray-200 bg-white text-muted hover:border-gray-300',
+                                                            )}
+                                                        >
+                                                            <Checkbox
+                                                                id={id}
+                                                                checked={coche}
+                                                                onCheckedChange={(valeur) =>
+                                                                    field.onChange(valeur === true ? [...field.value, equipement] : field.value.filter((e) => e !== equipement))
+                                                                }
+                                                            />
+                                                            {equipement}
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             )}
                         />

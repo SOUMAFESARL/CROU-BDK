@@ -20,8 +20,14 @@ import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types/global';
 
 const DATES = [
-    { name: 'periode_debut', label: 'Ouverture de la campagne', hint: 'Les étudiants peuvent postuler à partir de cette date', article: 'la date d’ouverture' },
-    { name: 'periode_fin', label: 'Clôture de la campagne', hint: 'Date limite de dépôt des candidatures', article: 'la date de clôture' },
+    { name: 'periode_debut', label: 'Ouverture des dépôts', hint: 'Les étudiants peuvent postuler à partir de cette date', article: 'la date d’ouverture des dépôts' },
+    { name: 'periode_fin', label: 'Clôture des dépôts', hint: 'Date limite de dépôt des candidatures', article: 'la date de clôture des dépôts' },
+    {
+        name: 'date_echeance_contrat',
+        label: 'Échéance des contrats',
+        hint: 'Fin de l’occupation des chambres : la campagne est clôturée le lendemain',
+        article: 'l’échéance des contrats',
+    },
 ] as const;
 
 type ChampDate = (typeof DATES)[number]['name'];
@@ -45,6 +51,7 @@ const schema = z.object({
     description: z.string().trim().max(1000, '1 000 caractères au maximum.'),
     periode_debut: date(DATES[0].article),
     periode_fin: date(DATES[1].article),
+    date_echeance_contrat: date(DATES[2].article),
     residences: z.array(z.string()).min(1, 'Sélectionnez au moins une cité.'),
     documents: z.array(z.string()),
 });
@@ -55,7 +62,7 @@ type Champ = keyof FormInput;
 
 const STEPS: (WizardStep & { fields: Champ[] })[] = [
     { label: 'Informations', description: 'Année, type et présentation', icon: Info, fields: ['annee_campagne', 'libelle', 'type', 'description'] },
-    { label: 'Calendrier', description: 'Ouverture et clôture', icon: CalendarDays, fields: DATES.map((d) => d.name) },
+    { label: 'Calendrier', description: 'Dépôts et échéance des contrats', icon: CalendarDays, fields: DATES.map((d) => d.name) },
     { label: 'Cités', description: 'Cités ouvertes et documents requis', icon: Building, fields: ['residences', 'documents'] },
     { label: 'Vérification', description: 'Relire avant d’enregistrer', icon: ClipboardCheck, fields: [] },
 ];
@@ -105,6 +112,7 @@ const VALEURS_INITIALES: CampagneFormValues = {
     description: '',
     periode_debut: '',
     periode_fin: '',
+    date_echeance_contrat: '',
     residences: [],
     documents: [],
 };

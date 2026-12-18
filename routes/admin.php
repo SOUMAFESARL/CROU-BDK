@@ -282,6 +282,8 @@ Route::middleware(['admin'])->group(function () {
             // Suspension d'une campagne (motif, date de clôture avancée au plus tard à aujourd'hui) et reprise : le lien de la page de connexion est désactivé pendant la suspension.
             Route::patch('/campagnes/{id}/suspendre', 'suspendreCampagne')->name('suspendre_campagne');
             Route::patch('/campagnes/{id}/reprendre', 'reprendreCampagne')->name('reprendre_campagne');
+            // Clôture : fin des séjours de la campagne (libération des chambres), motif obligatoire.
+            Route::patch('/campagnes/{id}/cloturer', 'cloturerCampagne')->name('cloturer_campagne');
             Route::get('/validateDocument/{documentId}/{statut}/{message?}', 'valideDocument')->name('validate_document');
             Route::put('/etudiants/{etudiant}', 'updateEtudiant')->name('update_etudiant');
             // Fiche de demande (PDF), la même que celle proposée à l'étudiant.
@@ -406,6 +408,10 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
             Route::get('/', 'edit')->name('edit');
             Route::put('/', 'update')->name('update');
+            // Motifs de clôture proposés dans « Libérer chambre ».
+            Route::post('/motifs', 'storeMotif')->name('motifs.store');
+            Route::put('/motifs/{motif}', 'updateMotif')->name('motifs.update');
+            Route::delete('/motifs/{motif}', 'destroyMotif')->name('motifs.destroy');
         });
 
     Route::prefix('gestion-hebergement/vie-residentielle')
@@ -606,6 +612,14 @@ Route::middleware(['admin'])->group(function () {
                 ->controller(TypeChambreController::class)
                 ->group(function () {
                     Route::get('/', 'index')->name('index');
+                    // Équipements de base proposés dans le formulaire (onglet « Équipements de base »).
+                    Route::post('/equipements-base', 'storeEquipement')->name('equipements.store');
+                    Route::put('/equipements-base/{equipement}', 'updateEquipement')->name('equipements.update');
+                    Route::delete('/equipements-base/{equipement}', 'destroyEquipement')->name('equipements.destroy');
+                    // Catégories des équipements de base (facultatives).
+                    Route::post('/categories-equipements', 'storeCategorie')->name('categories.store');
+                    Route::put('/categories-equipements/{categorie}', 'updateCategorie')->name('categories.update');
+                    Route::delete('/categories-equipements/{categorie}', 'destroyCategorie')->name('categories.destroy');
                     Route::get('/create', 'create')->name('create');
                     Route::post('/', 'store')->name('store');
                     Route::get('/{id}/edit', 'edit')->name('edit');

@@ -80,9 +80,11 @@ class StudentContractService
     {
         $html = $contract->document_html;
         if ($contract->approved_at) {
-            $approval = '<div style="page-break-inside:avoid;margin-top:24px;padding:12px;border:1px solid #146b55;font-size:11pt"><strong>Approbation du résident</strong><p>'
+            // Charte : encadré vert clair, comme les décisions favorables des autres documents.
+            $approval = '<div style="page-break-inside:avoid;max-width:820px;margin:20px auto 0;padding:10px 12px;border:1px solid #86bb46;border-radius:8px;background:#ebf8de;font-size:10.5px">'
+                .'<div style="color:#006400;font-weight:500;font-size:12px">Approbation du résident</div><p style="margin-top:3px">'
                 .e($contract->student_name).' — '.e($contract->approved_at->format('d/m/Y à H:i'))
-                .'</p><p>'.e($contract->consent_text).'</p></div>';
+                .'</p><p style="margin-top:2px;color:#54595f">'.e($contract->consent_text).'</p></div>';
             $html = str_replace('</body>', $approval.'</body>', $html);
         }
         return Pdf::loadHTML($html)->setPaper('a4', 'portrait')
