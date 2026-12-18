@@ -32,6 +32,15 @@ class ActivityJournal
         return self::definition($nom, $uri) !== null;
     }
 
+    /** Actions des consultations (GET) enregistrées : fichiers exportés et documents imprimés ou téléchargés. */
+    public const TELECHARGEMENTS = ['export', 'print'];
+
+    /** Consultation à enregistrer ? Seuls les exports et impressions décrits dans config/activity_journal.php le sont. */
+    public static function estTelechargement(?string $nom, ?string $uri): bool
+    {
+        return in_array(self::definition($nom, $uri)[0] ?? null, self::TELECHARGEMENTS, true);
+    }
+
     /** À appeler avant le contrôleur : un élément supprimé n'a plus de nom ensuite. */
     public function preparer(Request $request): array
     {

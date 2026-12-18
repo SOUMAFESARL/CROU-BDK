@@ -16,11 +16,20 @@ class AdmissionFormulaire
 {
     public function donnees(): array
     {
-        $campagne = Campagne::depotsAdmissionOuverts()
+        return $this->construire(Campagne::depotsAdmissionOuverts()
             ->with('documentCampagnes.documents')
             ->orderByDesc('created_at')
-            ->first();
+            ->first());
+    }
 
+    /** Mêmes données pour une campagne donnée, même close (demande par dérogation, `DemandeParDerogation`). */
+    public function donneesPour(Campagne $campagne): array
+    {
+        return $this->construire($campagne->loadMissing('documentCampagnes.documents'));
+    }
+
+    private function construire(?Campagne $campagne): array
+    {
         $options = fn ($items, string $cle = 'id') => $items
             ->map(fn ($item) => ['id' => (string) $item->{$cle}, 'libelle' => (string) $item->name])
             ->values();

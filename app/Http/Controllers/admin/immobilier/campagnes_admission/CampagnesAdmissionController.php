@@ -112,6 +112,24 @@ class CampagnesAdmissionController extends Controller
     }
 
     /**
+     * Étudiants dont la demande pour la campagne est une demande par dérogation (dérogation `integration` approuvée,
+     * docs/notes/demande-par-derogation.md).
+     *
+     * @return list<string>
+     */
+    private function etudiantsParDerogation(\App\Repositories\EtudiantRepository $repository, Campagne $campagne): array
+    {
+        if (!Schema::hasTable('admission_derogations') || !Schema::hasColumn('admission_derogations', 'type')) {
+            return [];
+        }
+
+        return $repository->demandesCampagne((string) $campagne->getKey())
+            ->whereIn('id_demande', \App\Models\AdmissionDerogation::query()->select('demande_id')
+                ->where('type', \App\Http\Services\DemandeParDerogation::TYPE)->where('status', 'approved'))
+            ->pluck('etudiant_id')->map(fn ($id) => (string) $id)->unique()->values()->all();
+    }
+
+    /**
      * Liste des dossiers de candidature (page React `Admin/Hebergement/Admissions/Index`).
      * Les colonnes personnelles et l'historique ne sont envoyés qu'avec les droits correspondants.
      */
@@ -137,6 +155,9 @@ class CampagnesAdmissionController extends Controller
         $typeDemande = array_key_exists($typeDemande, \App\Http\Services\Eligibilite\CriteresCampagne::VOLETS) ? $typeDemande : '';
         $url = fn (string $route, array $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
         $repository = app(\App\Repositories\EtudiantRepository::class);
+        // « Toutes les demandes » : filtres par sexe (identifiant de `genre`), filière et niveau actuel saisis dans la demande.
+        $filtresProfil = collect(['genre' => $request->query('sexe'), 'filiere' => $request->query('filiere'), 'niveau' => $request->query('niveau')])
+            ->map(fn ($valeur) => is_string($valeur) ? trim($valeur) : '')->all();
         // Liste des demandes (toutes, recevables, irrecevables, refusées) et décision de la commission : demandes de la
         // campagne choisie dans le bandeau (`?campagne=`, par défaut la campagne active). Listes définitives : campagne
         // active, sur toutes les demandes.
@@ -154,6 +175,11 @@ class CampagnesAdmissionController extends Controller
         $filtersUrls = collect(self::FILTRES_ADMISSION)->mapWithKeys(fn ($screen) => [
             $screen => $permissions->url($admin, $screen, in_array($screen, self::FILTRES_PAR_CAMPAGNE, true) ? $choixCampagne : []),
         ]);
+        // Indicateur « Demandes par dérogation » : « Toutes les demandes » restreinte aux demandes par dérogation
+        // (`?derogation=1`) de la campagne choisie.
+        $filtersUrls['derogation'] = $permissions->url($admin, 'toutes', $choixCampagne + ['derogation' => 1]);
+        $derogationSeule = $etat === 'toutes' && $request->boolean('derogation');
+        $etudiantsDerogation = $filtersUrls['derogation'] && $campagne ? $this->etudiantsParDerogation($repository, $campagne) : [];
         $classement = app(\App\Http\Services\Eligibilite\RecevabiliteDemandes::class)->classer($population);
         $criteres = app(\App\Http\Services\Eligibilite\CriteresCampagne::class);
         // Demandes irrecevables : classées par volet selon les mêmes critères que les listes provisoires.
@@ -170,6 +196,14 @@ class CampagnesAdmissionController extends Controller
         };
         // « Toutes les demandes » garde toutes les demandes de la campagne, même après la publication des listes.
         $historiqueCampagne = $etat === 'toutes' && $campagne !== null ? (string) $campagne->getKey() : null;
+        // Filtres par sexe, filière et niveau : seulement sur l'historique d'une campagne, valeurs connues.
+        $optionsCriteres = $historiqueCampagne !== null ? $repository->filieresEtNiveauxCampagne($historiqueCampagne) : null;
+        $genres = $historiqueCampagne !== null ? \App\Models\Genre::query()->orderBy('id')->pluck('name', 'id') : collect();
+        $filtresProfil = [
+            'genre' => $genres->has($filtresProfil['genre']) ? $filtresProfil['genre'] : '',
+            'filiere' => in_array($filtresProfil['filiere'], array_column($optionsCriteres['filieres'] ?? [], 'value'), true) ? $filtresProfil['filiere'] : '',
+            'niveau' => in_array($filtresProfil['niveau'], array_column($optionsCriteres['niveaux'] ?? [], 'value'), true) ? $filtresProfil['niveau'] : '',
+        ];
         if ($typeDemande !== '') {
             // Le type n'est pas stocké : il se calcule sur la population des demandes, puis restreint la liste.
             $volets = $historiqueCampagne !== null
@@ -178,11 +212,14 @@ class CampagnesAdmissionController extends Controller
             $duType = array_keys(array_filter($volets, fn (string $volet) => $volet === $typeDemande));
             $etudiants = $etudiants === null ? $duType : array_values(array_intersect($etudiants, $duType));
         }
+        if ($derogationSeule) {
+            $etudiants = $etudiants === null ? $etudiantsDerogation : array_values(array_intersect($etudiants, $etudiantsDerogation));
+        }
         $rawList = in_array($etat, ['toutes', 'rejetees', 'refusees'], true)
             || ($etat === 'recevables' && ($requestedList ?? array_key_first($sections)) === 'demandes');
         // Chaque ligne : l'étudiant et sa demande (historique : celle de la campagne choisie ; sinon sa dernière demande).
         $dossiers = $historiqueCampagne !== null
-            ? $repository->getDemandesCampagnePage($historiqueCampagne, 10, $recherche, $etatDossier, $etudiants)
+            ? $repository->getDemandesCampagnePage($historiqueCampagne, 10, $recherche, $etatDossier, $etudiants, $filtresProfil)
                 ->through(fn (DemandeEtudiant $demande) => [$demande->etudiant, $demande])
             : tap($repository->getAdmissionsPage('demandes', 10, $recherche, $etatDossier, $rawList ? $etudiants : [], null, $etat === 'rejetees'),
                 fn ($page) => $page->getCollection()->load('derniereDemande.campagne'))
@@ -200,6 +237,14 @@ class CampagnesAdmissionController extends Controller
         // Type de demande (admission / réadmission) : volet de l'étudiant dans la campagne de sa demande.
         $demandesPage = $lignes->map(fn (array $ligne) => $ligne[1]);
         $types = $historiqueCampagne !== null ? $this->voletsHistorique($demandesPage) : $criteres->voletsDemandes($demandesPage);
+        // Demandes par dérogation (étudiant intégré sans demande déposée) : badge « Par dérogation » dans la liste.
+        $parDerogation = Schema::hasTable('admission_derogations') && Schema::hasColumn('admission_derogations', 'type')
+            ? \App\Models\AdmissionDerogation::query()
+                ->where('type', \App\Http\Services\DemandeParDerogation::TYPE)
+                ->where('status', 'approved')
+                ->whereIn('demande_id', $demandesPage->filter()->map(fn (DemandeEtudiant $demande) => (string) $demande->getKey())->values()->all())
+                ->pluck('demande_id')->map(fn ($id) => (string) $id)->all()
+            : [];
         // Demandes recevables : listes provisoires ; décision de la commission : demandes validées ou mises en attente
         // depuis ces listes ; liste définitive : demandes approuvées en commission (mêmes rangs).
         $typesListe = ['recevables' => 'provisoire', 'validees' => 'validee', 'definitives' => 'definitive'];
@@ -222,16 +267,14 @@ class CampagnesAdmissionController extends Controller
                 'id' => (string) ($etudiant = $ligne[0])->id_etudiant,
                 'name' => $etudiant->name,
                 ...$etudiant->nomPrenoms(),
+                'civilite' => $etudiant->civilite?->name,
                 'numero_demande' => ($demande = $ligne[1])?->numero_demande,
                 'demande_id' => $demande ? (string) $demande->getKey() : null,
                 'type_demande' => $types[(string) $etudiant->id_etudiant] ?? null,
+                'par_derogation' => $demande !== null && in_array((string) $demande->getKey(), $parDerogation, true),
                 'etat_dossier' => $demande?->etat_dossier,
                 'date' => ($historiqueCampagne !== null ? $demande : $etudiant)?->created_at?->format('Y-m-d H:i'),
-                // Téléphone, adresse et date de naissance : consultables sur la fiche du dossier (liste sans défilement horizontal).
-                'personnel' => $personnel ? [
-                    'region' => $etudiant->region?->name,
-                    'ville' => $etudiant->ville?->name,
-                ] : null,
+                // Téléphone, adresse (région, ville) et date de naissance : consultables sur la fiche du dossier.
                 'demandes' => $historique ? (int) $etudiant->demandes_count : null,
                 'url' => $url('admin.hebergement.campagnes_admission.show', ['id' => $etudiant->id_etudiant]),
                 // Demandes irrecevables : rang dans le volet, et demande conforme écartée par la liste élargie.
@@ -248,12 +291,24 @@ class CampagnesAdmissionController extends Controller
                 'validees' => (isset($commission['validees']) ? count($classement['validees']) : 0)
                     + (isset($commission['attente']) ? count($classement['en_attente']) : 0),
                 'definitives' => $nombreDefinitives,
+                'derogation' => count($etudiantsDerogation),
             ],
             'etat' => $etat,
             'classement' => $listesProvisoires,
-            'filters' => ['q' => $recherche, 'etat_dossier' => $etatDossier, 'type' => $typeDemande, 'campagne' => $choixCampagne['campagne'] ?? ''],
+            'filters' => ['q' => $recherche, 'etat_dossier' => $etatDossier, 'type' => $typeDemande, 'campagne' => $choixCampagne['campagne'] ?? '', 'derogation' => $derogationSeule,
+                'sexe' => $filtresProfil['genre'], 'filiere' => $filtresProfil['filiere'], 'niveau' => $filtresProfil['niveau']],
+            // « Toutes les demandes » d'une campagne : options des filtres « Sexe » (avec le nombre de demandes, selon les
+            // autres filtres), « Filière » et « Niveau » ; null ailleurs.
+            'criteres' => $optionsCriteres !== null ? [
+                'sexes' => (function () use ($repository, $historiqueCampagne, $recherche, $etatDossier, $etudiants, $filtresProfil, $genres) {
+                    $nombres = $repository->repartitionGenresCampagne($historiqueCampagne, $recherche, $etatDossier, $etudiants, $filtresProfil);
+
+                    return $genres->map(fn ($nom, $id) => ['value' => (string) $id, 'label' => (string) $nom, 'nombre' => $nombres[(string) $id] ?? 0])->values()->all();
+                })(),
+                ...$optionsCriteres,
+            ] : null,
             'etatsDossier' => collect(DossierWorkflow::LABELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
-            'colonnes' => ['personnel' => $personnel, 'historique' => $historique],
+            'colonnes' => ['historique' => $historique],
             // Liste des demandes : campagnes proposées dans le bandeau (libellé et année), la plus récente d'abord.
             'campagnes' => $campagnes?->map(fn (Campagne $option) => [
                 'id' => (string) $option->getKey(),
@@ -270,6 +325,11 @@ class CampagnesAdmissionController extends Controller
                 'moyenne_min' => $campagne->moyenne_min,
                 'distance_min' => $campagne->distance_min,
             ] : null,
+            // Bouton « Demande par dérogation » de « Toutes les demandes » (étudiant sans demande, dépôts clos) : saisie par
+            // l'agent ou lien envoyé à l'étudiant ; null sans droit, sans campagne ou tant que les dépôts sont ouverts.
+            // `dernierLien` : lien tout juste créé, montré une fois pour être copié.
+            'derogation' => $etat === 'toutes' && $campagne && ($contexteDerogation = app(\App\Http\Services\DemandeParDerogation::class)->contexte($campagne, $admin))
+                ? $contexteDerogation + ['dernierLien' => $request->session()->get('lienDerogation')] : null,
             'urls' => [
                 'campagnes' => $permissions->allows($admin, 'campagnes') ? $url('admin.hebergement.campagnes_admission.campagnes') : null,
                 'leverRefus' => $rawList && $peutLever ? route(AdmissionPermissions::ROUTE.'lever_refus_automatiques', ['scope' => $scopeRefus]) : null,
@@ -336,6 +396,8 @@ class CampagnesAdmissionController extends Controller
                     // Demande conforme, mais classée au-delà de la liste élargie de son volet : irrecevable.
                     'hors_liste' => app(\App\Http\Services\Eligibilite\RecevabiliteDemandes::class)->horsListeElargie($etudiant),
                     'derogation' => $derogationApprouvee ? [
+                        // `integration` : demande par dérogation (étudiant sans demande) ; `recevabilite` : bouton « Déroger ».
+                        'type' => (string) ($derogationApprouvee->type ?? 'recevabilite'),
                         'auteur' => $derogationApprouvee->decider_name,
                         'date' => $derogationApprouvee->decided_at?->format('Y-m-d H:i'),
                         'motif' => $derogationApprouvee->reason,
@@ -371,6 +433,9 @@ class CampagnesAdmissionController extends Controller
             'urls' => [
                 'admissions' => $url('admin.hebergement.campagnes_admission.admission'),
                 'deroger' => $deroger,
+                // Fenêtre « Déroger » : destination de la demande selon le niveau de son volet (liste provisoire, liste
+                // définitive ou admis à loger).
+                'derogerDestination' => $deroger ? app(\App\Http\Services\AdmissionDerogationService::class)->destination($etudiant) : null,
                 // Fiche de demande (PDF) identique à celle de l'étudiant.
                 'fiche' => $derniere && $this->voirFiche($admin) && app(\App\Http\Services\FicheDemandeService::class)->disponible($derniere)
                     ? route('admin.hebergement.campagnes_admission.fiche_demande', $derniere->getKey()) : null,
@@ -729,8 +794,12 @@ class CampagnesAdmissionController extends Controller
                     'rang_pv' => $ligne['rang_pv'] ?? null,
                     'documents' => $pieces[(string) $etudiant->id_etudiant] ?? null,
                     'url' => $url('admin.hebergement.campagnes_admission.show', ['id' => $etudiant->id_etudiant]),
-                    // Demande rendue recevable par dérogation : en tête de la liste provisoire, badge « Dérogé ».
+                    // Demande rendue recevable par dérogation : en tête de la liste provisoire, badge « Dérogé » ; demande par
+                    // dérogation (étudiant sans demande) : badge « Par dérogation ».
                     'derogee' => (bool) ($ligne['derogee'] ?? false),
+                    'par_derogation' => (bool) ($ligne['par_derogation'] ?? false),
+                    // Dérogée après l'approbation en commission : hors classement (sans rang) dans la liste définitive.
+                    'hors_classement' => (bool) ($ligne['hors_classement'] ?? false),
                     // Décision de la commission : demande validée ou en attente (date de la mise en attente).
                     'commission' => $commission ? [
                         'decision' => $commission,
@@ -767,6 +836,12 @@ class CampagnesAdmissionController extends Controller
                 'validees' => isset($sections['validees']) ? $lignesVolets->where('commission', 'validee')->count() : 0,
                 'attente' => isset($sections['attente']) ? $lignesVolets->where('commission', 'attente')->count() : 0,
             ],
+            // Décision de la commission et listes définitives : demandes de l'onglet ouvert (type de demande filtré, avant la
+            // recherche) retenues sur critères ou par dérogation (« Déroger » ou demande par dérogation) ; null ailleurs.
+            'origines' => $unique ? [
+                'criteres' => $source->reject(fn (array $ligne) => (bool) ($ligne['derogee'] ?? false))->count(),
+                'derogation' => $source->filter(fn (array $ligne) => (bool) ($ligne['derogee'] ?? false))->count(),
+            ] : null,
             // Décision de la commission : demandes déjà approuvées pour la campagne depuis chaque onglet (type de demande
             // filtré) ; null ailleurs.
             'approuvees' => $type === 'validee' ? [
@@ -819,7 +894,9 @@ class CampagnesAdmissionController extends Controller
             ->pluck('date_publication', 'volet');
         $aPublier = $lignes->filter(function ($lignesVolet, string $volet) use ($publications) {
             $publiee = $publications[$volet] ?? null;
-            $derniere = $lignesVolet->map(fn (array $ligne) => $ligne['etudiant']->derniereDemande?->date_approbation_commission)->filter()->max();
+            // Demande dérogée après la publication : déjà admise à loger, elle ne demande pas de nouvelle publication.
+            $derniere = $lignesVolet->reject(fn (array $ligne) => ($ligne['etape_derogation'] ?? null) === \App\Http\Services\DemandeParDerogation::PUBLIEE)
+                ->map(fn (array $ligne) => $ligne['etudiant']->derniereDemande?->date_approbation_commission)->filter()->max();
 
             return ! $publiee || ($derniere && Carbon::parse($derniere)->gt(Carbon::parse($publiee)));
         })->keys()->all();
@@ -1010,8 +1087,10 @@ class CampagnesAdmissionController extends Controller
         $partage = ['provisoires' => $vides, 'validees' => $vides, 'definitives' => $vides];
         // Demandes rendues recevables par dérogation (badge « Dérogé ») : en tête de la liste provisoire de leur volet,
         // dans l'ordre du classement.
-        $derogees = app(\App\Http\Services\Eligibilite\RecevabiliteDemandes::class)
-            ->derogationsApprouvees($classees->map(fn (Etudiant $etudiant) => $etudiant->derniereDemande)->filter());
+        // Demande par dérogation (badge « Par dérogation ») ; dérogée après l'approbation en commission : hors classement
+        // dans la liste définitive (sans rang, à la fin).
+        $derogations = app(\App\Http\Services\Eligibilite\RecevabiliteDemandes::class)
+            ->derogationsDetaillees($classees->map(fn (Etudiant $etudiant) => $etudiant->derniereDemande)->filter());
         // Rang propre à chaque onglet : renumérotation à partir de 1 dans l'ordre du classement, par liste d'origine
         // (`commission`) pour la décision de la commission et les listes définitives. L'ordre du classement ne dépend
         // que de chaque demande : il est le même que celui d'un classement de l'onglet seul.
@@ -1019,6 +1098,9 @@ class CampagnesAdmissionController extends Controller
             $compteurs = [];
 
             return $lignes->map(function (array $ligne) use (&$compteurs) {
+                if ($ligne['hors_classement'] ?? false) {
+                    return ['rang' => null] + $ligne;
+                }
                 $onglet = $ligne['commission'] ?? '';
                 $compteurs[$onglet] = ($compteurs[$onglet] ?? 0) + 1;
 
@@ -1026,16 +1108,24 @@ class CampagnesAdmissionController extends Controller
             })->values()->all();
         };
         foreach ($listes as $volet => $lignes) {
-            $lignes = collect($lignes)->map(fn (array $ligne) => $ligne + [
-                'derogee' => in_array((string) $ligne['etudiant']->derniereDemande?->getKey(), $derogees, true),
-            ]);
+            $lignes = collect($lignes)->map(function (array $ligne) use ($derogations) {
+                $derogation = $derogations[(string) $ligne['etudiant']->derniereDemande?->getKey()] ?? null;
+
+                return $ligne + [
+                    'derogee' => $derogation !== null,
+                    'par_derogation' => ($derogation['type'] ?? null) === \App\Http\Services\DemandeParDerogation::TYPE,
+                    'etape_derogation' => $derogation['etape'] ?? null,
+                    'hors_classement' => in_array($derogation['etape'] ?? null, [\App\Http\Services\DemandeParDerogation::COMMISSION, \App\Http\Services\DemandeParDerogation::PUBLIEE], true),
+                ];
+            });
             $dans = fn (array $ids) => $lignes->filter(fn (array $ligne) => in_array((string) $ligne['etudiant']->getKey(), $ids, true))->values();
             $partage['provisoires'][$volet] = $rangs($dans($classement['recevables'])->sortBy(fn (array $ligne) => $ligne['derogee'] ? 0 : 1)->values());
             // Décision de la commission : demandes validées et en attente, dans l'ordre du classement.
             $partage['validees'][$volet] = $rangs($dans([...$classement['validees'], ...$classement['en_attente']])
                 ->map(fn (array $ligne) => $ligne + ['commission' => in_array((string) $ligne['etudiant']->getKey(), $classement['en_attente'], true) ? 'attente' : 'validee']));
             $partage['definitives'][$volet] = $rangs($dans($classement['definitives'])
-                ->map(fn (array $ligne) => $ligne + ['commission' => $ligne['etudiant']->derniereDemande?->liste_approbation_commission === 'attente' ? 'attente' : 'validee']));
+                ->map(fn (array $ligne) => $ligne + ['commission' => $ligne['etudiant']->derniereDemande?->liste_approbation_commission === 'attente' ? 'attente' : 'validee'])
+                ->sortBy(fn (array $ligne) => $ligne['hors_classement'] ? 1 : 0)->values());
         }
 
         return [$campagne, array_keys(array_filter($criteres->volets($campagne))), $partage];
@@ -1138,7 +1228,7 @@ class CampagnesAdmissionController extends Controller
             $demande = $etudiant->derniereDemande;
 
             return array_merge(
-                [$ligne['rang'], (string) $etudiant->matricule, (string) $etudiant->civilite?->name, ...array_values($etudiant->nomPrenoms())],
+                [$ligne['rang'] ?? 'Hors classement', (string) $etudiant->matricule, (string) $etudiant->civilite?->name, ...array_values($etudiant->nomPrenoms())],
                 $personnel ? [(string) $etudiant->date_naissance?->format('d/m/Y')] : [],
                 [
                     filled($demande?->filiere_code) ? (string) ($filieres[$demande->filiere_code] ?? '') : '',
@@ -1184,7 +1274,7 @@ class CampagnesAdmissionController extends Controller
             $credits = $ligne['credits'] ?? null;
 
             return array_merge(
-                [$ligne['rang'], ...array_values($etudiant->nomPrenoms()), (string) $etudiant->matricule, (string) $demande?->numero_demande],
+                [$ligne['rang'] ?? 'Hors classement', ...array_values($etudiant->nomPrenoms()), (string) $etudiant->matricule, (string) $demande?->numero_demande],
                 $volet === null ? [$readmission ? 'Réadmission' : 'Admission'] : [],
                 [(string) $demande?->niveauEtudiantActuel?->name],
                 match ($volet) {

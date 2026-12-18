@@ -150,10 +150,44 @@ class ActivityJournalTest extends TestCase
         $this->assertSame([], $oubliees);
 
         foreach (config('activity_journal.routes') as $nom => [$action, $phrase, $objet]) {
-            $this->assertContains($action, ['login', 'logout', 'create', 'update', 'delete', 'action'], $nom);
+            $this->assertContains($action, ['login', 'logout', 'create', 'update', 'delete', 'import', 'export', 'print', 'action'], $nom);
             $this->assertTrue(is_string($phrase) || isset($phrase['*']), $nom);
             $this->assertTrue($objet === null || str_starts_with($objet, '@') || config("activity_journal.objets.$objet") !== null, $nom);
         }
+    }
+
+    /** Une route d'export, de PDF ou d'impression oubliée ne serait pas enregistrée : l'ajouter à config/activity_journal.php. */
+    public function test_chaque_export_ou_impression_a_un_libelle(): void
+    {
+        $oubliees = collect(Route::getRoutes()->getRoutes())
+            ->filter(fn ($route) => in_array('GET', $route->methods(), true)
+                && preg_match('/^(admin|etudiants)\./', (string) $route->getName())
+                && preg_match('/(^|[._-])(export|pdf|print|fiche|recu|receipt|modele|template)([._-]|$)|\.pdf[A-Z]|\.quittances\./', (string) $route->getName())
+                && ! ActivityJournal::estTelechargement($route->getName(), $route->uri()))
+            ->map(fn ($route) => $route->getName())->unique()->values()->all();
+
+        $this->assertSame([], $oubliees);
+    }
+
+    public function test_un_import_un_export_sont_enregistres_mais_pas_une_simple_consultation(): void
+    {
+        $this->assertSame('import', config('activity_journal.routes')['admin.parametrage.filiere.import'][0]);
+
+        $export = $this->executer('liste_provisoire_export', ['volet' => 'admission', 'format' => 'excel'], fn () => response('fichier'));
+        $this->assertSame(['export', 'GET', 'Export de la liste provisoire (admission)'], [$export->action, $export->method, $export->description]);
+        $this->assertTrue($export->success);
+
+        // Rien à exporter : redirection avec l'erreur en session.
+        $refus = $this->executer('liste_provisoire_export', ['volet' => 'admission', 'format' => 'pdf'], fn () => throw ValidationException::withMessages(['export' => 'Aucune demande à exporter.']));
+        $this->assertFalse($refus->success);
+        $this->assertSame('Aucune demande à exporter.', $refus->context['erreur']);
+
+        Route::get('essai-consultation', fn () => 'liste')
+            ->middleware([\Illuminate\Session\Middleware\StartSession::class, LogUserActivity::class])
+            ->name(self::ROUTE.'admission');
+        ActivityLog::query()->delete();
+        $this->get('/essai-consultation')->assertOk();
+        $this->assertSame(0, ActivityLog::query()->count());
     }
 
     /** Passe une requête dans le vrai pipeline (session, exceptions) avec un contrôleur simulé, sous le nom de la route réelle. */

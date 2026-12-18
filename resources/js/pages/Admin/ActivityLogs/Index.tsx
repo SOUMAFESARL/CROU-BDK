@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import type { Paginated, SharedProps } from '@/types/global';
 
-type Action = 'login' | 'logout' | 'create' | 'update' | 'delete' | 'action';
+type Action = 'login' | 'logout' | 'create' | 'update' | 'delete' | 'import' | 'export' | 'print' | 'action';
 
 type LogRow = {
     id: string;
@@ -57,6 +57,9 @@ const actionVariants: Record<string, BadgeVariant> = {
     update: 'info',
     delete: 'danger',
     logout: 'danger',
+    import: 'info',
+    export: 'warning',
+    print: 'warning',
 };
 
 const initiales = (name: string) =>
@@ -156,39 +159,32 @@ export default function ActivityLogsIndex({ logs, filters, profils, actions, can
     return (
         <AdminLayout title="Journal d'activité">
             <div className="mb-6 flex flex-col gap-4">
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="page-title text-xl font-medium text-gray-900">{canViewAll ? 'Activités de tous les utilisateurs' : 'Mes activités'}</h1>
-                    <p className="text-sm text-muted">
-                        {canViewAll ? "Suivi des opérations réalisées dans l'application." : 'Historique des opérations réalisées avec votre compte.'}
-                    </p>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="secondary" disabled={logs.total === 0}>
+                                <Download className="size-4" aria-hidden />
+                                Exporter
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem asChild className="cursor-pointer">
+                                <a href={exportUrl('impression')} target="_blank" rel="noopener">
+                                    <Printer aria-hidden />
+                                    Imprimer
+                                </a>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem asChild className="cursor-pointer">
+                                <a href={exportUrl('export')} download>
+                                    <FileSpreadsheet aria-hidden />
+                                    Excel (.xlsx)
+                                </a>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </div>
                 <Separator />
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            variant="secondary"
-                            className="self-end"
-                            disabled={logs.total === 0}
-                        >
-                            <Download className="size-4" aria-hidden />
-                            Exporter
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                        <DropdownMenuItem asChild className="cursor-pointer">
-                            <a href={exportUrl('impression')} target="_blank" rel="noopener">
-                                <Printer aria-hidden />
-                                Imprimer
-                            </a>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem asChild className="cursor-pointer">
-                            <a href={exportUrl('export')} download>
-                                <FileSpreadsheet aria-hidden />
-                                Excel (.xlsx)
-                            </a>
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
             </div>
 
             <DataTable

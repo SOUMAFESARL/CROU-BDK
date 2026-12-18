@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
-import { CalendarClock, CircleCheck, CirclePlay, ListChecks, Download, Eye, FileSpreadsheet, FolderOpen, GraduationCap, Info, MapPin, Printer, Search, Send, X } from 'lucide-react';
+import { CalendarClock, CircleCheck, CirclePlay, ListChecks, Download, Eye, FilePlus2, FileSpreadsheet, FolderOpen, GraduationCap, Info, Link2, MapPin, Printer, Search, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DemandeDerogationDialog, LiensDerogationDialog, type ContexteDerogation } from '@/components/campagnes/demande-derogation-dialog';
 import { PvCommissionDialog } from '@/components/campagnes/pv-commission-dialog';
 import { OngletsCampagnesAdmissions } from '@/components/campagnes/onglets-campagnes-admissions';
 import { OngletsRecevables, TableauClassement, type Classement } from '@/components/campagnes/liste-provisoire';
@@ -37,13 +38,16 @@ type Dossier = {
     name: string;
     nom: string;
     prenoms: string;
+    /** Civilité de l'étudiant (nom du genre : Homme, Femme). */
+    civilite: string | null;
     numero_demande: string | null;
     demande_id: string | null;
     /** Volet de la demande dans sa campagne : admission (nouvel étudiant) ou réadmission (ancien résident). */
     type_demande: 'admission' | 'readmission' | null;
+    /** Demande par dérogation : étudiant intégré par l'administration sans demande déposée (dépôts clos). */
+    par_derogation: boolean;
     etat_dossier: string | null;
     date: string | null;
-    personnel: { region: string | null; ville: string | null } | null;
     demandes: number | null;
     url: string | null;
     /** Demandes irrecevables : rang dans le volet (admission ou réadmission). */
@@ -56,23 +60,36 @@ type Dossier = {
 
 type Props = {
     dossiers: Paginated<Dossier>;
-    stats: Record<Filtre, number>;
+    /** `derogation` : demandes par dérogation de la campagne choisie. */
+    stats: Record<Filtre | 'derogation', number>;
     etat: Filtre;
     /** Demandes recevables seulement : onglets liste des demandes / listes provisoires d'admission et de réadmission. */
     classement: Classement | null;
     /** `type` : type de demande (admission ou réadmission), vide pour tous ; `campagne` : campagne choisie dans le bandeau (vide : campagne par défaut). */
-    filters: { q: string; etat_dossier: string; type: string; campagne: string };
+    filters: { q: string; etat_dossier: string; type: string; campagne: string; derogation: boolean; sexe: string; filiere: string; niveau: string };
+    /**
+     * « Toutes les demandes » d'une campagne : options des filtres « Sexe » (nombre de demandes selon les autres filtres),
+     * « Filière » et « Niveau » (valeurs saisies dans les demandes de la campagne) ; null ailleurs.
+     */
+    criteres: { sexes: (OptionCritere & { nombre: number })[]; filieres: OptionCritere[]; niveaux: OptionCritere[] } | null;
     /** États possibles de `Demande.etat_dossier` (`DossierWorkflow::LABELS`). */
     etatsDossier: { value: string; label: string }[];
-    colonnes: { personnel: boolean; historique: boolean };
+    colonnes: { historique: boolean };
     /** Liste des demandes et décision de la commission : campagnes proposées dans le bandeau, la plus récente d'abord (vide sur les listes définitives). */
     campagnes: CampagneOption[];
     /** Liste des demandes : campagne choisie (par défaut la campagne active) ; autres onglets : campagne active. */
     campagneActive: (CampagneOption & { echeance: string | null; moyenne_min: number | string | null; distance_min: number | string | null }) | null;
-    urls: { campagnes: string | null; admissions: string | null; leverRefus: string | null; filtres: Record<Filtre, string | null> };
+    urls: { campagnes: string | null; admissions: string | null; leverRefus: string | null; filtres: Record<Filtre | 'derogation', string | null> };
+    /** « Toutes les demandes », dépôts clos : bouton « Demande par dérogation » (étudiant sans demande) ; null sinon. */
+    derogation: ContexteDerogation | null;
 };
 
 type CampagneOption = { id: string; libelle: string | null; annee: string | null; active: boolean };
+
+type OptionCritere = { value: string; label: string };
+
+/** Filtres de la liste des demandes envoyés au serveur (vides : non filtré). */
+type ValeursFiltres = { q: string; etat_dossier: string; type?: string; campagne?: string; sexe?: string; filiere?: string; niveau?: string };
 
 /** Libellé et année d'une campagne (liste du bandeau). */
 const nomCampagne = (campagne: CampagneOption) => [campagne.libelle || 'Campagne', campagne.annee].filter(Boolean).join(' ');
@@ -82,6 +99,20 @@ const TYPES_DEMANDE = [
     { value: 'admission', label: 'Admission' },
     { value: 'readmission', label: 'Réadmission' },
 ];
+
+/**
+ * Rapport de la commission et listes définitives : répartition des demandes de l'onglet ouvert entre celles retenues sur
+ * critères (tous les critères de la campagne conformes) et celles retenues par dérogation.
+ */
+function IndicateursOrigine({ origines, definitive, attente }: { origines: { criteres: number; derogation: number }; definitive: boolean; attente: boolean }) {
+    const sujet = attente ? 'En file d’attente' : definitive ? 'Admis' : 'Validées';
+    const items: KpiFilter[] = [
+        { key: 'total', label: `${sujet} au total`, value: nombre(origines.criteres + origines.derogation), tone: 'blue', extra: attente ? 'File d’attente' : definitive ? 'Liste définitive' : 'Demandes validées' },
+        { key: 'criteres', label: `${sujet} sur critères`, value: nombre(origines.criteres), tone: 'green', extra: 'Tous les critères de la campagne conformes' },
+        { key: 'derogation', label: `${sujet} par dérogation`, value: nombre(origines.derogation), tone: 'amber', extra: 'Critères dérogés ou demande par dérogation' },
+    ];
+    return <KpiFilters label={definitive ? 'Répartition des admis' : 'Répartition des demandes retenues'} items={items} className="xl:grid-cols-3" />;
+}
 
 const TITRES: Record<Filtre, string> = {
     toutes: 'Toutes les demandes',
@@ -96,7 +127,10 @@ const TITRES: Record<Filtre, string> = {
  * Liste des demandes de logement (remplace `admission/admission.blade.php`).
  * Les étudiants déjà logés sont suivis sur la page « Résidents & contrats ».
  */
-export default function AdmissionsIndex({ dossiers, stats, etat, classement, filters, etatsDossier, colonnes, campagnes, campagneActive, urls }: Props) {
+export default function AdmissionsIndex({ dossiers, stats, etat, classement, filters, etatsDossier, colonnes, campagnes, campagneActive, urls, derogation, criteres }: Props) {
+    /** Fenêtres « Demande par dérogation » et « Liens envoyés ». */
+    const [derogationOuverte, setDerogationOuverte] = useState(false);
+    const [liensOuverts, setLiensOuverts] = useState(false);
     /**
      * Onglets « Décision de la commission » et « Listes définitives » : pages à part du menu, sans les indicateurs de la
      * liste des demandes.
@@ -197,10 +231,11 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
     const premierRendu = useRef(true);
 
     // Recherche et filtre côté serveur (retour en page 1, onglet KPI conservé par l'URL).
-    const appliquer = (valeurs: { q: string; etat_dossier: string; type?: string; campagne?: string }) => {
+    const appliquer = (valeurs: ValeursFiltres) => {
         // La campagne choisie dans le bandeau est conservée (recherche, filtres, réinitialisation).
         const parametres = Object.fromEntries(
-            Object.entries({ campagne: filters.campagne, ...valeurs })
+            // Indicateur « Demandes par dérogation » conservé lui aussi.
+            Object.entries({ campagne: filters.campagne, derogation: filters.derogation ? '1' : '', ...valeurs })
                 .filter(([, valeur]) => (valeur ?? '').trim() !== '')
                 .map(([cle, valeur]) => [cle, (valeur ?? '').trim()]),
         );
@@ -209,6 +244,9 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
         router.get(window.location.pathname, parametres, { preserveState: true, preserveScroll: true, replace: true });
     };
 
+    /** Filtres affichés de la liste des demandes, conservés quand l'un d'eux change. */
+    const filtresCourants: ValeursFiltres = { q: recherche, etat_dossier: filters.etat_dossier, type: filters.type, sexe: filters.sexe, filiere: filters.filiere, niveau: filters.niveau };
+
     // Recherche lancée 350 ms après la dernière frappe.
     useEffect(() => {
         if (premierRendu.current) {
@@ -216,11 +254,11 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
             return;
         }
         if (recherche.trim() === filters.q) return;
-        const minuteur = window.setTimeout(() => appliquer({ q: recherche, etat_dossier: filters.etat_dossier, type: filters.type }), 350);
+        const minuteur = window.setTimeout(() => appliquer({ ...filtresCourants, q: recherche }), 350);
         return () => window.clearTimeout(minuteur);
     }, [recherche]);
 
-    const filtre = filters.q !== '' || filters.etat_dossier !== '' || filters.type !== '';
+    const filtre = filters.q !== '' || filters.etat_dossier !== '' || filters.type !== '' || filters.derogation || filters.sexe !== '' || filters.filiere !== '' || filters.niveau !== '';
     const vide = (valeur: string | null | undefined) => valeur || <span className="text-muted">—</span>;
 
     const colonnesTableau: DataTableColumn<Dossier>[] = [
@@ -250,6 +288,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
         etat === 'rejetees'
             ? { key: 'rang', header: 'Rang', headClassName: 'w-16', className: 'font-medium tabular-nums', cell: (d) => vide(d.rang === null ? null : String(d.rang)) }
             : { key: 'num', header: '#', headClassName: 'w-12', className: 'text-muted tabular-nums', cell: (d) => (dossiers.from ?? 1) + dossiers.data.indexOf(d) },
+        { key: 'civilite', header: 'Civilité', className: 'whitespace-nowrap', cell: (d) => vide(d.civilite) },
         ...colonnesNomPrenoms<Dossier>((d) => d, { avatar: true, sous: (d) => d.numero_demande && `#${d.numero_demande}` }),
         {
             key: 'date',
@@ -262,20 +301,6 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                 </>
             ),
         },
-        ...(colonnes.personnel
-            ? ([
-                  {
-                      key: 'region',
-                      header: 'Région / Ville',
-                      cell: (d) => (
-                          <>
-                              {vide(d.personnel?.region)}
-                              {d.personnel?.ville && <p className="text-xs text-muted">{d.personnel.ville}</p>}
-                          </>
-                      ),
-                  },
-              ] satisfies DataTableColumn<Dossier>[])
-            : []),
         ...(colonnes.historique
             ? ([{ key: 'demandes', header: 'Demandes (toutes campagnes)', className: 'text-center tabular-nums', headClassName: 'text-center', cell: (d) => nombre(d.demandes) }] satisfies DataTableColumn<Dossier>[])
             : []),
@@ -283,8 +308,17 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
             key: 'type',
             header: 'Type de demande',
             cell: (d) =>
-                d.type_demande ? (
-                    <Badge variant={d.type_demande === 'readmission' ? 'info' : 'success'}>{d.type_demande === 'readmission' ? 'Réadmission' : 'Admission'}</Badge>
+                d.type_demande || d.par_derogation ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {d.type_demande && (
+                            <Badge variant={d.type_demande === 'readmission' ? 'info' : 'success'}>{d.type_demande === 'readmission' ? 'Réadmission' : 'Admission'}</Badge>
+                        )}
+                        {d.par_derogation && (
+                            <Badge variant="warning" title="Demande saisie par dérogation, après la clôture des dépôts">
+                                Par dérogation
+                            </Badge>
+                        )}
+                    </div>
                 ) : (
                     vide(null)
                 ),
@@ -380,14 +414,20 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
             {urls.filtres && ongletMenu === 'admissions' && (
                 <KpiFilters
                     label="Filtrer les dossiers"
-                    active={etat}
+                    className={urls.filtres.derogation ? 'xl:grid-cols-5' : undefined}
+                    active={etat === 'toutes' && filters.derogation ? 'derogation' : etat}
                     items={([
                         { key: 'toutes', label: 'Toutes les demandes', value: nombre(stats.toutes), tone: 'blue', href: urls.filtres.toutes ?? undefined, extra: 'Demandes reçues' },
                         { key: 'recevables', label: 'Demandes recevables', value: nombre(stats.recevables), tone: 'green', href: urls.filtres.recevables ?? undefined, extra: 'Tous les critères conformes' },
                         { key: 'rejetees', label: 'Demandes irrecevables', value: nombre(stats.rejetees), tone: 'plum', href: urls.filtres.rejetees ?? undefined, extra: 'Critère non conforme ou liste élargie complète' },
                         { key: 'refusees', label: 'Demandes refusées', value: nombre(stats.refusees), tone: 'red', href: urls.filtres.refusees ?? undefined, extra: 'Par l’administration' },
+                        { key: 'derogation', label: 'Demandes par dérogation', value: nombre(stats.derogation), tone: 'amber', href: urls.filtres.derogation ?? undefined, extra: 'Étudiants intégrés après la clôture' },
                     ] satisfies KpiFilter[]).filter((item) => item.href)}
                 />
+            )}
+
+            {classement?.origines && (
+                <IndicateursOrigine origines={classement.origines} definitive={classement.type === 'definitive'} attente={classement.decision === 'attente'} />
             )}
 
             <section className="mt-6">
@@ -404,7 +444,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                     </div>
                 ) : (
                     <div className="mb-3 flex items-baseline justify-between gap-3">
-                        <h2 className="text-base font-medium text-gray-900">{TITRES[etat] ?? 'Dossiers'}</h2>
+                        <h2 className="text-base font-medium text-gray-900">{etat === 'toutes' && filters.derogation ? 'Demandes par dérogation' : (TITRES[etat] ?? 'Dossiers')}</h2>
                         <span className="text-sm text-muted">{dossiers.total} dossier(s)</span>
                     </div>
                 )}
@@ -439,12 +479,12 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                         filtre={filters.q !== ''}
                         toolbar={
                             <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                                <div className="w-full sm:max-w-sm">
+                                <div className="w-full sm:w-72">
                                     <Input
                                         type="search"
                                         value={recherche}
                                         onChange={(event) => setRecherche(event.target.value)}
-                                        placeholder="Rechercher par nom, matricule ou n° de demande…"
+                                        placeholder="Nom, matricule ou n° de demande…"
                                         aria-label="Rechercher dans la liste provisoire"
                                         icon={<Search />}
                                         className="h-10"
@@ -563,12 +603,12 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                     rowHref={(d) => d.url}
                     toolbar={
                         <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                            <div className="w-full sm:max-w-sm">
+                            <div className="w-full sm:w-72">
                                 <Input
                                     type="search"
                                     value={recherche}
                                     onChange={(event) => setRecherche(event.target.value)}
-                                    placeholder="Rechercher par nom, matricule, téléphone ou n° de demande…"
+                                    placeholder="Nom, matricule, téléphone, n° demande…"
                                     aria-label="Rechercher une demande"
                                     icon={<Search />}
                                     className="h-10"
@@ -576,7 +616,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                             </div>
                             <Select
                                 value={filters.etat_dossier || 'tous'}
-                                onValueChange={(valeur) => appliquer({ q: recherche, etat_dossier: valeur === 'tous' ? '' : valeur, type: filters.type })}
+                                onValueChange={(valeur) => appliquer({ ...filtresCourants, etat_dossier: valeur === 'tous' ? '' : valeur })}
                             >
                                 <SelectTrigger aria-label="Filtrer par statut de la demande" className="h-10 w-full sm:w-56">
                                     <SelectValue />
@@ -592,7 +632,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                             </Select>
                             <Select
                                 value={filters.type || 'tous'}
-                                onValueChange={(valeur) => appliquer({ q: recherche, etat_dossier: filters.etat_dossier, type: valeur === 'tous' ? '' : valeur })}
+                                onValueChange={(valeur) => appliquer({ ...filtresCourants, type: valeur === 'tous' ? '' : valeur })}
                             >
                                 <SelectTrigger aria-label="Filtrer par type de demande" className="h-10 w-full sm:w-48">
                                     <SelectValue />
@@ -606,6 +646,50 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                                     ))}
                                 </SelectContent>
                             </Select>
+                            {criteres && (
+                                <>
+                                    {/* Sexe : nombre de demandes de chaque sexe selon les autres filtres. */}
+                                    <Select value={filters.sexe || 'tous'} onValueChange={(valeur) => appliquer({ ...filtresCourants, sexe: valeur === 'tous' ? '' : valeur })}>
+                                        <SelectTrigger aria-label="Filtrer par sexe" className="h-10 w-full sm:w-48">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="tous">Tous les sexes ({nombre(criteres.sexes.reduce((total, option) => total + option.nombre, 0))})</SelectItem>
+                                            {criteres.sexes.map((option) => (
+                                                <SelectItem key={option.value} value={option.value}>
+                                                    {option.label} ({nombre(option.nombre)})
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <Select disabled={criteres.filieres.length === 0} value={filters.filiere || 'toutes'} onValueChange={(valeur) => appliquer({ ...filtresCourants, filiere: valeur === 'toutes' ? '' : valeur })}>
+                                        <SelectTrigger aria-label="Filtrer par filière" className="h-10 w-full sm:w-52">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="toutes">Toutes les filières</SelectItem>
+                                            {criteres.filieres.map((option) => (
+                                                <SelectItem key={option.value} value={option.value}>
+                                                    {option.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <Select disabled={criteres.niveaux.length === 0} value={filters.niveau || 'tous'} onValueChange={(valeur) => appliquer({ ...filtresCourants, niveau: valeur === 'tous' ? '' : valeur })}>
+                                        <SelectTrigger aria-label="Filtrer par niveau" className="h-10 w-full sm:w-44">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="tous">Tous les niveaux</SelectItem>
+                                            {criteres.niveaux.map((option) => (
+                                                <SelectItem key={option.value} value={option.value}>
+                                                    {option.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </>
+                            )}
                             {filtre && (
                                 <Button
                                     variant="ghost"
@@ -620,8 +704,20 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                                     Réinitialiser
                                 </Button>
                             )}
+                            {derogation && (
+                                <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row">
+                                    {derogation.urls.lien && (
+                                        <Button variant="outline" size="sm" className="h-10" onClick={() => setLiensOuverts(true)}>
+                                            <Link2 className="size-4" aria-hidden /> Liens générés ({nombre(derogation.liens.filter((lien) => lien.statut === 'en_attente').length)})
+                                        </Button>
+                                    )}
+                                    <Button size="sm" className="h-10" onClick={() => setDerogationOuverte(true)}>
+                                        <FilePlus2 className="size-4" aria-hidden /> Demande par dérogation
+                                    </Button>
+                                </div>
+                            )}
                             {urls.leverRefus && selection.length > 0 && (
-                                <Button size="sm" className="h-10 sm:ml-auto" onClick={() => setALever('selection')}>
+                                <Button size="sm" className={cn('h-10', !derogation && 'sm:ml-auto')} onClick={() => setALever('selection')}>
                                     <CircleCheck className="size-4" aria-hidden /> Rendre éligible la sélection ({nombre(selection.length)})
                                 </Button>
                             )}
@@ -637,6 +733,13 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                 )}
                 </div>
             </section>
+
+            {derogation && (
+                <>
+                    <DemandeDerogationDialog contexte={derogation} ouvert={derogationOuverte} onClose={() => setDerogationOuverte(false)} />
+                    <LiensDerogationDialog liens={derogation.liens} ouvert={liensOuverts} onClose={() => setLiensOuverts(false)} />
+                </>
+            )}
 
             {aValider && classement?.validationGroupee && (
                 <PvCommissionDialog validation={classement.validationGroupee} onClose={() => setAValider(false)} />

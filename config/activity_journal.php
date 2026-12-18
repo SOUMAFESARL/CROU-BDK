@@ -9,13 +9,16 @@
  *   lien         : [objet, colonne] affiché entre parenthèses (résident d'une demande, bâtiment d'une chambre…).
  *
  * « routes » : nom de la route (ou son URI si elle n'a pas de nom propre) => [action, phrase, objet, source].
- *   action : login, logout, create, update, delete ou action (consultation, envoi…) ;
+ *   action : login, logout, create, update, delete, import, export (fichier Excel, CSV ou PDF d'une liste,
+ *            modèle d'import), print (document PDF ou page imprimable) ou action (consultation, envoi…) ;
  *   phrase : texte, ou [champ, valeur => texte…, '*' => texte par défaut] selon un paramètre ou un champ envoyé ;
  *   objet  : clé de « objets », '@champ' si le champ envoyé donne l'objet, ou null ;
  *   source : paramètre de route ou champ portant l'identifiant (sans objet : le texte lui-même).
  *            Absente avec un objet : l'élément créé pendant la requête.
  *
  * Toute nouvelle route admin ou étudiant qui modifie des données doit être ajoutée ici (ActivityJournalTest).
+ * Les consultations (GET) ne sont pas enregistrées, sauf les routes « export » et « print » listées ici :
+ * toute nouvelle route d'export, de PDF ou d'impression doit y être ajoutée.
  */
 
 use App\Http\Services\DossierWorkflow;
@@ -97,7 +100,7 @@ return [
         // Dossiers, admissions et campagnes
         'admin.dossiers.transition' => ['update', $dossier, 'demande', 'demande'],
         'admin.etudiant.admission_directe.store' => ['create', 'Admission directe d’un étudiant', 'etudiant', null],
-        'admin.etudiant.admission_directe.import' => ['create', 'Import d’une liste d’admissions directes', null, null],
+        'admin.etudiant.admission_directe.import' => ['import', 'Import d’une liste d’admissions directes', null, null],
         $c.'post_campagnes' => ['create', 'Création d’une campagne', 'campagne', null],
         $c.'update_campagne' => ['update', 'Modification d’une campagne', 'campagne', 'id'],
         $c.'destroy_campagne' => ['delete', 'Suppression d’une campagne', 'campagne', 'id'],
@@ -108,6 +111,10 @@ return [
         $c.'decision_liste' => ['update', $dossier, 'demande', 'demande'],
         $c.'submit-traitement' => ['update', ['decision', 'eligible' => 'Demande déclarée éligible', 'non_eligible' => 'Demande déclarée non éligible', '*' => 'Traitement d’une demande'], 'etudiant', 'id'],
         $c.'derogations.store' => ['create', 'Dérogation accordée à un étudiant', 'etudiant', 'student'],
+        $c.'demandes_derogation.preparer' => ['action', 'Ouverture de la saisie d’une demande par dérogation', 'campagne', null],
+        $c.'demandes_derogation.store' => ['create', 'Demande par dérogation saisie', null, null],
+        $c.'demandes_derogation.liens.store' => ['create', 'Lien de demande par dérogation envoyé', 'campagne', null],
+        $c.'demandes_derogation.liens.destroy' => ['delete', 'Annulation d’un lien de demande par dérogation', null, null],
         $c.'derogations.decide' => ['update', ['decision', 'approve' => 'Approbation d’une dérogation', 'reject' => 'Refus d’une dérogation', '*' => 'Décision sur une dérogation'], 'derogation', 'derogation'],
         $c.'update_etudiant' => ['update', 'Modification de la fiche d’un étudiant', 'etudiant', 'etudiant'],
         $c.'liste_provisoire_valider' => ['update', $volet('Validation de la liste provisoire'), 'campagne', 'campagne'],
@@ -117,7 +124,7 @@ return [
         $h.'eligibilite.criteres.update' => ['update', $volet('Modification des critères d’une campagne'), 'campagne', 'campagne'],
         $h.'eligibilite.criteres.appliquer' => ['update', $volet('Application des critères d’une campagne'), 'campagne', 'campagne'],
         $h.'eligibilite.criteres.abandonner' => ['delete', $volet('Abandon du brouillon des critères d’une campagne'), 'campagne', 'campagne'],
-        $h.'proces_verbaux.import' => ['create', 'Import de procès-verbaux', 'import_pv', null],
+        $h.'proces_verbaux.import' => ['import', 'Import de procès-verbaux', 'import_pv', null],
         $h.'proces_verbaux.destroy_import' => ['delete', 'Suppression d’un import de procès-verbaux', 'import_pv', 'import'],
         $h.'proces_verbaux.destroy' => ['delete', 'Suppression d’une ligne de procès-verbal', 'proces_verbal', 'procesVerbal'],
         $h.'resultats.visibilite' => ['update', ['visible', '1' => 'Page publique des résultats rendue visible', '0' => 'Page publique des résultats masquée', '*' => 'Visibilité de la page publique des résultats'], null, null],
@@ -238,11 +245,11 @@ return [
         $s.'departement.store' => ['create', 'Création d’un département', 'departement', null],
         $s.'departement.update' => ['update', 'Modification d’un département', 'departement', 'id'],
         $s.'departement.delete' => ['delete', 'Suppression d’un département', 'departement', 'id'],
-        $s.'departement.import' => ['create', 'Import de départements', null, null],
+        $s.'departement.import' => ['import', 'Import de départements', null, null],
         $s.'filiere.store' => ['create', 'Création d’une filière', 'filiere', null],
         $s.'filiere.update' => ['update', 'Modification d’une filière', 'filiere', 'id'],
         $s.'filiere.delete' => ['delete', 'Suppression d’une filière', 'filiere', 'id'],
-        $s.'filiere.import' => ['create', 'Import de filières', null, null],
+        $s.'filiere.import' => ['import', 'Import de filières', null, null],
         $s.'niveau-etude.store' => ['create', 'Création d’un niveau d’étude', 'niveau', null],
         $s.'niveau-etude.update' => ['update', 'Modification d’un niveau d’étude', 'niveau', 'id'],
         $s.'niveau-etude.delete' => ['delete', 'Suppression d’un niveau d’étude', 'niveau', 'id'],
@@ -267,6 +274,49 @@ return [
         'admin.users.status' => ['update', ['statut', 'active' => 'Activation d’un utilisateur', 'inactive' => 'Désactivation d’un utilisateur', '*' => 'Changement de statut d’un utilisateur'], 'utilisateur', 'id_user'],
         'admin.users.delete' => ['delete', 'Suppression d’un utilisateur', 'utilisateur', 'id_user'],
 
+        // Exports, impressions et téléchargements (requêtes GET : seules celles-ci sont enregistrées)
+        'admin.activity-logs.export' => ['export', 'Export du journal d’activité', null, null],
+        'admin.activity-logs.print' => ['print', 'Impression du journal d’activité', null, null],
+        'admin.etudiant.admission_directe.template' => ['export', 'Téléchargement du modèle d’import des admissions directes', null, null],
+        'admin.map.api.export' => ['export', ['format', 'csv' => 'Export CSV des données de la carte', '*' => 'Export des données de la carte'], null, null],
+        $h.'absences.export' => ['export', 'Export des absences', null, null],
+        $h.'absences.fiche' => ['print', 'Impression d’une fiche d’absence', 'absence', 'absence'],
+        $c.'commission_pv_pdf' => ['print', 'Impression d’un procès-verbal de commission (admissions)', null, null],
+        $c.'fiche_demande' => ['print', 'Impression d’une fiche de demande', 'demande', 'demande'],
+        $c.'liste_provisoire_export' => ['export', $volet('Export de la liste provisoire'), null, null],
+        $c.'liste_definitive_export' => ['export', ['liste', 'validees' => 'Export de la liste définitive des demandes validées', 'attente' => 'Export de la liste définitive de la file d’attente', '*' => 'Export d’une liste définitive'], null, null],
+        $d.'settlement.pdf' => ['print', 'Impression d’un décompte de sortie', 'decompte', 'id'],
+        $d.'edl.pdf' => ['print', 'Impression d’un état des lieux', 'etat_des_lieux', 'id'],
+        $h.'equipements.pdf' => ['export', 'Export PDF des équipements', null, null],
+        $h.'equipements.affectations.pdf' => ['export', 'Export PDF des affectations d’équipements', null, null],
+        $h.'paiements.export' => ['export', 'Export des paiements', null, null],
+        $h.'paiements.recu' => ['print', 'Impression d’un reçu de paiement', 'paiement', 'id'],
+        $h.'paiements.remboursements.export' => ['export', 'Export des remboursements de caution', null, null],
+        $h.'paiements.remboursements.recu' => ['print', 'Impression d’un reçu de remboursement de caution', 'remboursement', 'id'],
+        $i.'cites.pdf' => ['export', 'Export PDF des cités', null, null],
+        $i.'batiments.pdf' => ['export', 'Export PDF des bâtiments d’une cité', 'cite', 'cite'],
+        $i.'chambres.pdf' => ['export', 'Export PDF des chambres d’un bâtiment', 'batiment', 'batiment'],
+        $h.'proces_verbaux.export' => ['export', 'Export des procès-verbaux', null, null],
+        $h.'proces_verbaux.modele' => ['export', 'Téléchargement du modèle d’import de procès-verbaux', null, null],
+        $h.'reaffectations.export' => ['export', 'Export des réaffectations', null, null],
+        $h.'residents_contrat.commission_pv_pdf' => ['print', 'Impression d’un procès-verbal de commission (contrats)', null, null],
+        $h.'resultats.export' => ['export', 'Export des résultats d’admission', null, null],
+        $h.'vie_residentielle.etudiants.export' => ['export', 'Export de la vie étudiante', null, null],
+        $h.'vie_residentielle.etudiants.pdf' => ['print', 'Impression d’une fiche de vie étudiante', 'etudiant', 'etudiant'],
+        $s.'departement.modele' => ['export', 'Téléchargement du modèle d’import de départements', null, null],
+        $s.'filiere.modele' => ['export', 'Téléchargement du modèle d’import de filières', null, null],
+        $s.'legal-documents.pdf' => ['print', 'Impression d’un document légal', 'document_legal', 'document'],
+        $s.'legal-documents.versions.pdf' => ['print', 'Impression d’une version d’un document légal', 'document_legal', 'document'],
+        'etudiants.absences.fiche' => ['print', 'Impression de sa fiche d’absence', 'absence', 'absence'],
+        'etudiants.demandes.fiche' => ['print', 'Impression de sa fiche de demande', 'demande', 'demande'],
+        'etudiants.documents.pdf' => ['print', 'Téléchargement d’un document légal', 'document_legal', 'document'],
+        'etudiants.documents.receipt' => ['print', 'Téléchargement d’un reçu de paiement', 'paiement', 'id'],
+        'etudiants.map.api.export' => ['export', ['format', 'csv' => 'Export CSV des données de la carte', '*' => 'Export des données de la carte'], null, null],
+        'etudiants.paiements.recu' => ['print', 'Téléchargement d’un reçu de paiement', 'paiement', 'paiement'],
+        'etudiants.pdfContrat' => ['print', 'Téléchargement de son contrat', null, null],
+        'etudiants.quittances.show' => ['print', 'Téléchargement d’une quittance de loyer', null, 'mois'],
+        'etudiants.remboursement-caution.recu' => ['print', 'Téléchargement d’un reçu de remboursement de caution', 'remboursement', 'id'],
+
         // Pages publiques
         'login.etudiant' => ['login', 'Connexion à l’espace étudiant', null, 'email'],
         'register.post' => ['create', 'Dépôt d’une demande d’hébergement', 'demande', null],
@@ -274,6 +324,8 @@ return [
         'etudiant.password.email' => ['action', 'Demande de réinitialisation du mot de passe étudiant', null, 'email'],
         'etudiant.password.update' => ['update', 'Réinitialisation du mot de passe étudiant', null, 'email'],
         'etudiant.reclamation.store' => ['create', 'Dépôt d’une réclamation', 'reclamation', null],
+        'etudiant.demande_derogation.identifier' => ['action', 'Identification sur un lien de demande par dérogation (matricule ou numéro de table)', null, null],
+        'etudiant.demande_derogation.store' => ['create', 'Dépôt d’une demande par dérogation (lien temporaire)', null, null],
         'etudiant.resultats.show' => ['action', 'Consultation d’un résultat d’admission', null, null],
         'map.api.search-nearby' => ['action', 'Recherche sur la carte', null, null],
 

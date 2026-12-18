@@ -352,6 +352,31 @@ class RecevabiliteDemandes
     }
 
     /**
+     * Dérogations approuvées des demandes, avec leur type (`recevabilite` : bouton « Déroger » ; `integration` : demande
+     * par dérogation) et le niveau du volet à la dérogation (`provisoire`, `commission`, `publiee` ; null avant le
+     * 18/12/2026). Une demande dérogée après l'approbation en commission figure hors classement dans la liste définitive.
+     *
+     * @param  iterable<\App\Models\DemandeEtudiant>  $demandes
+     * @return array<string, array{type: string, etape: ?string}> par identifiant de demande
+     */
+    public function derogationsDetaillees(iterable $demandes): array
+    {
+        $ids = collect($demandes)->filter()->map(fn ($demande) => (string) $demande->getKey())->values();
+        if ($ids->isEmpty() || ! Schema::hasTable('admission_derogations')) {
+            return [];
+        }
+        $detail = Schema::hasColumn('admission_derogations', 'type');
+
+        return $ids->chunk(500)
+            ->flatMap(fn ($lot) => AdmissionDerogation::query()->whereIn('demande_id', $lot->all())->where('status', 'approved')
+                ->orderBy('decided_at')->get($detail ? ['demande_id', 'type', 'etape'] : ['demande_id']))
+            ->mapWithKeys(fn (AdmissionDerogation $derogation) => [(string) $derogation->demande_id => [
+                'type' => $detail ? (string) ($derogation->type ?: 'recevabilite') : 'recevabilite',
+                'etape' => $detail ? $derogation->etape : null,
+            ]])->all();
+    }
+
+    /**
      * Demandes (identifiants) refusées ou annulées par l'administration : état actuel « Refusé » / « Annulé »
      * atteint par une transition faite par un agent (la plus récente du dossier).
      *

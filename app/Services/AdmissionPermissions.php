@@ -25,8 +25,11 @@ final class AdmissionPermissions
         'dossier' => ['Dossier de candidature', ['traiter', 'document', 'decision']],
     ];
 
-    /** « Déroger » : bouton de la fiche du dossier et levée des refus automatiques dans les listes. */
-    private const DEROGATIONS = ['derogations' => ['deroger']];
+    /**
+     * « Déroger » : bouton de la fiche du dossier et levée des refus automatiques dans les listes ; « demande » et « lien » :
+     * demande par dérogation d'un étudiant sans demande (saisie par l'agent, ou lien envoyé à l'étudiant).
+     */
+    private const DEROGATIONS = ['derogations' => ['deroger', 'demande', 'lien']];
 
     private const SECTIONS = [
         'toutes' => ['toutes' => 'toutes'],

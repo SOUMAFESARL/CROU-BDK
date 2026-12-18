@@ -107,11 +107,13 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame('Admin/Hebergement/Admissions/Index', $page['component']);
         $props = $page['props'];
         $this->assertSame('toutes', $props['etat']);
-        $this->assertSame(['personnel' => false, 'historique' => false], $props['colonnes']);
+        $this->assertSame(['historique' => false], $props['colonnes']);
         // « other » n'a déposé aucune demande : il ne figure pas dans la liste.
         $this->assertSame(1, $props['dossiers']['total']);
         $this->assertSame(10, $props['dossiers']['per_page']);
-        $this->assertNull($props['dossiers']['data'][0]['personnel']);
+        // Région et ville ne sont plus envoyées dans la liste (consultables sur la fiche du dossier).
+        $this->assertArrayNotHasKey('personnel', $props['dossiers']['data'][0]);
+        $this->assertFalse($props['dossiers']['data'][0]['par_derogation']);
         $this->assertNull($props['dossiers']['data'][0]['demandes']);
         $this->assertSame(1, $props['stats']['toutes']);
         $this->assertSame('active', DB::table('campagne')->value('statut'));
@@ -136,7 +138,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->agentLimite();
 
         $parNom = $this->page('liste', ['etat' => 'toutes'], query: ['q' => 'konan'])['props'];
-        $this->assertSame(['q' => 'konan', 'etat_dossier' => '', 'type' => '', 'campagne' => ''], $parNom['filters']);
+        $this->assertSame(['q' => 'konan', 'etat_dossier' => '', 'type' => '', 'campagne' => '', 'derogation' => false, 'sexe' => '', 'filiere' => '', 'niveau' => ''], $parNom['filters']);
         $this->assertSame(['student'], collect($parNom['dossiers']['data'])->pluck('id')->all());
         $this->assertSame(['student'], collect($this->page('liste', ['etat' => 'toutes'], query: ['q' => 'M-001'])['props']['dossiers']['data'])->pluck('id')->all());
 
@@ -149,6 +151,38 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $inconnu = $this->page('liste', ['etat' => 'toutes'], query: ['etat_dossier' => 'pirate'])['props'];
         $this->assertSame('', $inconnu['filters']['etat_dossier']);
         $this->assertSame(1, $inconnu['dossiers']['total']);
+    }
+
+    public function test_toutes_les_demandes_civilite_et_filtres_par_sexe_filiere_et_niveau(): void
+    {
+        $this->agentLimite();
+        DB::table('etudiants')->where('id_etudiant', 'other')->update(['statut_inscription' => 'demande', 'name' => 'Yao Ama', 'genre_id' => 2]);
+        $this->dossier('other');
+        DB::table('demande')->where('etudiant_id', 'student')->update(['filiere_code' => '1', 'niveau_etude_actuel_code' => 'L1']);
+        DB::table('demande')->where('etudiant_id', 'other')->update(['niveau_etude_actuel_code' => 'L2']);
+        $page = fn (array $query = []) => $this->page('liste', ['etat' => 'toutes'], query: $query)['props'];
+        $ids = fn (array $query) => collect($page($query)['dossiers']['data'])->pluck('id')->sort()->values()->all();
+
+        $props = $page();
+        $this->assertSame(['Masculin', 'Féminin'], collect($props['dossiers']['data'])->sortBy('id')->reverse()->pluck('civilite')->values()->all());
+        // Sexe : nombre de demandes de chaque sexe ; filière et niveau : valeurs saisies dans les demandes de la campagne.
+        $this->assertSame([['value' => '1', 'label' => 'Masculin', 'nombre' => 1], ['value' => '2', 'label' => 'Féminin', 'nombre' => 1]], $props['criteres']['sexes']);
+        $this->assertSame([['value' => '1', 'label' => 'Informatique']], $props['criteres']['filieres']);
+        $this->assertSame(['L1', 'L2'], array_column($props['criteres']['niveaux'], 'value'));
+
+        $this->assertSame(['other'], $ids(['sexe' => '2']));
+        $this->assertSame(['student'], $ids(['filiere' => '1']));
+        $this->assertSame(['other'], $ids(['niveau' => 'L2']));
+        $this->assertSame([], $ids(['sexe' => '2', 'niveau' => 'L1']));
+        // Les nombres par sexe suivent les autres filtres, pas le filtre de sexe.
+        $this->assertSame([1, 0], array_column($page(['niveau' => 'L1', 'sexe' => '2'])['criteres']['sexes'], 'nombre'));
+
+        // Valeurs inconnues : filtres ignorés.
+        $inconnu = $page(['sexe' => '9', 'filiere' => 'pirate', 'niveau' => 'M2']);
+        $this->assertSame(['', '', ''], [$inconnu['filters']['sexe'], $inconnu['filters']['filiere'], $inconnu['filters']['niveau']]);
+        $this->assertSame(2, $inconnu['dossiers']['total']);
+        // Autres listes : pas de filtres par sexe, filière ou niveau.
+        $this->assertNull($this->page('liste', ['etat' => 'rejetees'])['props']['criteres']);
     }
 
     public function test_liste_des_demandes_selon_la_campagne_choisie(): void
@@ -232,7 +266,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $props = $this->page('liste', ['etat' => 'rejetees'])['props'];
         $this->assertSame('rejetees', $props['etat']);
         $this->assertSame(['student'], collect($props['dossiers']['data'])->pluck('id')->all());
-        $this->assertSame(['toutes' => 1, 'recevables' => 0, 'rejetees' => 1, 'refusees' => 0, 'validees' => 0, 'definitives' => 0], $props['stats']);
+        $this->assertSame(['toutes' => 1, 'recevables' => 0, 'rejetees' => 1, 'refusees' => 0, 'validees' => 0, 'definitives' => 0, 'derogation' => 0], $props['stats']);
         $this->assertSame([], $ids('recevables'));
 
         // 12/20 = 240/400 : tous les critères conformes → recevable.
@@ -258,7 +292,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $props = $this->page('liste', ['etat' => 'refusees'])['props'];
         $this->assertSame('refusees', $props['etat']);
         $this->assertSame(['student'], collect($props['dossiers']['data'])->pluck('id')->all());
-        $this->assertSame(['toutes' => 1, 'recevables' => 0, 'rejetees' => 0, 'refusees' => 1, 'validees' => 0, 'definitives' => 0], $props['stats']);
+        $this->assertSame(['toutes' => 1, 'recevables' => 0, 'rejetees' => 0, 'refusees' => 1, 'validees' => 0, 'definitives' => 0, 'derogation' => 0], $props['stats']);
         $this->assertSame([], $ids('recevables'));
 
         // Refus automatique (barème) ou annulation par l'étudiant : pas une décision de l'administration.
@@ -638,26 +672,38 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame(['student', 1, true], [$ligne['id'], $ligne['rang'], $ligne['derogee']]);
     }
 
-    public function test_aucune_derogation_apres_l_approbation_de_la_liste_en_commission(): void
+    public function test_deroger_apres_l_approbation_place_la_demande_hors_classement_dans_la_liste_definitive(): void
     {
         $this->agentEligibilite(['hebergement.admissions.eligibility', 'hebergement.admissions.derogations.deroger']);
         $this->tablesCommission();
+        (require database_path('migrations/2026_12_18_000002_create_demandes_par_derogation.php'))->up();
         $this->dossier('other');
-        DB::table('demande')->where('etudiant_id', 'student')->update(['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'moyenne' => 9]);
+        DB::table('etudiants')->where('id_etudiant', 'other')->update(['name' => 'Yao Marc', 'nationalite' => 'IVOIRIENNE', 'date_naissance' => now()->subYears(20)->toDateString()]);
+        DB::table('demande')->where('etudiant_id', 'student')->update(['niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'moyenne' => 9, 'ville_bac' => 'Bondoukou']);
         // Liste des demandes validées (admission) approuvée en commission pour la campagne.
         DB::table('demande')->where('etudiant_id', 'other')->update([
-            'niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'etat_dossier' => 'eligible',
-            'date_approbation_commission' => now(), 'liste_approbation_commission' => 'validees',
+            'niveau_etude_precedent_code' => 'TLE', 'niveau_etude_actuel_code' => 'L1', 'etat_dossier' => 'eligible', 'moyenne' => 14, 'ville_bac' => 'Bondoukou',
+            'date_approbation_commission' => now()->subMinute(), 'liste_approbation_commission' => 'validees',
         ]);
         $url = route('admin.hebergement.campagnes_admission.derogations.store', ['student' => 'student']);
 
-        $this->assertNull($this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['urls']['deroger']);
-        $this->post($url, ['motif' => 'Motif'])->assertSessionHasErrors(['motif' => \App\Http\Services\AdmissionDerogationService::MESSAGE_CLOTURE]);
-        $this->assertSame(0, DB::table('admission_derogations')->count());
-
-        // File d'attente approuvée seule : la liste provisoire n'est pas clôturée.
-        DB::table('demande')->where('etudiant_id', 'other')->update(['liste_approbation_commission' => 'attente']);
+        // La demande irrecevable reste dérogeable après l'approbation (18/12/2026).
         $this->assertSame($url, $this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['urls']['deroger']);
+        $this->post($url, ['motif' => 'Décision du directeur.'])->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn (string $message) => str_contains($message, 'liste définitive'));
+
+        // Recevable, approuvée : liste définitive (Demandes validées), hors classement, après les demandes classées.
+        $demande = DB::table('demande')->where('etudiant_id', 'student')->first();
+        $this->assertSame(['eligible', 'validees'], [$demande->etat_dossier, $demande->liste_approbation_commission]);
+        $this->assertNotNull($demande->date_approbation_commission);
+        $this->assertSame(['recevabilite', 'commission'], [DB::table('admission_derogations')->value('type'), DB::table('admission_derogations')->value('etape')]);
+        $classement = $this->page('liste', ['etat' => 'definitives'], '/admin/gestion-hebergement/campagnes_admissions/liste/definitives')['props']['classement'];
+        $lignes = collect($classement['lignes']['data'])
+            ->map(fn ($l) => [$l['id'], $l['rang'], $l['hors_classement'], $l['derogee'], $l['par_derogation']])->all();
+        $this->assertSame([['other', 1, false, false, false], ['student', null, true, true, false]], $lignes);
+        // Indicateurs : un admis sur critères, un admis par dérogation.
+        $this->assertSame(['criteres' => 1, 'derogation' => 1], $classement['origines']);
+        $this->assertNull($this->page('show', ['id' => 'student'], '/admin/gestion-hebergement/campagnes_admissions/student')['props']['urls']['deroger']);
     }
 
     public function test_deroger_exige_le_droit_de_deroger(): void

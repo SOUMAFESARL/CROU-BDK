@@ -62,6 +62,13 @@ Route::controller(ReclamationPubliqueController::class)->group(function () {
     Route::post('/reclamation', 'store')->middleware('throttle:10,1')->name('etudiant.reclamation.store');
 });
 
+// Lien temporaire de demande par dérogation envoyé par le service Logement (docs/notes/demande-par-derogation.md).
+Route::controller(\App\Http\Controllers\web\DemandeDerogationPubliqueController::class)->group(function () {
+    Route::get('/demande-par-derogation/{jeton}', 'create')->middleware('throttle:60,1')->name('etudiant.demande_derogation');
+    Route::post('/demande-par-derogation/{jeton}/identification', 'identifier')->middleware('throttle:10,1')->name('etudiant.demande_derogation.identifier');
+    Route::post('/demande-par-derogation/{jeton}', 'store')->middleware('throttle:10,1')->name('etudiant.demande_derogation.store');
+});
+
 // Résultats d'admission, après la publication des listes définitives (limite large : un campus partage une adresse IP).
 Route::controller(ResultatPublicController::class)->group(function () {
     Route::get('/resultats', 'create')->name('etudiant.resultats');

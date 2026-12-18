@@ -35,7 +35,7 @@ type Niveau = Option & { terminale: boolean };
 /** Types de baccalauréat proposés à un nouveau bachelier (le barème de la note est rappelé sous le champ de la note). */
 const OPTIONS_TYPE_BAC: Option[] = TYPES_BAC.map((item) => ({ id: item.value, libelle: item.label }));
 
-type DemandeProps = {
+export type DemandeProps = {
     campagne: { id: string; annee: string; dateLimite: string | null } | null;
     documents: DocumentDemande[];
     genres: Option[];
@@ -146,7 +146,7 @@ export default function Demande(props: DemandeProps) {
     );
 }
 
-function AvantDeCommencer({ documents, onCommencer }: { documents: DocumentDemande[]; onCommencer: () => void }) {
+export function AvantDeCommencer({ documents, onCommencer }: { documents: DocumentDemande[]; onCommencer: () => void }) {
     const [pret, setPret] = useState(false);
 
     return (
@@ -185,7 +185,16 @@ function AvantDeCommencer({ documents, onCommencer }: { documents: DocumentDeman
     );
 }
 
-function Formulaire({
+/** Données du formulaire d'admission (réutilisé par la demande par dérogation : `libelleEnvoi`, `libelleRetour`, `afficherCampagne`). */
+export type FormulaireAdmissionProps = Omit<DemandeProps, 'campagne' | 'ficheUrl' | 'logoUrl' | 'year'> & {
+    campagne: NonNullable<DemandeProps['campagne']>;
+    libelleEnvoi?: string;
+    libelleRetour?: string;
+    /** « Campagne … » au-dessus du titre de l'étape (masqué pour la demande par dérogation). */
+    afficherCampagne?: boolean;
+};
+
+export function Formulaire({
     campagne,
     documents,
     genres,
@@ -196,7 +205,10 @@ function Formulaire({
     regions,
     villes,
     liens,
-}: DemandeProps & { campagne: NonNullable<DemandeProps['campagne']> }) {
+    libelleEnvoi = 'Soumettre ma demande',
+    libelleRetour = 'Annuler',
+    afficherCampagne = true,
+}: FormulaireAdmissionProps) {
     const { flash } = usePage<SharedProps>().props;
     const haut = useRef<HTMLFormElement>(null);
     const [etape, setEtape] = useState(0);
@@ -372,7 +384,7 @@ function Formulaire({
     return (
         <form ref={haut} onSubmit={soumettre} noValidate className="scroll-mt-20 rounded-brand border bg-white">
             <div className="px-4 pt-4 md:px-5 md:pt-5">
-                <p className="text-xs text-muted">Campagne {campagne.annee}</p>
+                {afficherCampagne && <p className="text-xs text-muted">Campagne {campagne.annee}</p>}
                 <h2 className="text-base font-medium text-gray-900">{ETAPES[etape]}</h2>
                 <p className="mt-1 text-xs text-muted">
                     Étape {etape + 1} sur {ETAPES.length} · Les champs marqués <span className="text-red-600">*</span> sont obligatoires.
@@ -608,7 +620,7 @@ function Formulaire({
             <div className="flex flex-col-reverse gap-2 border-t p-4 sm:flex-row sm:justify-between md:px-5">
                 {etape === 0 ? (
                     <a href={liens.connexion} className={cn(buttonVariants({ variant: 'soft-accent' }), 'font-medium')}>
-                        Annuler
+                        {libelleRetour}
                     </a>
                 ) : (
                     <Button variant="soft-accent" onClick={() => afficher(etape - 1)} disabled={isSubmitting} className="font-medium">
@@ -627,7 +639,7 @@ function Formulaire({
                         className="font-medium"
                     >
                         {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <Send {...ICON} />}
-                        Soumettre ma demande
+                        {libelleEnvoi}
                     </Button>
                 ) : (
                     <Button key="suivant" variant="accent" onClick={() => allerA(etape + 1)} className="font-medium">
@@ -735,7 +747,7 @@ function Grille({ children }: { children: ReactNode }) {
 }
 
 /** Carte de contenu ; sans titre, l'en-tête (icône, surtitre, titre) n'est pas affiché. */
-function Carte({ surtitre, titre, children }: { surtitre?: string; titre?: string; children: ReactNode }) {
+export function Carte({ surtitre, titre, children }: { surtitre?: string; titre?: string; children: ReactNode }) {
     return (
         <section className="rounded-brand border bg-white p-4 md:p-5">
             {titre && (

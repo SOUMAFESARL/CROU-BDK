@@ -26,9 +26,9 @@ export type Volet = 'admission' | 'readmission';
 
 export type LigneClassement = {
     id: string;
-    /** Volet de la demande : le rang est propre à chaque volet. */
+    /** Volet de la demande : le rang est propre à chaque volet ; null : hors classement (dérogée après l'approbation). */
     volet: Volet;
-    rang: number;
+    rang: number | null;
     name: string;
     nom: string;
     prenoms: string;
@@ -59,6 +59,10 @@ export type LigneClassement = {
     url: string | null;
     /** Demande rendue recevable par dérogation (bouton « Déroger » de la fiche) : en tête de la liste provisoire. */
     derogee: boolean;
+    /** Demande par dérogation (étudiant sans demande, docs/notes/demande-par-derogation.md) : badge « Par dérogation ». */
+    par_derogation?: boolean;
+    /** Dérogée après l'approbation en commission : liste définitive, sans rang, après les demandes classées. */
+    hors_classement?: boolean;
     /** Décision de la commission : demande validée ou en attente (date de la mise en attente) ; null ailleurs. */
     commission: { decision: DecisionCommission; date: string | null } | null;
     /**
@@ -106,6 +110,11 @@ export type Classement = {
     campagne: string | null;
     /** `validees` / `attente` : onglets de la décision de la commission et des listes définitives (type de demande filtré). */
     compteurs: Record<ListeRecevables, number>;
+    /**
+     * Décision de la commission / listes définitives : demandes de l'onglet ouvert retenues sur critères ou par
+     * dérogation (« Déroger » ou demande par dérogation). Null sur les demandes recevables.
+     */
+    origines: { criteres: number; derogation: number } | null;
     /**
      * Décision de la commission : demandes déjà approuvées pour la campagne depuis chaque onglet (type de demande
      * filtré) ; un onglet vide dont la liste est approuvée l'indique. Null ailleurs.
@@ -283,11 +292,16 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
 
     const vide = (valeur: ReactNode) => valeur ?? <span className="text-muted">—</span>;
     const derogee = (l: LigneClassement) =>
-        l.derogee && (
+        l.derogee &&
+        (l.par_derogation ? (
+            <Badge variant="warning" title="Étudiant intégré par une demande par dérogation">
+                <Scale className="size-3.5" aria-hidden /> Par dérogation
+            </Badge>
+        ) : (
             <Badge variant="warning" title="Demande rendue recevable par dérogation">
                 <Scale className="size-3.5" aria-hidden /> Dérogé
             </Badge>
-        );
+        ));
     const boursier: DataTableColumn<LigneClassement> = { key: 'boursier', header: 'Boursier', cell: (l) => (l.boursier ? <Badge variant="info">Oui</Badge> : <span className="text-muted">Non</span>) };
     // Réadmission : catégorie, puis moyenne et crédits ; admission : note du bac ou crédits, puis ville du bac.
     const categorie: DataTableColumn<LigneClassement> = {
@@ -325,7 +339,7 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
             ),
     };
     const villeBac: DataTableColumn<LigneClassement> = { key: 'ville_bac', header: 'Ville du bac', cell: (l) => vide(l.ville_bac) };
-    const rang: DataTableColumn<LigneClassement> = { key: 'rang', header: 'Rang', headClassName: 'w-16', className: 'font-medium text-gray-900 tabular-nums', cell: (l) => l.rang };
+    const rang: DataTableColumn<LigneClassement> = { key: 'rang', header: 'Rang', headClassName: 'w-16', className: 'font-medium text-gray-900 tabular-nums', cell: (l) => l.rang ?? <span className="text-xs font-normal text-muted" title="Dérogée après l’approbation en commission">Hors classement</span> };
     const niveau: DataTableColumn<LigneClassement> = { key: 'niveau', header: 'Niveau', cell: (l) => vide(l.niveau) };
     const actions: DataTableColumn<LigneClassement> = {
         key: 'actions',

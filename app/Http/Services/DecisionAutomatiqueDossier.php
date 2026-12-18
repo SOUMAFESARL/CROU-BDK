@@ -32,6 +32,8 @@ class DecisionAutomatiqueDossier
         try {
             $demande = DemandeEtudiant::find($demandeId);
             if (!$demande || $demande->etat_dossier !== 'soumis' || !Schema::hasTable('campaign_scorings')) return null;
+            // Demande dérogée (demande par dérogation, bouton « Déroger ») : jamais de décision automatique.
+            if (Schema::hasTable('admission_derogations') && \App\Models\AdmissionDerogation::where('demande_id', $demandeId)->where('status', 'approved')->exists()) return null;
             // Validation différée : le dossier attend la date fixée par la campagne.
             if (Campagne::find($demande->campagne_id)?->validationAutoEnAttente()) return null;
             // Aucun PV rattaché à la campagne : ni validation ni rejet automatique, l'administration décide.

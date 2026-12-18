@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Enregistre dans le journal d'activité les opérations réussies et échouées (App\Services\ActivityJournal). */
+/** Enregistre dans le journal d'activité les opérations, exports et impressions, réussis ou échoués (App\Services\ActivityJournal). */
 class LogUserActivity
 {
     private const TRACKED_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
@@ -30,7 +30,7 @@ class LogUserActivity
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (!in_array($request->method(), self::TRACKED_METHODS, true)) {
+        if (!$this->estSuivie($request)) {
             return $next($request);
         }
 
@@ -89,6 +89,17 @@ class LogUserActivity
         }
 
         return $response;
+    }
+
+    /** Opérations de modification, plus les exports et impressions (requêtes GET décrites dans config/activity_journal.php). */
+    private function estSuivie(Request $request): bool
+    {
+        if (in_array($request->method(), self::TRACKED_METHODS, true)) {
+            return true;
+        }
+
+        return $request->isMethod('GET')
+            && ActivityJournal::estTelechargement($request->route()?->getName(), $request->route()?->uri());
     }
 
     /** Configuration › Général › Journal d'activité. */

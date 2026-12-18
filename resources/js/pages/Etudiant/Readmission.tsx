@@ -23,7 +23,7 @@ import { CHAMPS_ETAPE, ETAPES, MAX_SITUATION, readmissionSchema, type Readmissio
 
 type Option = { id: string; libelle: string };
 
-type ReadmissionProps = {
+export type ReadmissionProps = {
     campagnes: (Option & { dateLimite: string | null; documents: DocumentDemande[] })[];
     niveaux: Option[];
     filieres: Option[];
@@ -63,7 +63,16 @@ export default function Readmission(props: ReadmissionProps) {
     );
 }
 
-function Formulaire({ campagnes, niveaux, filieres, filierePrecedente, liens }: ReadmissionProps) {
+/** Formulaire de réadmission (réutilisé par la demande par dérogation : `libelleEnvoi`, `libelleRetour`). */
+export function Formulaire({
+    campagnes,
+    niveaux,
+    filieres,
+    filierePrecedente,
+    liens,
+    libelleEnvoi = 'Soumettre ma demande',
+    libelleRetour = 'Mes demandes',
+}: ReadmissionProps & { libelleEnvoi?: string; libelleRetour?: string }) {
     const [etape, setEtape] = useState(0);
     // Pièces demandées par la campagne choisie : le schéma de validation suit la campagne sélectionnée.
     const documentsDe = (campagneId: string | undefined) => campagnes.find((item) => item.id === campagneId)?.documents ?? [];
@@ -296,7 +305,7 @@ function Formulaire({ campagnes, niveaux, filieres, filierePrecedente, liens }: 
             <div className={cn('flex flex-col-reverse gap-2 p-4 sm:flex-row sm:justify-between md:px-5', !(etape === ETAPES.length - 1 && manquants.length > 0) && 'border-t')}>
                 {etape === 0 ? (
                     <a href={liens.demandes} className={cn(buttonVariants({ variant: 'outline' }), 'font-medium')}>
-                        Mes demandes
+                        {libelleRetour}
                     </a>
                 ) : (
                     <Button variant="outline" onClick={() => setEtape(etape - 1)} disabled={isSubmitting} className="font-medium">
@@ -312,7 +321,7 @@ function Formulaire({ campagnes, niveaux, filieres, filierePrecedente, liens }: 
                 ) : (
                     <Button key="envoyer" type="submit" disabled={isSubmitting || manquants.length > 0} className="font-medium">
                         {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <Send {...ICON} />}
-                        Soumettre ma demande
+                        {libelleEnvoi}
                     </Button>
                 )}
             </div>

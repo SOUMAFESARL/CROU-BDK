@@ -227,7 +227,7 @@ class EtudiantRepository implements EtudiantRepositoryInterface
         $recherche = trim((string) $recherche);
         $etatDossier = trim((string) $etatDossier);
         $statuts = $this->statutsAdmissions($etat);
-        return Etudiant::with(['region','ville','derniereDemande'])->withCount('demandes')
+        return Etudiant::with(['region','ville','derniereDemande','civilite'])->withCount('demandes')
             ->whereIn(DB::raw('LOWER(statut_inscription)'), $statuts)
             ->when($campagneId !== null && $campagneId !== '', fn ($query) => $this->filtrerCampagne($query, $etat, $campagneId))
             // Page « Admissions » : uniquement les étudiants ayant déposé une demande (comme `getPopulationDemandes`).
@@ -274,14 +274,65 @@ class EtudiantRepository implements EtudiantRepositoryInterface
     /**
      * Page de l'historique des demandes d'une campagne (`demandesCampagne`), la plus récente d'abord.
      * `$recherche`, `$etatDossier` : comme `getAdmissionsPage`, sur la demande de la campagne ;
-     * `$etudiants` : limite la liste à ces étudiants (identifiants).
+     * `$etudiants` : limite la liste à ces étudiants (identifiants) ;
+     * `$criteres` : sexe de l'étudiant (`genre`, identifiant de `genre`), filière (`filiere`) et niveau actuel (`niveau`)
+     * saisis dans la demande.
      */
-    public function getDemandesCampagnePage(string $campagneId, int $parPage = 10, string $recherche = '', string $etatDossier = '', ?array $etudiants = null): \Illuminate\Pagination\LengthAwarePaginator
+    public function getDemandesCampagnePage(string $campagneId, int $parPage = 10, string $recherche = '', string $etatDossier = '', ?array $etudiants = null, array $criteres = []): \Illuminate\Pagination\LengthAwarePaginator
+    {
+        return $this->filtrerDemandesCampagne($campagneId, $recherche, $etatDossier, $etudiants, $criteres)
+            ->with(['campagne', 'etudiant' => fn ($query) => $query->with(['region', 'ville', 'derniereDemande', 'civilite'])->withCount('demandes')])
+            ->orderByDesc('created_at')->orderByDesc('id_demande')
+            ->paginate($parPage)->withQueryString();
+    }
+
+    /**
+     * Nombre de demandes de la campagne par sexe de l'étudiant (identifiant de `genre` => nombre), avec les mêmes filtres
+     * que `getDemandesCampagnePage`, hors filtre de sexe (compteurs du filtre « Sexe »).
+     *
+     * @return array<string, int>
+     */
+    public function repartitionGenresCampagne(string $campagneId, string $recherche = '', string $etatDossier = '', ?array $etudiants = null, array $criteres = []): array
+    {
+        $demandes = $this->filtrerDemandesCampagne($campagneId, $recherche, $etatDossier, $etudiants, ['genre' => ''] + $criteres)
+            ->select('etudiant_id');
+
+        return Etudiant::query()->joinSub($demandes, 'demandes_filtrees', 'demandes_filtrees.etudiant_id', '=', 'etudiants.id_etudiant')
+            ->groupBy('etudiants.genre_id')
+            ->selectRaw('etudiants.genre_id as genre, COUNT(*) as nombre')
+            ->pluck('nombre', 'genre')
+            ->mapWithKeys(fn ($nombre, $genre) => [(string) $genre => (int) $nombre])
+            ->all();
+    }
+
+    /**
+     * Filières et niveaux actuels saisis dans les demandes de la campagne (filtres « Filière » et « Niveau »), par nom.
+     *
+     * @return array{filieres: list<array{value: string, label: string}>, niveaux: list<array{value: string, label: string}>}
+     */
+    public function filieresEtNiveauxCampagne(string $campagneId): array
+    {
+        $valeurs = fn (string $colonne) => $this->demandesCampagne($campagneId)->whereNotNull($colonne)->where($colonne, '!=', '')
+            ->distinct()->pluck($colonne)->map(fn ($valeur) => (string) $valeur)->all();
+        $filieres = $valeurs('filiere_code');
+        $niveaux = $valeurs('niveau_etude_actuel_code');
+        $options = fn ($noms) => collect($noms)->map(fn ($nom, $valeur) => ['value' => (string) $valeur, 'label' => (string) ($nom ?: $valeur)])->values()->all();
+
+        return [
+            'filieres' => $filieres === [] ? [] : $options(\App\Models\Filiere::query()->whereKey($filieres)->orderBy('name')->pluck('name', 'id_filiere')),
+            'niveaux' => $niveaux === [] ? [] : $options(\App\Models\NiveauEtude::query()->whereKey($niveaux)->ordonnes()->pluck('name', 'id_niveau_etude')),
+        ];
+    }
+
+    /** Demandes de la campagne restreintes par la recherche et les filtres de « Toutes les demandes ». */
+    private function filtrerDemandesCampagne(string $campagneId, string $recherche, string $etatDossier, ?array $etudiants, array $criteres): Builder
     {
         $recherche = trim($recherche);
+        $genre = (string) ($criteres['genre'] ?? '');
+        $filiere = (string) ($criteres['filiere'] ?? '');
+        $niveau = (string) ($criteres['niveau'] ?? '');
 
         return $this->demandesCampagne($campagneId)
-            ->with(['campagne', 'etudiant' => fn ($query) => $query->with(['region', 'ville', 'derniereDemande'])->withCount('demandes')])
             ->when($etudiants !== null, fn ($query) => $query->whereIn('etudiant_id', $etudiants))
             ->when($recherche !== '', function ($query) use ($recherche) {
                 $motif = $this->motifRecherche($recherche);
@@ -289,8 +340,9 @@ class EtudiantRepository implements EtudiantRepositoryInterface
                     ->orWhereHas('etudiant', fn ($e) => $e->where(fn ($w) => $this->rechercherEtudiant($w, $motif))));
             })
             ->when($etatDossier !== '', fn ($query) => $query->where('etat_dossier', $etatDossier))
-            ->orderByDesc('created_at')->orderByDesc('id_demande')
-            ->paginate($parPage)->withQueryString();
+            ->when($genre !== '', fn ($query) => $query->whereHas('etudiant', fn ($e) => $e->where('genre_id', $genre)))
+            ->when($filiere !== '', fn ($query) => $query->where('filiere_code', $filiere))
+            ->when($niveau !== '', fn ($query) => $query->where('niveau_etude_actuel_code', $niveau));
     }
 
     /** Statuts d'inscription correspondant à un filtre de liste (`getAdmissionsPage`). */

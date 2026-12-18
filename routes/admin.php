@@ -286,6 +286,16 @@ Route::middleware(['admin'])->group(function () {
             Route::put('/etudiants/{etudiant}', 'updateEtudiant')->name('update_etudiant');
             // Fiche de demande (PDF), la même que celle proposée à l'étudiant.
             Route::get('/demandes/{demande}/fiche', 'ficheDemande')->name('fiche_demande');
+            // Demande par dérogation (étudiant sans demande, dépôts clos) : saisie par l'agent ou lien envoyé à l'étudiant.
+            Route::controller(\App\Http\Controllers\admin\immobilier\campagnes_admission\DemandeDerogationController::class)
+                ->prefix('/demandes-derogation')->name('demandes_derogation.')->group(function () {
+                    Route::get('/etudiants', 'etudiants')->name('etudiants');
+                    Route::post('/preparer', 'preparer')->name('preparer');
+                    Route::get('/saisie/{cle}', 'create')->whereUuid('cle')->name('create');
+                    Route::post('/saisie/{cle}', 'store')->whereUuid('cle')->name('store');
+                    Route::post('/liens', 'storeLien')->name('liens.store');
+                    Route::delete('/liens/{lien}', 'destroyLien')->name('liens.destroy');
+                });
             Route::get('/{id}',  'show')->name('show');
             Route::post('/traiter-demande/{id}',  'submitTraitement')->name('submit-traitement');
             Route::post('/refus-automatiques/eligibles', 'leverRefusAutomatiques')->name('lever_refus_automatiques');

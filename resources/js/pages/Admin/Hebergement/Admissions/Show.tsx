@@ -105,7 +105,8 @@ type Props = {
         /** Demande dérogée (bouton « Déroger ») : irrecevable ou refusée, elle est rendue recevable. */
         /** Demande conforme, mais classée au-delà de la liste élargie : irrecevable. */
         hors_liste: boolean;
-        derogation: { auteur: string | null; date: string | null; motif: string | null } | null;
+        /** `type` : `integration` pour une demande par dérogation (étudiant sans demande), `recevabilite` pour « Déroger ». */
+        derogation: { type?: 'integration' | 'recevabilite'; auteur: string | null; date: string | null; motif: string | null } | null;
     } | null;
     /** Rejets de la demande courante (passages en « Refusé »), du plus récent au plus ancien. */
     rejets: Rejet[];
@@ -121,7 +122,7 @@ type Props = {
      * demandes validées de son volet pas encore approuvée en commission) ; null sinon ou sans le droit de déroger.
      * `fiche` : fiche de demande (PDF) identique à celle de l'étudiant ; null pour un brouillon ou sans les droits.
      */
-    urls: { admissions: string | null; deroger: string | null; fiche: string | null; reclamations: string | null; resultats: string | null };
+    urls: { admissions: string | null; deroger: string | null; derogerDestination?: string | null; fiche: string | null; reclamations: string | null; resultats: string | null };
 };
 
 const ETATS_REGLE = {
@@ -229,7 +230,7 @@ export default function AdmissionShow(props: Props) {
                     onOpenChange={setFicheOuverte}
                 />
             )}
-            {urls.deroger && <DialogueDerogation url={urls.deroger} nom={etudiant.name} open={aDeroger} onOpenChange={setADeroger} />}
+            {urls.deroger && <DialogueDerogation url={urls.deroger} nom={etudiant.name} destination={urls.derogerDestination ?? null} open={aDeroger} onOpenChange={setADeroger} />}
         </AdminLayout>
     );
 }
@@ -370,7 +371,7 @@ function Eligibilite({ volet_libelle, campagne, origine, regles, conformes, non_
                         {conformes} critère(s) conforme(s) sur {regles.length}.
                         {non_conformes > 0 &&
                             (derogation
-                                ? ` Demande dérogée${derogation.auteur ? ` par ${derogation.auteur}` : ''}${derogation.date ? ` le ${dateFr(derogation.date)}` : ''}.`
+                                ? ` ${derogation.type === 'integration' ? 'Demande par dérogation saisie' : 'Demande dérogée'}${derogation.auteur ? ` par ${derogation.auteur}` : ''}${derogation.date ? ` le ${dateFr(derogation.date)}` : ''}.`
                                 : '')}
                     </p>
                 </div>
@@ -536,14 +537,15 @@ function MotifsReclamation({ reclamations }: { reclamations: Reclamation[] }) {
 }
 
 /** Motif saisi lors de la dérogation (demande rendue recevable par dérogation), affiché sous « Documents fournis ». */
-function MotifDerogation({ auteur, date, motif }: NonNullable<NonNullable<Props['eligibilite']>['derogation']>) {
+function MotifDerogation({ type, auteur, date, motif }: NonNullable<NonNullable<Props['eligibilite']>['derogation']>) {
+    const integration = type === 'integration';
     return (
         <Carte
             id="motif-derogation"
             icone={<Scale size={18} strokeWidth={1.25} />}
             teinte="bg-[#FFF4DB] text-[#8A5A00]"
             titre="Motif de la dérogation"
-            meta={(auteur || date) && `Dérogée${auteur ? ` par ${auteur}` : ''}${date ? ` le ${dateFr(date)}` : ''}`}
+            meta={(auteur || date) && `${integration ? 'Demande par dérogation saisie' : 'Dérogée'}${auteur ? ` par ${auteur}` : ''}${date ? ` le ${dateFr(date)}` : ''}`}
         >
             {motif ? <p className="text-sm whitespace-pre-line text-gray-900">{motif}</p> : <p className="text-sm text-muted">Aucun motif renseigné.</p>}
         </Carte>
@@ -576,8 +578,11 @@ function MotifsRejet({ rejets }: { rejets: Rejet[] }) {
     );
 }
 
-/** Fenêtre du bouton « Déroger » : motif obligatoire ; la demande passe en tête de la liste provisoire (badge « Dérogé »). */
-function DialogueDerogation({ url, nom, open, onOpenChange }: { url: string; nom: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+/**
+ * Fenêtre du bouton « Déroger » : motif obligatoire ; selon le niveau du volet, la demande passe en tête de la liste
+ * provisoire (badge « Dérogé »), dans la liste définitive (hors classement) ou en « Admis à loger » (`destination`).
+ */
+function DialogueDerogation({ url, nom, destination, open, onOpenChange }: { url: string; nom: string; destination: string | null; open: boolean; onOpenChange: (open: boolean) => void }) {
     const [motif, setMotif] = useState('');
     const [erreur, setErreur] = useState<string | null>(null);
     const [enCours, setEnCours] = useState(false);
@@ -604,7 +609,7 @@ function DialogueDerogation({ url, nom, open, onOpenChange }: { url: string; nom
                 if (!ouvert) setErreur(null);
             }}
             title="Déroger à la recevabilité ?"
-            description={`La demande de ${nom} sera rendue recevable et passera en tête de la liste provisoire avec le badge « Dérogé ». Aucune chambre n’est réservée.`}
+            description={`Demande de ${nom}. ${destination ?? 'La demande sera rendue recevable et passera en tête de la liste provisoire avec le badge « Dérogé ».'} Aucune chambre n’est réservée.`}
             confirmLabel="Déroger"
             confirmIcon={<Scale className="size-4" aria-hidden />}
             processing={enCours}

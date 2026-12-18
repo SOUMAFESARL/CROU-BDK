@@ -23,6 +23,9 @@ class ActivityLogController extends Controller
         'create' => 'Création',
         'update' => 'Modification',
         'delete' => 'Suppression',
+        'import' => 'Import',
+        'export' => 'Export',
+        'print' => 'Impression',
         'action' => 'Action',
     ];
 
@@ -169,7 +172,7 @@ class ActivityLogController extends Controller
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:150'],
             'profil' => ['nullable', 'in:'.implode(',', array_keys(self::PROFILS))],
-            'action' => ['nullable', 'in:login,logout,create,update,delete,action'],
+            'action' => ['nullable', 'in:'.implode(',', array_keys(self::ACTIONS))],
             'date_from' => ['nullable', 'date'],
             'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
         ]);

@@ -43,6 +43,13 @@ return [
         'admin.hebergement.campagnes_admission.create_campagne' => 'hebergement.admissions.create',
         'admin.hebergement.campagnes_admission.derogations.decide' => 'hebergement.admissions.derogations.deroger',
         'admin.hebergement.campagnes_admission.derogations.store' => 'hebergement.admissions.derogations.deroger',
+        // Demande par dérogation (étudiant sans demande) : saisie par l'agent, ou lien envoyé à l'étudiant.
+        'admin.hebergement.campagnes_admission.demandes_derogation.etudiants' => ['hebergement.admissions.derogations.demande', 'hebergement.admissions.derogations.lien'],
+        'admin.hebergement.campagnes_admission.demandes_derogation.preparer' => 'hebergement.admissions.derogations.demande',
+        'admin.hebergement.campagnes_admission.demandes_derogation.create' => 'hebergement.admissions.derogations.demande',
+        'admin.hebergement.campagnes_admission.demandes_derogation.store' => 'hebergement.admissions.derogations.demande',
+        'admin.hebergement.campagnes_admission.demandes_derogation.liens.store' => 'hebergement.admissions.derogations.lien',
+        'admin.hebergement.campagnes_admission.demandes_derogation.liens.destroy' => 'hebergement.admissions.derogations.lien',
         'admin.hebergement.campagnes_admission.destroy_campagne' => 'hebergement.admissions.delete',
         'admin.hebergement.campagnes_admission.edit_campagne' => 'hebergement.admissions.update',
         'admin.hebergement.campagnes_admission.lien_demande_campagne' => 'hebergement.admissions.update',

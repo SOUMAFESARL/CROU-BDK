@@ -2,7 +2,7 @@
 namespace App\Http\Services;
 
 use App\Models\{AdmissionDerogation, Campagne, DemandeEtudiant, Etudiant, User};
-use App\Http\Services\Eligibilite\{ConformiteDemande, CriteresCampagne, RecevabiliteDemandes, VerrouListeProvisoire};
+use App\Http\Services\Eligibilite\{ConformiteDemande, RecevabiliteDemandes};
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -59,40 +59,71 @@ class AdmissionDerogationService
     /** États du dossier depuis lesquels une demande peut être dérogée (un refus est d'abord rouvert en « Soumis »). */
     public const ETATS_DEROGEABLES = ['soumis', 'en_etude', 'refuse'];
 
-    public const MESSAGE_CLOTURE = 'La liste des demandes validées a déjà été approuvée en commission : aucune dérogation n’est plus possible.';
-
     /**
      * Obstacle à la dérogation de la dernière demande de l'étudiant (bouton « Déroger » de la fiche du dossier), null si
-     * elle est possible : demande d'une campagne active classée « Demandes irrecevables » ou « Demandes refusées »
-     * (`RecevabiliteDemandes`), dossier « Soumis », « En étude » ou « Refusé », et liste provisoire de son volet pas
-     * encore clôturée (liste des demandes validées approuvée en commission, `VerrouListeProvisoire`).
+     * elle est possible : dossier « Soumis », « En étude » ou « Refusé » et, selon le niveau de son volet
+     * (`DemandeParDerogation::etape`) :
+     * - jusqu'à l'approbation en commission : demande d'une campagne active classée « Demandes irrecevables » ou
+     *   « Demandes refusées » (`RecevabiliteDemandes`) ;
+     * - après l'approbation (liste provisoire clôturée) ou la publication : demande non retenue, c'est-à-dire aussi une
+     *   demande recevable restée dans la liste provisoire clôturée.
      */
     public function obstacle(Etudiant $student): ?string
     {
         $request = $student->derniereDemande;
         $campaign = $request?->campagne;
-        if (! $request || ! $campaign || $campaign->statut !== 'active' || ! in_array($request->etat_dossier, self::ETATS_DEROGEABLES, true)) {
+        $etape = $campaign ? $this->etape($request, $campaign) : null;
+        if (! $request || ! $campaign || ! in_array($request->etat_dossier, self::ETATS_DEROGEABLES, true)
+            || $etape === DemandeParDerogation::INDISPONIBLE) {
             return 'La dérogation ne concerne que la demande courante, non validée, d’une campagne active.';
         }
+        $tardive = in_array($etape, [DemandeParDerogation::COMMISSION, DemandeParDerogation::PUBLIEE], true);
         $classe = app(RecevabiliteDemandes::class)->classe($student);
-        if (! in_array($classe, [RecevabiliteDemandes::REJETEE, RecevabiliteDemandes::REFUSEE], true)) {
-            return 'Seule une demande irrecevable ou refusée peut être dérogée.';
-        }
-        $volet = app(CriteresCampagne::class)->voletsDemandes([$request])[(string) $student->getKey()] ?? null;
-        if (in_array($volet, app(VerrouListeProvisoire::class)->voletsClotures((string) $campaign->getKey()), true)) {
-            return self::MESSAGE_CLOTURE;
+        $permises = [RecevabiliteDemandes::REJETEE, RecevabiliteDemandes::REFUSEE, ...($tardive ? [RecevabiliteDemandes::RECEVABLE] : [])];
+        if (! in_array($classe, $permises, true)) {
+            return $tardive
+                ? 'Seule une demande non retenue (irrecevable, refusée ou restée dans la liste provisoire) peut être dérogée.'
+                : 'Seule une demande irrecevable ou refusée peut être dérogée.';
         }
 
         return null;
     }
 
+    /** Destination de la demande dérogée (fenêtre « Déroger »), selon le niveau de son volet. */
+    public function destination(Etudiant $student): string
+    {
+        $request = $student->derniereDemande;
+        $etape = $request?->campagne ? $this->etape($request, $request->campagne) : DemandeParDerogation::PROVISOIRE;
+
+        return match ($etape) {
+            DemandeParDerogation::COMMISSION => 'La liste provisoire est approuvée en commission : la demande ira directement dans la liste définitive (Demandes validées), hors classement, et sera admise à loger à la publication.',
+            DemandeParDerogation::PUBLIEE => 'La liste définitive est publiée : l’étudiant sera admis à loger sur-le-champ (paiement, puis attribution d’une chambre).',
+            default => 'La demande sera rendue recevable et passera en tête de la liste provisoire avec le badge « Dérogé ».',
+        };
+    }
+
+    /** Niveau du volet de la demande (`DemandeParDerogation::etape`) ; un volet encore ouvert compte comme la liste provisoire. */
+    private function etape(DemandeEtudiant $request, Campagne $campaign): string
+    {
+        $derogations = app(DemandeParDerogation::class);
+        $etape = $derogations->etape($campaign, $derogations->voletDemande($request));
+
+        return $etape === DemandeParDerogation::OUVERTE ? DemandeParDerogation::PROVISOIRE : $etape;
+    }
+
     /**
-     * Dérogation (bouton « Déroger » de la fiche du dossier, motif obligatoire) : la demande irrecevable ou refusée est
-     * rendue recevable sur-le-champ (dérogation enregistrée approuvée, avec le constat de recevabilité) et passe en tête
-     * de la liste provisoire de son volet avec le badge « Dérogé ». Un dossier refusé revient d'abord en « Soumis »
-     * (`DossierWorkflow`, motif conservé dans l'historique). Aucune chambre n'est réservée.
+     * Dérogation (bouton « Déroger » de la fiche du dossier, motif obligatoire) : la demande non retenue est rendue
+     * recevable sur-le-champ (dérogation enregistrée approuvée, avec le constat de recevabilité), puis placée selon le
+     * niveau de son volet (`DemandeParDerogation::placer`) :
+     * - liste provisoire : en tête de la liste provisoire de son volet avec le badge « Dérogé » ; un dossier refusé revient
+     *   d'abord en « Soumis » (`DossierWorkflow`, motif conservé dans l'historique) ;
+     * - liste approuvée en commission : liste définitive (Demandes validées), hors classement ;
+     * - liste définitive publiée : « Admis à loger » et résultat « admis ».
+     * Aucune chambre n'est réservée.
+     *
+     * @return array{derogation: AdmissionDerogation, etape: string}
      */
-    public function deroger(User $actor, string $studentId, string $reason): AdmissionDerogation
+    public function deroger(User $actor, string $studentId, string $reason): array
     {
         $reason = trim($reason);
         if ($reason === '' || mb_strlen($reason) > 2000) {
@@ -107,19 +138,18 @@ class AdmissionDerogationService
             if ($obstacle = $this->obstacle($student)) {
                 throw ValidationException::withMessages(['motif' => $obstacle]);
             }
-            $eligibility = $this->evaluate($student, $request, $request->campagne);
-            if ($request->etat_dossier === 'refuse') {
-                app(DossierWorkflow::class)->admin($request->getKey(), 'soumis', 'Dérogation : '.$reason, [], ['derogations', 'deroger']);
+            $etape = $this->etape($request, $request->campagne);
+            $derogation = app(DemandeParDerogation::class)->enregistrerDerogation($request, $request->campagne, 'recevabilite', $etape, $reason,
+                (string) $actor->getKey(), $actor->name ?? (string) $actor->getKey());
+            if ($etape === DemandeParDerogation::PROVISOIRE) {
+                if ($request->etat_dossier === 'refuse') {
+                    app(DossierWorkflow::class)->admin($request->getKey(), 'soumis', 'Dérogation : '.$reason, [], ['derogations', 'deroger']);
+                }
+            } else {
+                app(DemandeParDerogation::class)->placer($request, $etape, $reason);
             }
 
-            return AdmissionDerogation::create([
-                'id' => (string) Str::uuid(), 'etudiant_id' => $studentId, 'demande_id' => $request->getKey(),
-                'campagne_id' => $request->campagne_id, 'requested_by' => $actor->getKey(),
-                'requester_name' => $actor->name ?? $actor->getKey(), 'reason' => $reason,
-                'eligibility' => $eligibility, 'status' => 'approved',
-                'decided_by' => $actor->getKey(), 'decider_name' => $actor->name ?? $actor->getKey(),
-                'decision_reason' => $reason, 'decided_at' => now(),
-            ]);
+            return ['derogation' => $derogation, 'etape' => $etape];
         }, 3);
     }
 
