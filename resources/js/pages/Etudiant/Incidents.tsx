@@ -143,12 +143,14 @@ export default function Incidents({
     return (
         <EtudiantLayout title="Conduite et signalements">
             <div className="flex flex-col gap-5">
-                <header className="min-w-0">
-                    <h1 className="page-title text-xl font-medium text-gray-900">
-                        Conduite et signalements
-                    </h1>
-                </header>
-                <Separator />
+                <div className="entete-page flex flex-col gap-5">
+                    <header className="min-w-0">
+                        <h1 className="page-title text-xl font-medium text-gray-900">
+                            Conduite et signalements
+                        </h1>
+                    </header>
+                    <Separator />
+                </div>
 
                 <Tabs value={actif} onValueChange={changerOnglet}>
                     <TabsList mobileGrid aria-label="Rubriques de la conduite" className="bg-white px-1">

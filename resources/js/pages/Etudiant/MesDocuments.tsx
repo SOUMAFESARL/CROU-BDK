@@ -135,12 +135,14 @@ export default function MesDocuments({
 
     return (
         <EtudiantLayout title="Mes documents">
-            <header className="mb-5">
-                <h1 className="page-title text-xl font-medium text-gray-900">
-                    Mes documents
-                </h1>
-            </header>
-            <Separator className="mb-5" />
+            <div className="entete-page mb-5 flex flex-col gap-5">
+                <header>
+                    <h1 className="page-title text-xl font-medium text-gray-900">
+                        Mes documents
+                    </h1>
+                </header>
+                <Separator />
+            </div>
 
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <a
@@ -192,10 +194,10 @@ export default function MesDocuments({
             </div>
 
             <div className="flex w-full flex-col gap-5">
-                {/* Accès rapide aux rubriques : barre défilante, toujours collée sous la barre du haut. */}
+                {/* Accès rapide aux rubriques : barre défilante, collée sous le titre de la page (lui-même collé sous la barre du haut). */}
                 <nav
                     aria-label="Rubriques"
-                    className="sticky top-16 z-[5] -mx-4 overflow-x-auto bg-surface px-4 py-2 md:-mx-6 md:px-6"
+                    className="sticky top-[8.75rem] z-[5] -mx-4 overflow-x-auto bg-surface px-4 py-2 md:-mx-6 md:px-6"
                 >
                     <ul className="flex gap-2">
                         {RUBRIQUES.map(([ancre, libelle]) => (
@@ -389,12 +391,12 @@ function Section({
     children: ReactNode;
 }) {
     return (
-        // scroll-mt : la rubrique ne passe pas sous la barre du haut ni sous la barre des rubriques (collée).
+        // scroll-mt : la rubrique ne passe ni sous la barre du haut, ni sous le titre, ni sous la barre des rubriques (collés).
         <section
             id={id}
             aria-labelledby={`${id}-titre`}
             className={cn(
-                "scroll-mt-32 rounded-brand border bg-white p-4 transition-[border-color,box-shadow] duration-500 md:p-5",
+                "scroll-mt-52 rounded-brand border bg-white p-4 transition-[border-color,box-shadow] duration-500 md:p-5",
                 enAvant && "border-secondary shadow-[0_0_0_3px_#EBF8DE]",
             )}
         >

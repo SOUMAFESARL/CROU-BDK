@@ -24,7 +24,13 @@ class dashboardController extends Controller
         $user = \Illuminate\Support\Facades\Auth::guard('admin')->user();
         abort_unless($user, 401);
         $dashboardAccess = $access->forUser($user);
-        [$period, $start, $end] = $this->resolvePeriod($request->string('periode')->toString());
+        $period = $request->string('periode')->toString();
+        $period = array_key_exists($period, self::PERIODS) ? $period : self::DEFAULT_PERIOD;
+        // Années de campagne proposées : lues seulement pour ce type de période et si un indicateur est visible.
+        $campaignYears = $period === 'campaign' && collect($dashboardAccess)->contains(true)
+            ? $this->safeQuery(fn () => $this->campaignYears(), [])
+            : [];
+        [$period, $start, $end, $reference] = $this->resolvePeriod($period, $request->string('repere')->toString());
         $safe = fn (callable $query, mixed $fallback = 0) => $this->safeQuery($query, $fallback);
 
         $students = $dashboardAccess['students'] ? $safe(fn () => Etudiant::count()) : 0;
@@ -71,7 +77,12 @@ class dashboardController extends Controller
         return Inertia::render('Admin/Dashboard/Index', [
             'access' => $dashboardAccess,
             'period' => $period,
-            'periodLabel' => $start->translatedFormat('d M Y').' — '.$end->translatedFormat('d M Y'),
+            // Canevas choisi dans le type de période (semaine du…, mois, trimestre, année) et liste des canevas proposés.
+            'reference' => $reference,
+            'references' => $this->periodReferences($period, $campaignYears),
+            'periodLabel' => $period === 'today'
+                ? $start->copy()->locale('fr')->translatedFormat('l d F Y')
+                : $start->copy()->locale('fr')->translatedFormat('d M Y').' — '.$end->copy()->locale('fr')->translatedFormat('d M Y'),
             'stats' => [
                 'students' => $students,
                 'occupiedBeds' => $occupiedBeds,
@@ -97,32 +108,204 @@ class dashboardController extends Controller
         ]);
     }
 
-    private function resolvePeriod(string $period): array
-    {
-        $period = in_array($period, ['week', 'month', 'quarter', 'year'], true) ? $period : 'month';
-        $now = now();
-        $start = match ($period) {
-            'week' => $now->copy()->startOfWeek(),
-            'quarter' => $now->copy()->startOfQuarter(),
-            'year' => $now->copy()->startOfYear(),
-            default => $now->copy()->startOfMonth(),
-        };
+    /**
+     * Types de période proposés et nombre de canevas listés pour chacun (du plus récent au plus ancien).
+     * `campaign` : année de campagne (année universitaire, 1er septembre – 31 août) ; ses canevas sont les années des
+     * campagnes enregistrées, plus l'année en cours.
+     */
+    private const PERIODS = ['campaign' => 1, 'today' => 1, 'week' => 26, 'month' => 24, 'quarter' => 8, 'year' => 5];
 
-        return [$period, $start, $now->copy()->endOfDay()];
+    /** Type de période affiché sans choix : l'année de campagne en cours. */
+    private const DEFAULT_PERIOD = 'campaign';
+
+    /**
+     * Années des campagnes enregistrées (`2026-2027`), déjà commencées, de la plus récente à la plus ancienne.
+     *
+     * @return list<string>
+     */
+    private function campaignYears(): array
+    {
+        $current = $this->periodStart('campaign', now());
+
+        return \App\Models\Campagne::query()->whereNotNull('annee_campagne')->distinct()->pluck('annee_campagne')
+            ->map(fn ($year) => trim((string) $year))
+            ->filter(fn (string $year) => ($start = $this->parseReference('campaign', $year)) !== null && $start->lte($current))
+            ->values()->all();
+    }
+
+    /**
+     * Période affichée : type (aujourd'hui, semaine, mois, trimestre, année) et canevas précis (`repere`).
+     * Sans repère, ou avec un repère invalide ou futur, le canevas en cours est retenu.
+     * La fin est bornée à la fin de la journée en cours.
+     *
+     * @return array{0: string, 1: Carbon, 2: Carbon, 3: string}
+     */
+    private function resolvePeriod(string $period, string $reference): array
+    {
+        $period = array_key_exists($period, self::PERIODS) ? $period : self::DEFAULT_PERIOD;
+        $now = now();
+        $current = $this->periodStart($period, $now);
+        $start = $period === 'today' ? null : $this->parseReference($period, $reference);
+        if ($start === null || $start->gt($current)) {
+            $start = $current;
+        }
+        $end = $this->periodEnd($period, $start);
+        if ($end->gt($now)) {
+            $end = $now->copy()->endOfDay();
+        }
+
+        return [$period, $start, $end, $this->referenceKey($period, $start)];
+    }
+
+    private function periodStart(string $period, Carbon $date): Carbon
+    {
+        return match ($period) {
+            'today' => $date->copy()->startOfDay(),
+            // L'année universitaire commence en septembre (comme getAnneeUniversitaire()).
+            'campaign' => Carbon::create($date->month >= 9 ? $date->year : $date->year - 1, 9, 1)->startOfDay(),
+            'week' => $date->copy()->startOfWeek(Carbon::MONDAY),
+            'quarter' => $date->copy()->startOfQuarter(),
+            'year' => $date->copy()->startOfYear(),
+            default => $date->copy()->startOfMonth(),
+        };
+    }
+
+    private function periodEnd(string $period, Carbon $start): Carbon
+    {
+        return match ($period) {
+            'today' => $start->copy()->endOfDay(),
+            'campaign' => $start->copy()->addYear()->subDay()->endOfDay(),
+            'week' => $start->copy()->endOfWeek(Carbon::SUNDAY),
+            'quarter' => $start->copy()->endOfQuarter(),
+            'year' => $start->copy()->endOfYear(),
+            default => $start->copy()->endOfMonth(),
+        };
+    }
+
+    /**
+     * Clé d'un canevas : lundi de la semaine (`2026-12-14`), mois (`2026-12`), trimestre (`2026-T4`), année (`2026`),
+     * année de campagne (`2026-2027`).
+     */
+    private function referenceKey(string $period, Carbon $start): string
+    {
+        return match ($period) {
+            'today', 'week' => $start->format('Y-m-d'),
+            'campaign' => $start->year.'-'.($start->year + 1),
+            'quarter' => $start->format('Y').'-T'.$start->quarter,
+            'year' => $start->format('Y'),
+            default => $start->format('Y-m'),
+        };
+    }
+
+    private function parseReference(string $period, string $reference): ?Carbon
+    {
+        $pattern = match ($period) {
+            'week' => '/^(\d{4})-(\d{2})-(\d{2})$/',
+            'campaign' => '/^(\d{4})-(\d{4})$/',
+            'month' => '/^(\d{4})-(\d{2})$/',
+            'quarter' => '/^(\d{4})-T([1-4])$/',
+            'year' => '/^(\d{4})$/',
+            default => null,
+        };
+        if ($pattern === null || ! preg_match($pattern, $reference, $m)) {
+            return null;
+        }
+        $year = (int) $m[1];
+        if ($year < 2000) {
+            return null;
+        }
+
+        return match ($period) {
+            'campaign' => (int) $m[2] === $year + 1 ? Carbon::create($year, 9, 1)->startOfDay() : null,
+            'week' => checkdate((int) $m[2], (int) $m[3], $year)
+                ? Carbon::create($year, (int) $m[2], (int) $m[3])->startOfWeek(Carbon::MONDAY)
+                : null,
+            'month' => (int) $m[2] >= 1 && (int) $m[2] <= 12 ? Carbon::create($year, (int) $m[2], 1)->startOfDay() : null,
+            'quarter' => Carbon::create($year, ((int) $m[2] - 1) * 3 + 1, 1)->startOfDay(),
+            default => Carbon::create($year, 1, 1)->startOfDay(),
+        };
+    }
+
+    /**
+     * Canevas proposés pour un type de période, du plus récent (en cours) au plus ancien.
+     * Année de campagne : l'année en cours et celles des campagnes enregistrées (`$campaignYears`).
+     *
+     * @param  list<string>  $campaignYears
+     * @return list<array{value: string, label: string}>
+     */
+    private function periodReferences(string $period, array $campaignYears = []): array
+    {
+        if ($period === 'today') {
+            return [];
+        }
+        if ($period === 'campaign') {
+            $current = $this->referenceKey('campaign', $this->periodStart('campaign', now()));
+
+            return collect([$current, ...$campaignYears])->unique()->sortDesc()->values()
+                ->map(fn (string $year) => ['value' => $year, 'label' => $year === $current ? 'Année en cours · '.$year : $year])
+                ->all();
+        }
+        $cursor = $this->periodStart($period, now());
+        $references = [];
+        for ($index = 0; $index < self::PERIODS[$period]; $index++) {
+            $references[] = [
+                'value' => $this->referenceKey($period, $cursor),
+                'label' => $this->referenceLabel($period, $cursor, $index === 0),
+            ];
+            $cursor = match ($period) {
+                'week' => $cursor->copy()->subWeek(),
+                'quarter' => $cursor->copy()->subQuarter(),
+                'year' => $cursor->copy()->subYear(),
+                default => $cursor->copy()->subMonthNoOverflow(),
+            };
+        }
+
+        return $references;
+    }
+
+    private function referenceLabel(string $period, Carbon $start, bool $current): string
+    {
+        $start = $start->copy()->locale('fr');
+        $end = $this->periodEnd($period, $start)->locale('fr');
+        $label = match ($period) {
+            'week' => 'Semaine du '.($start->month === $end->month
+                ? $start->format('j').' au '.$end->translatedFormat('j M Y')
+                : ($start->year === $end->year
+                    ? $start->translatedFormat('j M').' au '.$end->translatedFormat('j M Y')
+                    : $start->translatedFormat('j M Y').' au '.$end->translatedFormat('j M Y'))),
+            'quarter' => 'T'.$start->quarter.' '.$start->year.' ('.$start->translatedFormat('M').' – '.$end->translatedFormat('M').')',
+            'year' => (string) $start->year,
+            default => ucfirst($start->translatedFormat('F Y')),
+        };
+        if (! $current) {
+            return $label;
+        }
+
+        return match ($period) {
+            'week' => 'Cette semaine · '.mb_substr($label, 11),
+            'quarter' => 'Ce trimestre · '.$label,
+            'year' => 'Cette année · '.$label,
+            default => 'Ce mois · '.$label,
+        };
     }
 
     private function buildTrend(Collection $requests, Collection $payments, Carbon $start, Carbon $end, string $period): array
     {
-        $daily = in_array($period, ['week', 'month'], true);
-        $cursor = $start->copy();
+        // Aujourd'hui : par heure ; semaine et mois : par jour ; trimestre et année : par mois.
+        [$format, $label, $step] = match ($period) {
+            'today' => ['Y-m-d H', 'H\h', 'addHour'],
+            'week', 'month' => ['Y-m-d', 'd M', 'addDay'],
+            default => ['Y-m', 'M Y', 'addMonth'],
+        };
+        $cursor = $start->copy()->locale('fr');
         $labels = $requestValues = $paymentValues = [];
 
         while ($cursor->lte($end)) {
-            $key = $daily ? $cursor->format('Y-m-d') : $cursor->format('Y-m');
-            $labels[] = $daily ? $cursor->translatedFormat('d M') : $cursor->translatedFormat('M Y');
-            $requestValues[] = $requests->filter(fn ($item) => optional($item->date_demande ?? $item->created_at)->format($daily ? 'Y-m-d' : 'Y-m') === $key)->count();
-            $paymentValues[] = round((float) $payments->filter(fn ($item) => optional($item->date_paiement)->format($daily ? 'Y-m-d' : 'Y-m') === $key)->sum('montant'));
-            $cursor = $daily ? $cursor->addDay() : $cursor->addMonth();
+            $key = $cursor->format($format);
+            $labels[] = $cursor->translatedFormat($label);
+            $requestValues[] = $requests->filter(fn ($item) => optional($item->date_demande ?? $item->created_at)->format($format) === $key)->count();
+            $paymentValues[] = round((float) $payments->filter(fn ($item) => optional($item->date_paiement)->format($format) === $key)->sum('montant'));
+            $cursor = $cursor->{$step}();
         }
 
         return ['labels' => $labels, 'requests' => $requestValues, 'payments' => $paymentValues];
@@ -136,6 +319,7 @@ class dashboardController extends Controller
             $citeRooms = $rooms->where('cite_id', $cite->id_cite);
             $capacity = (int) $citeRooms->sum('capacite_max');
             $occupied = (int) $citeRooms->sum(fn ($room) => $occupiedByRoom->get($room->id_chambre, 0));
+
             return [
                 'name' => $cite->name ?: 'Cité sans nom',
                 'capacity' => $capacity,
@@ -151,6 +335,7 @@ class dashboardController extends Controller
             return $query();
         } catch (\Throwable $exception) {
             Log::warning('Donnée indisponible sur le tableau de bord', ['message' => $exception->getMessage()]);
+
             return $fallback;
         }
     }

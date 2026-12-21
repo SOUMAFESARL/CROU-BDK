@@ -312,10 +312,12 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
     return (
         <EtudiantLayout title="Carte interactive">
             <div className="flex flex-col gap-5">
-                <header className="min-w-0">
-                    <h1 className="page-title text-xl font-medium text-gray-900">Carte interactive</h1>
-                </header>
-                <Separator />
+                <div className="entete-page flex flex-col gap-5">
+                    <header className="min-w-0">
+                        <h1 className="page-title text-xl font-medium text-gray-900">Carte interactive</h1>
+                    </header>
+                    <Separator />
+                </div>
 
                 {residence && (maCite || monBatiment) && (
                     <section aria-label="Ma résidence" className="flex flex-col gap-3 rounded-brand border border-secondary/60 bg-soft p-4 sm:flex-row sm:items-center">

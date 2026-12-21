@@ -219,37 +219,14 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
         <AdminLayout title="Procès-verbaux">
             <PageHeader
                 title="Procès-verbaux"
-                actions={
-                    <>
-                        {exports && (
-                            <DropdownMenu modal={false}>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="outline" size="sm" className="h-10 px-4" disabled={lignes?.total === 0}>
-                                        <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-48">
-                                    <DropdownMenuItem asChild className="cursor-pointer">
-                                        <a href={exports.excel}>
-                                            <FileSpreadsheet {...ICON} aria-hidden /> Excel
-                                        </a>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem asChild className="cursor-pointer">
-                                        <a href={exports.pdf} target="_blank" rel="noreferrer">
-                                            <FileText {...ICON} aria-hidden /> PDF
-                                        </a>
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        )}
-                        {urls.import && (
-                            <>
-                                <ImportProcesVerbalDialog url={urls.import} modele={urls.modele} campagnes={options.campagnes} campagneParDefaut={filters.campagne} />
-                                {/* `key` : un nouvel import rouvre le rapport même si le précédent a été fermé. */}
-                                <RapportImportDialog key={JSON.stringify(rapport)} rapport={rapport} />
-                            </>
-                        )}
-                    </>
+                aside={
+                    urls.import && (
+                        <>
+                            <ImportProcesVerbalDialog url={urls.import} modele={urls.modele} campagnes={options.campagnes} campagneParDefaut={filters.campagne} />
+                            {/* `key` : un nouvel import rouvre le rapport même si le précédent a été fermé. */}
+                            <RapportImportDialog key={JSON.stringify(rapport)} rapport={rapport} />
+                        </>
+                    )
                 }
             />
 
@@ -336,6 +313,27 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
                                     >
                                         <X className="size-4" aria-hidden /> Réinitialiser
                                     </Button>
+                                )}
+                                {exports && (
+                                    <DropdownMenu modal={false}>
+                                        <DropdownMenuTrigger asChild>
+                                            <Button variant="outline" size="sm" className="h-10 shrink-0 px-4" disabled={lignes.total === 0}>
+                                                <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
+                                            </Button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent align="end" className="w-48">
+                                            <DropdownMenuItem asChild className="cursor-pointer">
+                                                <a href={exports.excel}>
+                                                    <FileSpreadsheet {...ICON} aria-hidden /> Excel
+                                                </a>
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem asChild className="cursor-pointer">
+                                                <a href={exports.pdf} target="_blank" rel="noreferrer">
+                                                    <FileText {...ICON} aria-hidden /> PDF
+                                                </a>
+                                            </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
                                 )}
                             </>
                         }

@@ -173,10 +173,12 @@ export default function Annonces({
     return (
         <EtudiantLayout title="Annonces">
             <div className="flex flex-col gap-5">
-                <header className="min-w-0">
-                    <h1 className="page-title text-xl font-medium text-gray-900">Actualités</h1>
-                </header>
-                <Separator />
+                <div className="entete-page flex flex-col gap-5">
+                    <header className="min-w-0">
+                        <h1 className="page-title text-xl font-medium text-gray-900">Actualités</h1>
+                    </header>
+                    <Separator />
+                </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
                     <StatCard label="Toutes les annonces" value={compteurs.toutes} tone="blue" />

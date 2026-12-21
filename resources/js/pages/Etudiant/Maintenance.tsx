@@ -157,18 +157,20 @@ export default function Maintenance({
     return (
         <EtudiantLayout title="Maintenance">
             <div className="flex flex-col gap-5">
-                <header className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                        <h1 className="page-title text-xl font-medium text-gray-900">
-                            Maintenance
-                        </h1>
-                    </div>
-                    <Button onClick={() => setNouvelle(true)} className="font-medium">
-                        <Plus {...ICON} />
-                        Nouvelle demande
-                    </Button>
-                </header>
-                <Separator />
+                <div className="entete-page flex flex-col gap-5">
+                    <header className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                            <h1 className="page-title text-xl font-medium text-gray-900">
+                                Maintenance
+                            </h1>
+                        </div>
+                        <Button onClick={() => setNouvelle(true)} className="font-medium">
+                            <Plus {...ICON} />
+                            Nouvelle demande
+                        </Button>
+                    </header>
+                    <Separator />
+                </div>
 
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                     <StatCard label="Mes demandes" value={compteurs.toutes} tone="blue" />

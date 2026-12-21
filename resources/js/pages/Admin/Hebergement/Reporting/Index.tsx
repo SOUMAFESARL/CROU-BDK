@@ -100,7 +100,7 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
 
     return (
         <AdminLayout title={`Statistiques — ${courant?.label ?? 'Hébergement'}`}>
-            <div className="flex max-w-[1600px] flex-col gap-5">
+            <div className="max-w-[1600px]">
                 <PageHeader
                     title={titre}
                     actions={
@@ -113,48 +113,50 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
                     }
                 />
 
-                {Object.keys(errors).length > 0 && (
-                    <div role="alert" className="flex gap-2 rounded-brand border border-[#F9D98A] bg-[#FEEBC0] p-3 text-sm text-[#6B3F00]">
-                        <AlertTriangle {...ICON} className="shrink-0" />
-                        <div>{Object.values(errors).map((error) => <p key={error}>{error}</p>)}</div>
-                    </div>
-                )}
+                <div className="flex flex-col gap-5">
+                    {Object.keys(errors).length > 0 && (
+                        <div role="alert" className="flex gap-2 rounded-brand border border-[#F9D98A] bg-[#FEEBC0] p-3 text-sm text-[#6B3F00]">
+                            <AlertTriangle {...ICON} className="shrink-0" />
+                            <div>{Object.values(errors).map((error) => <p key={error}>{error}</p>)}</div>
+                        </div>
+                    )}
 
-                {module === 'synthese' ? (
-                    <Annuaire modules={modules} />
-                ) : (
-                    <>
-                        <Link href={synthese} className="inline-flex w-fit items-center gap-2 text-sm font-medium text-primary hover:underline print:hidden">
-                            <ArrowLeft {...ICON} className="size-4" />
-                            Tous les modules
-                        </Link>
-                        <Filtres key={module} filters={filters} cites={cites} showCite={module !== 'audit'} />
-                        {overview || details.length > 1 ? (
-                            <Tabs key={module} defaultValue="overview">
-                                <TabsList aria-label="Statistiques du module" className="print:hidden">
-                                    <TabsTrigger value="overview">Vue générale</TabsTrigger>
-                                    {details.map((section) => (
-                                        <TabsTrigger key={section.title} value={section.tab ?? section.title}>{section.title}</TabsTrigger>
-                                    ))}
-                                </TabsList>
-                                <TabsContent value="overview" className="flex flex-col gap-5">
-                                    {(overview ? [overview] : sections).map((section) => (
-                                        <SectionRapport key={section.title} section={section} />
-                                    ))}
-                                </TabsContent>
-                                {details.map((section) => (
-                                    <TabsContent key={section.title} value={section.tab ?? section.title}>
-                                        <SectionRapport section={section} detail />
+                    {module === 'synthese' ? (
+                        <Annuaire modules={modules} />
+                    ) : (
+                        <>
+                            <Link href={synthese} className="inline-flex w-fit items-center gap-2 text-sm font-medium text-primary hover:underline print:hidden">
+                                <ArrowLeft {...ICON} className="size-4" />
+                                Tous les modules
+                            </Link>
+                            <Filtres key={module} filters={filters} cites={cites} showCite={module !== 'audit'} />
+                            {overview || details.length > 1 ? (
+                                <Tabs key={module} defaultValue="overview">
+                                    <TabsList aria-label="Statistiques du module" className="print:hidden">
+                                        <TabsTrigger value="overview">Vue générale</TabsTrigger>
+                                        {details.map((section) => (
+                                            <TabsTrigger key={section.title} value={section.tab ?? section.title}>{section.title}</TabsTrigger>
+                                        ))}
+                                    </TabsList>
+                                    <TabsContent value="overview" className="flex flex-col gap-5">
+                                        {(overview ? [overview] : sections).map((section) => (
+                                            <SectionRapport key={section.title} section={section} />
+                                        ))}
                                     </TabsContent>
-                                ))}
-                            </Tabs>
-                        ) : sections.map((section) => <SectionRapport key={section.title} section={section} />)}
+                                    {details.map((section) => (
+                                        <TabsContent key={section.title} value={section.tab ?? section.title}>
+                                            <SectionRapport section={section} detail />
+                                        </TabsContent>
+                                    ))}
+                                </Tabs>
+                            ) : sections.map((section) => <SectionRapport key={section.title} section={section} />)}
 
-                        <p className="text-xs text-muted">
-                            Rapport généré le {generatedAt}. Les états et soldes correspondent aux données actuelles, même pour une période passée.
-                        </p>
-                    </>
-                )}
+                            <p className="text-xs text-muted">
+                                Rapport généré le {generatedAt}. Les états et soldes correspondent aux données actuelles, même pour une période passée.
+                            </p>
+                        </>
+                    )}
+                </div>
             </div>
         </AdminLayout>
     );

@@ -333,7 +333,7 @@ export default function ParcImmobilierIndex({
 
     return (
         <AdminLayout title="Parc immobilier">
-            <div className="mb-6 flex flex-col gap-4">
+            <div className="entete-page mb-6 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="page-title text-xl font-medium text-gray-900">Parc immobilier</h1>
                     {Object.keys(urls.create).length > 0 && (

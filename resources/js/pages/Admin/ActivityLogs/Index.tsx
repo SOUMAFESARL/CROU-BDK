@@ -158,7 +158,7 @@ export default function ActivityLogsIndex({ logs, filters, profils, actions, can
 
     return (
         <AdminLayout title="Journal d'activité">
-            <div className="mb-6 flex flex-col gap-4">
+            <div className="entete-page mb-6 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="page-title text-xl font-medium text-gray-900">{canViewAll ? 'Activités de tous les utilisateurs' : 'Mes activités'}</h1>
                     <DropdownMenu>

@@ -128,20 +128,22 @@ export default function MesPaiements({
     return (
         <EtudiantLayout title="Mes loyers">
             <div className="flex flex-col gap-5">
-                <header className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                        <h1 className="page-title text-xl font-medium text-gray-900">
-                            Mes loyers
-                        </h1>
-                    </div>
-                    {payable && (
-                        <Button onClick={() => setPaiementOuvert(true)} className="font-medium">
-                            <CreditCard {...ICON} />
-                            Payer mon loyer
-                        </Button>
-                    )}
-                </header>
-                <Separator />
+                <div className="entete-page flex flex-col gap-5">
+                    <header className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                            <h1 className="page-title text-xl font-medium text-gray-900">
+                                Mes loyers
+                            </h1>
+                        </div>
+                        {payable && (
+                            <Button onClick={() => setPaiementOuvert(true)} className="font-medium">
+                                <CreditCard {...ICON} />
+                                Payer mon loyer
+                            </Button>
+                        )}
+                    </header>
+                    <Separator />
+                </div>
 
                 <Tabs value={actif} onValueChange={changerOnglet}>
                     <TabsList mobileGrid aria-label="Mes loyers">

@@ -49,7 +49,7 @@ import { StatCard, type KpiTone } from "@/components/ui/stat-card";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 
-type Period = "week" | "month" | "quarter" | "year";
+type Period = "campaign" | "today" | "week" | "month" | "quarter" | "year";
 
 type DashboardProps = {
     access: {
@@ -62,6 +62,10 @@ type DashboardProps = {
         maintenance: boolean;
     };
     period: Period;
+    /** Canevas choisi dans le type de période : lundi de la semaine, `2026-12`, `2026-T4` ou `2026`. */
+    reference: string;
+    /** Canevas proposés, du plus récent (en cours) au plus ancien ; vide pour « Aujourd’hui ». */
+    references: { value: string; label: string }[];
     periodLabel: string;
     stats: {
         students: number;
@@ -116,10 +120,13 @@ type ModuleRecap = Pick<
 };
 
 const PERIODS: { value: Period; label: string }[] = [
-    { value: "week", label: "Cette semaine" },
-    { value: "month", label: "Ce mois" },
-    { value: "quarter", label: "Ce trimestre" },
-    { value: "year", label: "Cette année" },
+    // Année universitaire (1er septembre – 31 août), proposée par défaut.
+    { value: "campaign", label: "Année de campagne" },
+    { value: "today", label: "Aujourd’hui" },
+    { value: "week", label: "Semaine" },
+    { value: "month", label: "Mois" },
+    { value: "quarter", label: "Trimestre" },
+    { value: "year", label: "Année" },
 ];
 
 /** Couleurs de la charte utilisées par les graphiques. */
@@ -140,13 +147,112 @@ const compact = new Intl.NumberFormat("fr-FR", {
     maximumFractionDigits: 1,
 });
 
-function changerPeriode(periode: string) {
-    router.get(window.location.pathname, { periode }, { preserveScroll: true });
+/** Change le type de période (le canevas en cours est alors retenu) ou, avec `repere`, le canevas précis. */
+function changerPeriode(periode: string, repere?: string) {
+    router.get(
+        window.location.pathname,
+        repere ? { periode, repere } : { periode },
+        { preserveScroll: true },
+    );
+}
+
+const TRIGGER_CLASS =
+    "h-10 w-full border-primary bg-white font-semibold text-primary hover:bg-soft focus:ring-0 focus-visible:bg-soft data-[state=open]:bg-soft sm:w-auto [&_svg]:text-primary";
+
+/** Choix de la période : type (aujourd’hui, semaine, mois…) puis canevas précis, avec navigation précédent / suivant. */
+function PeriodPicker({
+    period,
+    reference,
+    references,
+}: Pick<DashboardProps, "period" | "reference" | "references">) {
+    const index = references.findIndex((option) => option.value === reference);
+    // La liste va du plus récent au plus ancien : « précédent » descend dans la liste.
+    const previous = index >= 0 ? references[index + 1] : undefined;
+    const next = index > 0 ? references[index - 1] : undefined;
+    const navButton =
+        "inline-flex size-10 shrink-0 items-center justify-center rounded-brand border border-primary bg-white text-primary hover:bg-soft disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-300 disabled:hover:bg-white";
+
+    return (
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <Select
+                value={period}
+                onValueChange={(value) => changerPeriode(value)}
+            >
+                <SelectTrigger
+                    aria-label="Choisir un type de période"
+                    className={TRIGGER_CLASS}
+                >
+                    <span className="flex items-center gap-2">
+                        <CalendarDays {...ICON} className="text-primary" />
+                        <SelectValue />
+                    </span>
+                </SelectTrigger>
+                <SelectContent align="end">
+                    {PERIODS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            {references.length > 0 && (
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        className={navButton}
+                        disabled={!previous}
+                        onClick={() =>
+                            previous && changerPeriode(period, previous.value)
+                        }
+                        aria-label="Période précédente"
+                        title="Période précédente"
+                    >
+                        <ChevronLeft {...ICON} />
+                    </button>
+                    <Select
+                        value={reference}
+                        onValueChange={(value) => changerPeriode(period, value)}
+                    >
+                        <SelectTrigger
+                            aria-label="Choisir la période précise"
+                            className={cn(TRIGGER_CLASS, "min-w-0 flex-1")}
+                        >
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="end" className="max-h-80">
+                            {references.map((option) => (
+                                <SelectItem
+                                    key={option.value}
+                                    value={option.value}
+                                >
+                                    {option.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                    <button
+                        type="button"
+                        className={navButton}
+                        disabled={!next}
+                        onClick={() =>
+                            next && changerPeriode(period, next.value)
+                        }
+                        aria-label="Période suivante"
+                        title="Période suivante"
+                    >
+                        <ChevronRight {...ICON} />
+                    </button>
+                </div>
+            )}
+        </div>
+    );
 }
 
 export default function DashboardIndex({
     access,
     period,
+    reference,
+    references,
     periodLabel,
     stats,
     trend,
@@ -165,11 +271,13 @@ export default function DashboardIndex({
     return (
         <AdminLayout title="Tableau de bord">
             <div className="flex max-w-[1600px] flex-col gap-4">
-                <div className="flex flex-col gap-4">
+                <div className="entete-page flex flex-col gap-4">
                     <h1 className="page-title text-2xl font-medium text-gray-900">
                         Mon tableau de bord
                     </h1>
                     <Separator />
+                </div>
+                <div className="flex flex-col gap-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <p className="flex items-center gap-2 text-sm text-muted">
                             <span className="size-2 rounded-full bg-secondary ring-4 ring-soft" />
@@ -177,30 +285,11 @@ export default function DashboardIndex({
                             <span className="h-3 w-px bg-gray-300" />
                             {periodLabel}
                         </p>
-                        <Select value={period} onValueChange={changerPeriode}>
-                            <SelectTrigger
-                                aria-label="Choisir une période"
-                                className="h-10 w-full border-primary bg-white font-semibold text-primary hover:bg-soft focus:ring-0 focus-visible:bg-soft data-[state=open]:bg-soft sm:w-auto [&_svg]:text-primary"
-                            >
-                                <span className="flex items-center gap-2">
-                                    <CalendarDays
-                                        {...ICON}
-                                        className="text-primary"
-                                    />
-                                    <SelectValue />
-                                </span>
-                            </SelectTrigger>
-                            <SelectContent align="end">
-                                {PERIODS.map((option) => (
-                                    <SelectItem
-                                        key={option.value}
-                                        value={option.value}
-                                    >
-                                        {option.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
+                        <PeriodPicker
+                            period={period}
+                            reference={reference}
+                            references={references}
+                        />
                     </div>
                 </div>
 
@@ -746,14 +835,39 @@ function ResidencesPanel({
 }
 
 /**
- * Récapitulatif de la gestion hébergement : un graphique par module accessible, dans l’ordre du menu,
+ * Récapitulatif de la gestion hébergement : un graphique par module accessible, par ordre de priorité,
  * sur le modèle des panneaux du tableau de bord (sur-titre, titre, anneau ou barres, légende).
  */
 type DashboardCard = { key: string; node: ReactNode };
 
 /**
- * Grille paginée de toutes les cartes-graphiques du tableau de bord :
- * graphiques d’évolution et d’occupation, puis « Résidences », puis un graphique par module.
+ * Cartes mises en avant, dans cet ordre : finances (recouvrement, encaissements), occupation, admissions.
+ * Les autres modules suivent dans l’ordre de priorité envoyé par le serveur (`HousingDashboardRecap::ORDRE`).
+ * Seules les cartes que le rôle peut voir sont présentes : l’ordre s’applique à ce qui reste.
+ */
+const PRIORITY = [
+    "admin.hebergement.paiements.index",
+    "payments-trend",
+    "occupancy",
+    "residences",
+    "admin.hebergement.campagnes_admission.campagnes",
+    "requests-trend",
+];
+
+function byPriority(cards: DashboardCard[]) {
+    const rank = (card: DashboardCard) => {
+        const index = PRIORITY.indexOf(card.key);
+
+        return index === -1 ? PRIORITY.length : index;
+    };
+
+    // Tri stable : à rang égal, l’ordre du serveur est conservé.
+    return [...cards].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * Grille paginée de toutes les cartes-graphiques du tableau de bord, des plus importantes aux moins importantes :
+ * finances, occupation, admissions, puis un graphique par module.
  */
 function ModulesRecap({
     leading,
@@ -766,7 +880,7 @@ function ModulesRecap({
     residences: DashboardProps["residences"] | null;
     parcUrl: string | null;
 }) {
-    const cards: DashboardCard[] = [
+    const cards: DashboardCard[] = byPriority([
         ...leading,
         ...(residences
             ? [
@@ -785,7 +899,7 @@ function ModulesRecap({
             key: module.key,
             node: <ModuleChartPanel module={module} />,
         })),
-    ];
+    ]);
 
     const [page, setPage] = useState(1);
     const top = useRef<HTMLDivElement>(null);
@@ -805,7 +919,7 @@ function ModulesRecap({
     }
 
     return (
-        <div ref={top} className="flex scroll-mt-4 flex-col gap-4">
+        <div ref={top} className="flex scroll-mt-40 flex-col gap-4">
             <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
                 {visible.map((card) => (
                     <div key={card.key} className="contents">

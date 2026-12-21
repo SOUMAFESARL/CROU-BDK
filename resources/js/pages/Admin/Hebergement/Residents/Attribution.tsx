@@ -347,7 +347,7 @@ export default function ResidentsAttribution({ etudiants, chambres, etudiantInit
                     <p className="rounded-brand border bg-white p-6 text-sm text-muted">Vous n’avez pas l’autorisation d’attribuer une chambre.</p>
                 )}
 
-                <aside className="flex flex-col gap-6 xl:sticky xl:top-20">
+                <aside className="flex flex-col gap-6 xl:sticky xl:top-36">
                     {urls.pmr && <VerificationPmr url={urls.pmr} etudiants={etudiants} etudiantCourant={etudiantId} />}
 
                     <section className="overflow-hidden rounded-brand border bg-white">

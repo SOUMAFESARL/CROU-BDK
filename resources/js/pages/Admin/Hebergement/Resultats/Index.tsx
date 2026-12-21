@@ -171,36 +171,13 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
         <AdminLayout title="Résultats d’admission">
             <PageHeader
                 title="Résultats d’admission"
-                actions={
-                    <>
-                        {exports && (
-                            <DropdownMenu modal={false}>
-                                <DropdownMenuTrigger asChild>
-                                    <Button variant="outline" size="sm" className="h-10 px-4">
-                                        <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-48">
-                                    <DropdownMenuItem asChild className="cursor-pointer">
-                                        <a href={exports.excel}>
-                                            <FileSpreadsheet {...ICON} aria-hidden /> Excel
-                                        </a>
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem asChild className="cursor-pointer">
-                                        <a href={exports.pdf} target="_blank" rel="noreferrer">
-                                            <FileText {...ICON} aria-hidden /> PDF
-                                        </a>
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                        )}
-                        {visibilite.url && (
-                            <Button size="sm" className="h-10 px-4" onClick={() => (visibilite.visible ? setAConfirmer(true) : setChoixCampagnes(true))}>
-                                {visibilite.visible ? <EyeOff {...ICON} aria-hidden /> : <Eye {...ICON} aria-hidden />}
-                                {visibilite.visible ? 'Masquer la page' : 'Rendre la page visible'}
-                            </Button>
-                        )}
-                    </>
+                aside={
+                    visibilite.url && (
+                        <Button size="sm" className="h-10 px-4" onClick={() => (visibilite.visible ? setAConfirmer(true) : setChoixCampagnes(true))}>
+                            {visibilite.visible ? <EyeOff {...ICON} aria-hidden /> : <Eye {...ICON} aria-hidden />}
+                            {visibilite.visible ? 'Masquer la page' : 'Rendre la page visible'}
+                        </Button>
+                    )
                 }
             />
 
@@ -270,6 +247,27 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
                                 >
                                     <X className="size-4" aria-hidden /> Réinitialiser
                                 </Button>
+                            )}
+                            {exports && (
+                                <DropdownMenu modal={false}>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button variant="outline" size="sm" className="h-10 shrink-0 px-4">
+                                            <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" className="w-48">
+                                        <DropdownMenuItem asChild className="cursor-pointer">
+                                            <a href={exports.excel}>
+                                                <FileSpreadsheet {...ICON} aria-hidden /> Excel
+                                            </a>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem asChild className="cursor-pointer">
+                                            <a href={exports.pdf} target="_blank" rel="noreferrer">
+                                                <FileText {...ICON} aria-hidden /> PDF
+                                            </a>
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
                             )}
                         </>
                     }

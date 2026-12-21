@@ -111,9 +111,11 @@ export default function RolesPermissionsIndex(props: RolesPermissionsProps) {
 
     return (
         <AdminLayout title="Rôles et permissions">
-            <div className="mb-6 flex flex-col gap-4">
+            <div className="entete-page mb-4 flex flex-col gap-4">
                 <h1 className="page-title text-xl font-medium text-gray-900">Rôles et permissions</h1>
                 <Separator />
+            </div>
+            <div className="mb-6">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <StatCard tone="blue" label="Rôles" value={roles.length} />
                     <StatCard tone="green" label="Permissions" value={permissionsCount} />
@@ -187,7 +189,7 @@ export default function RolesPermissionsIndex(props: RolesPermissionsProps) {
 
 function RoleList({ roles, selectedId, onSelect, onCreate }: { roles: RoleRow[]; selectedId: string | null; onSelect: (id: string) => void; onCreate: (() => void) | null }) {
     return (
-        <div className="rounded-brand border bg-white lg:sticky lg:top-20">
+        <div className="rounded-brand border bg-white lg:sticky lg:top-36">
             <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
                 <h2 className="text-sm font-medium text-gray-900">
                     Rôles <span className="text-muted">({roles.length})</span>

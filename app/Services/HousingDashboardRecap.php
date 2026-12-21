@@ -42,6 +42,28 @@ class HousingDashboardRecap
     /** Modules de configuration ou de synthèse : pas de chiffres d'activité à récapituler. */
     private const EXCLUS = ['admin.hebergement.reporting.index', 'admin.hebergement.parametrage-herb.index'];
 
+    /**
+     * Ordre des cartes, par priorité pour la direction : finances, admissions, occupation, incidents, puis le suivi courant.
+     * Un module absent de la liste vient après, dans l'ordre du menu.
+     */
+    private const ORDRE = [
+        'admin.hebergement.paiements.index',
+        'admin.hebergement.campagnes_admission.campagnes',
+        'admin.hebergement.resultats.index',
+        'admin.hebergement.parc-immobilier.index',
+        'admin.hebergement.residents_contrat.admission',
+        'admin.hebergement.maintenance.index',
+        'admin.hebergement.vie_residentielle.incidents.index',
+        'admin.hebergement.reclamations.index',
+        'admin.hebergement.depart_etat_des_lieux.depart',
+        'admin.hebergement.reaffectations.index',
+        'admin.hebergement.absences.index',
+        'admin.hebergement.equipements.index',
+        'admin.hebergement.vie_residentielle.index',
+        'admin.hebergement.annonce.index',
+        'admin.hebergement.proces_verbaux.index',
+    ];
+
     /** Route du module => méthode qui calcule ses chiffres clés. */
     private const INDICATEURS = [
         'admin.hebergement.parc-immobilier.index' => 'parc',
@@ -87,8 +109,12 @@ class HousingDashboardRecap
     public function forUser(User $user): array
     {
         $menu = collect(config('admin_menu', []))->firstWhere('route', 'admin.hebergement.index');
+        $rang = array_flip(self::ORDRE);
 
         return collect($menu['children'] ?? [])
+            ->values()
+            // Par priorité (ORDRE), puis dans l'ordre du menu.
+            ->sortBy(fn (array $module, int $index) => [$rang[$module['route']] ?? count(self::ORDRE), $index])
             ->reject(fn (array $module) => in_array($module['route'], self::EXCLUS, true))
             ->filter(fn (array $module) => Route::has($module['route']) && $this->access->allows($user, $module['route']))
             ->map(function (array $module) use ($user) {

@@ -54,6 +54,36 @@ body {
     background: var(--color-accent);
 }
 
+/*
+ * En-tête de page collant (admin et espace étudiant) : titre + séparateur restent visibles sous la barre du haut (h-16)
+ * pendant le défilement. Le fond déborde sur le padding du <main> (p-4 / md:p-6) pour masquer le contenu qui passe dessous.
+ * L'élément doit être un enfant direct du conteneur de la page (pas d'un bloc court), sinon il ne peut pas « coller ».
+ * Hauteur collée ≈ 72px : les autres éléments collants placés dessous utilisent top-36 (144px).
+ */
+.entete-page {
+    position: sticky;
+    top: 4rem;
+    z-index: 9;
+    margin-top: -1rem;
+    margin-inline: -1rem;
+    padding-top: 1rem;
+    padding-inline: 1rem;
+    background: var(--color-surface);
+}
+
+@media (min-width: 48rem) {
+    .entete-page {
+        margin-inline: -1.5rem;
+        padding-inline: 1.5rem;
+    }
+}
+
+@media print {
+    .entete-page {
+        position: static;
+    }
+}
+
 /* Espace étudiant : onglet sélectionné (soulignement + contour de focus) en orange, comme la bordure droite du menu actif */
 .espace-etudiant [data-slot='tabs-indicator'] {
     background: var(--color-accent);

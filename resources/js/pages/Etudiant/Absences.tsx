@@ -12,14 +12,16 @@ export default function Absences(props: AbsenceProps) {
 
     return (
         <EtudiantLayout title="Autorisation d’absence">
-            <header className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h1 className="page-title text-xl font-medium text-gray-900">Autorisation d’absence</h1>
-                <Button onClick={() => setNouvelle(true)} disabled={!props.formulaire} className="w-full font-medium sm:w-auto">
-                    <Plus {...ICON} />
-                    Nouvelle demande
-                </Button>
-            </header>
-            <Separator className="mb-5" />
+            <div className="entete-page mb-5 flex flex-col gap-5">
+                <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <h1 className="page-title text-xl font-medium text-gray-900">Autorisation d’absence</h1>
+                    <Button onClick={() => setNouvelle(true)} disabled={!props.formulaire} className="w-full font-medium sm:w-auto">
+                        <Plus {...ICON} />
+                        Nouvelle demande
+                    </Button>
+                </header>
+                <Separator />
+            </div>
             <AbsencesEtudiant absence={props} nouvelle={nouvelle} onNouvelle={setNouvelle} />
         </EtudiantLayout>
     );

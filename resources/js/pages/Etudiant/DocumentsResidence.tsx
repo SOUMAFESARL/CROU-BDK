@@ -33,10 +33,12 @@ export default function DocumentsResidence({ documents }: { documents: DocumentR
 
     return (
         <EtudiantLayout title="Documents de la résidence">
-            <header className="mb-5">
-                <h1 className="page-title text-xl font-medium text-gray-900">Documents de la résidence</h1>
-            </header>
-            <Separator className="mb-5" />
+            <div className="entete-page mb-5 flex flex-col gap-5">
+                <header>
+                    <h1 className="page-title text-xl font-medium text-gray-900">Documents de la résidence</h1>
+                </header>
+                <Separator />
+            </div>
 
             <div className="flex w-full flex-col gap-5">
                 <Panneau surtitre="Résidence" titre="Documents publiés" badge={documents.length}>

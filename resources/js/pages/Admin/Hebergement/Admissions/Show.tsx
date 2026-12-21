@@ -224,7 +224,7 @@ export default function AdmissionShow(props: Props) {
 
 function Carte({ id, icone, teinte, titre, meta, children }: { id?: string; icone: ReactNode; teinte: string; titre: string; meta?: ReactNode; children: ReactNode }) {
     return (
-        <section id={id} className="scroll-mt-6 overflow-hidden rounded-brand border bg-white">
+        <section id={id} className="scroll-mt-40 overflow-hidden rounded-brand border bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
                 <h2 className="flex items-center gap-2 text-base font-medium text-gray-900">
                     <span className={cn('flex size-8 items-center justify-center rounded-brand', teinte)} aria-hidden>

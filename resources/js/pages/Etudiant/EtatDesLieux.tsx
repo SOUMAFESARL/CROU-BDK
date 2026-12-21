@@ -112,10 +112,12 @@ export default function EtatDesLieux({ etudiant, chambre, equipements, entree, s
 
     return (
         <EtudiantLayout title="État des lieux">
-            <header className="mb-5 min-w-0">
-                <h1 className="page-title text-xl font-medium text-gray-900">État des lieux</h1>
-            </header>
-            <Separator className="mb-5" />
+            <div className="entete-page mb-5 flex flex-col gap-5">
+                <header className="min-w-0">
+                    <h1 className="page-title text-xl font-medium text-gray-900">État des lieux</h1>
+                </header>
+                <Separator />
+            </div>
 
             <div className="flex flex-col gap-5">
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

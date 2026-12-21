@@ -239,12 +239,14 @@ export default function MaChambre({
 function SansChambre({ urls }: { urls: MaChambreProps["urls"] }) {
     return (
         <>
-            <header>
-                <h1 className="page-title text-xl font-medium text-gray-900">
-                    Ma chambre
-                </h1>
-            </header>
-            <Separator />
+            <div className="entete-page flex flex-col gap-5">
+                <header>
+                    <h1 className="page-title text-xl font-medium text-gray-900">
+                        Ma chambre
+                    </h1>
+                </header>
+                <Separator />
+            </div>
             <Panneau surtitre="Logement" titre="Aucune chambre attribuée">
                 <div className="flex flex-col gap-4">
                     <Vide icone={BedDouble}>
@@ -355,31 +357,33 @@ function VueChambre({
 
     return (
         <>
-            <header className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <h1 className="page-title text-xl font-medium text-gray-900">
-                        Chambre {chambre.numero}
-                    </h1>
-                </div>
-                <span
-                    className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium",
-                        chambre.aVenir
-                            ? "bg-accent/15 text-amber-800"
-                            : "bg-soft text-primary",
-                    )}
-                >
-                    {chambre.aVenir ? (
-                        <CalendarClock {...ICON} size={16} />
-                    ) : (
-                        <CircleCheck {...ICON} size={16} />
-                    )}
-                    {chambre.aVenir
-                        ? `Entrée prévue le ${chambre.entree}`
-                        : "Occupée"}
-                </span>
-            </header>
-            <Separator />
+            <div className="entete-page flex flex-col gap-5">
+                <header className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                        <h1 className="page-title text-xl font-medium text-gray-900">
+                            Chambre {chambre.numero}
+                        </h1>
+                    </div>
+                    <span
+                        className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium",
+                            chambre.aVenir
+                                ? "bg-accent/15 text-amber-800"
+                                : "bg-soft text-primary",
+                        )}
+                    >
+                        {chambre.aVenir ? (
+                            <CalendarClock {...ICON} size={16} />
+                        ) : (
+                            <CircleCheck {...ICON} size={16} />
+                        )}
+                        {chambre.aVenir
+                            ? `Entrée prévue le ${chambre.entree}`
+                            : "Occupée"}
+                    </span>
+                </header>
+                <Separator />
+            </div>
 
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard

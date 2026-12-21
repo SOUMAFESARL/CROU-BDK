@@ -101,8 +101,68 @@ class RoleDashboardTest extends TestCase
         $this->assertContains('Parc immobilier', $labels);
         $this->assertContains('Maintenance', $labels);
         $this->assertContains('Départs & état des lieux', $labels);
+        // Ordre de priorité : finances, admissions, résultats, puis le parc.
+        $this->assertSame(['Paiements loyer', 'Campagnes & admission', 'Résultats d’admission', 'Parc immobilier'], array_slice($labels, 0, 4));
         // Configuration et synthèse : pas de carte de chiffres.
         $this->assertNotContains('Paramétrage', $labels);
         $this->assertNotContains('Reporting & statistiques', $labels);
+    }
+
+    public function test_dashboard_period_accepts_today_and_a_chosen_canvas(): void
+    {
+        \Carbon\Carbon::setTestNow('2026-12-21 10:30:00');
+        $controller = app(\App\Http\Controllers\admin\Dashboard\dashboardController::class);
+        $resolve = fn (string $period, string $reference = '') => (new \ReflectionMethod($controller, 'resolvePeriod'))->invoke($controller, $period, $reference);
+        $references = fn (string $period) => (new \ReflectionMethod($controller, 'periodReferences'))->invoke($controller, $period);
+
+        [$period, $start, $end] = $resolve('today');
+        $this->assertSame(['today', '2026-12-21 00:00:00', '2026-12-21 23:59:59'], [$period, (string) $start, (string) $end]);
+        $this->assertSame([], $references('today'));
+
+        // Canevas passés : bornes complètes de la semaine, du mois ou du trimestre choisi.
+        [, $start, $end, $key] = $resolve('week', '2026-12-10');
+        $this->assertSame(['2026-12-07 00:00:00', '2026-12-13 23:59:59', '2026-12-07'], [(string) $start, (string) $end, $key]);
+        [, $start, $end] = $resolve('month', '2026-02');
+        $this->assertSame(['2026-02-01 00:00:00', '2026-02-28 23:59:59'], [(string) $start, (string) $end]);
+        [, $start, $end] = $resolve('quarter', '2026-T2');
+        $this->assertSame(['2026-04-01 00:00:00', '2026-06-30 23:59:59'], [(string) $start, (string) $end]);
+
+        // Canevas en cours : borné à aujourd'hui ; repère futur ou invalide : canevas en cours.
+        [, $start, $end, $key] = $resolve('month', '2027-03');
+        $this->assertSame(['2026-12-01 00:00:00', '2026-12-21 23:59:59', '2026-12'], [(string) $start, (string) $end, $key]);
+        [, , , $key] = $resolve('quarter', '2026-T9');
+        $this->assertSame('2026-T4', $key);
+
+        $weeks = $references('week');
+        $this->assertSame('2026-12-21', $weeks[0]['value']);
+        $this->assertSame('Semaine du 14 au 20 déc. 2026', $weeks[1]['label']);
+        $this->assertSame('T3 2026 (juil. – sept.)', $references('quarter')[1]['label']);
+
+        \Carbon\Carbon::setTestNow();
+    }
+
+    public function test_dashboard_defaults_to_the_current_campaign_year(): void
+    {
+        \Carbon\Carbon::setTestNow('2026-12-21 10:30:00');
+        $controller = app(\App\Http\Controllers\admin\Dashboard\dashboardController::class);
+        $resolve = fn (string $period, string $reference = '') => (new \ReflectionMethod($controller, 'resolvePeriod'))->invoke($controller, $period, $reference);
+        $references = fn (array $years) => (new \ReflectionMethod($controller, 'periodReferences'))->invoke($controller, 'campaign', $years);
+
+        // Sans choix : année de campagne en cours (1er septembre – aujourd'hui).
+        [$period, $start, $end, $key] = $resolve('');
+        $this->assertSame(['campaign', '2026-09-01 00:00:00', '2026-12-21 23:59:59', '2026-2027'], [$period, (string) $start, (string) $end, $key]);
+        // Année passée : 1er septembre – 31 août ; année future ou mal écrite : année en cours.
+        [, $start, $end] = $resolve('campaign', '2024-2025');
+        $this->assertSame(['2024-09-01 00:00:00', '2025-08-31 23:59:59'], [(string) $start, (string) $end]);
+        $this->assertSame('2026-2027', $resolve('campaign', '2027-2028')[3]);
+        $this->assertSame('2026-2027', $resolve('campaign', '2025-2027')[3]);
+
+        // L'année en cours est toujours proposée, en premier, avec les années des campagnes.
+        $this->assertSame(
+            [['value' => '2026-2027', 'label' => 'Année en cours · 2026-2027'], ['value' => '2025-2026', 'label' => '2025-2026']],
+            $references(['2025-2026', '2026-2027']),
+        );
+
+        \Carbon\Carbon::setTestNow();
     }
 }

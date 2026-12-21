@@ -40,10 +40,12 @@ export default function Readmission(props: ReadmissionProps) {
     const { campagnes, liens } = props;
     return (
         <EtudiantLayout title="Réadmission">
-            <header className="mb-5">
-                <h1 className="page-title text-xl font-medium text-gray-900">Demande de réadmission</h1>
-            </header>
-            <Separator className="mb-5" />
+            <div className="entete-page mb-5 flex flex-col gap-5">
+                <header>
+                    <h1 className="page-title text-xl font-medium text-gray-900">Demande de réadmission</h1>
+                </header>
+                <Separator />
+            </div>
 
             <div className="flex w-full flex-col gap-5">
                 {campagnes.length ? (

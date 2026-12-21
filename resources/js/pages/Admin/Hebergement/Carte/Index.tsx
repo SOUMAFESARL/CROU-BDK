@@ -329,19 +329,21 @@ export default function CarteIndex({ cites, batiments, campus, urls }: CarteProp
 
     return (
         <AdminLayout title="Carte du parc">
-            <div className="mb-6 flex flex-col gap-4">
+            <div className={`entete-page flex flex-col gap-4 ${urls.parc ? 'mb-4' : 'mb-6'}`}>
                 <h1 className="page-title text-xl font-medium text-gray-900">Carte du parc</h1>
                 <Separator />
-                {urls.parc && (
+            </div>
+            {urls.parc && (
+                <div className="mb-6 flex justify-end">
                     <a
                         href={urls.parc}
-                        className="inline-flex h-10 items-center gap-2 self-end rounded-brand border border-primary bg-white px-4 text-sm font-semibold text-primary transition-colors hover:bg-soft focus-visible:bg-soft focus-visible:outline-none"
+                        className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-semibold text-primary transition-colors hover:bg-soft focus-visible:bg-soft focus-visible:outline-none"
                     >
                         <ArrowLeft size={16} strokeWidth={1.5} aria-hidden />
                         Parc immobilier
                     </a>
-                )}
-            </div>
+                </div>
+            )}
 
             <div className="grid overflow-hidden rounded-brand border bg-white lg:h-[calc(100vh-13rem)] lg:min-h-[560px] lg:grid-cols-[340px_minmax(0,1fr)]">
                 {/* Carte (en premier sur mobile) */}

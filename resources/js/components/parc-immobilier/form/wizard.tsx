@@ -80,7 +80,7 @@ export function Wizard({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
             {/* Écran large : toutes les étapes sont cliquables. */}
             <nav aria-label="Étapes du formulaire" className="hidden lg:block">
-                <ol className="sticky top-24 space-y-1">
+                <ol className="sticky top-36 space-y-1">
                     {steps.map((item, index) => {
                         // Étape validée : déjà dépassée au moins une fois.
                         const done = index !== current && (isDone ? isDone(index) : index < reached);

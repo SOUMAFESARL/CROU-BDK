@@ -43,10 +43,12 @@ const avecStyleEcran = (html: string) => (html.includes('</head>') ? html.replac
 export default function ApprobationContrat({ contrat, consentement, liens }: ApprobationContratProps) {
     return (
         <EtudiantLayout title="Approbation de mon contrat">
-            <header className="mb-5">
-                <h1 className="page-title text-xl font-medium text-gray-900">Approbation de mon contrat</h1>
-            </header>
-            <Separator className="mb-5" />
+            <div className="entete-page mb-5 flex flex-col gap-5">
+                <header>
+                    <h1 className="page-title text-xl font-medium text-gray-900">Approbation de mon contrat</h1>
+                </header>
+                <Separator />
+            </div>
 
             <div className="flex w-full flex-col gap-5">
                 {!contrat ? (

@@ -135,23 +135,25 @@ function EnTete({ titre, pastille }: { titre: string; pastille: { libelle: strin
 
     return (
         <>
-            <header className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                        <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
+            <div className="entete-page flex flex-col gap-5">
+                <header className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                            <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
+                        </div>
+                        <span
+                            className={cn(
+                                'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium',
+                                pastille.ton === 'vert' ? 'bg-soft text-primary' : pastille.ton === 'orange' ? 'bg-accent/15 text-amber-800' : 'border bg-white text-muted',
+                            )}
+                        >
+                            <Icone {...ICON} size={16} />
+                            {pastille.libelle}
+                        </span>
                     </div>
-                    <span
-                        className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium',
-                            pastille.ton === 'vert' ? 'bg-soft text-primary' : pastille.ton === 'orange' ? 'bg-accent/15 text-amber-800' : 'border bg-white text-muted',
-                        )}
-                    >
-                        <Icone {...ICON} size={16} />
-                        {pastille.libelle}
-                    </span>
-                </div>
-            </header>
-            <Separator />
+                </header>
+                <Separator />
+            </div>
         </>
     );
 }

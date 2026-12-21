@@ -302,7 +302,7 @@ export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls
 
     return (
         <AdminLayout title={titre} breadcrumbs={breadcrumbs}>
-            <div className="mb-6 flex flex-col gap-4">
+            <div className="entete-page mb-6 flex flex-col gap-4">
                 <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
                 <Separator />
             </div>
