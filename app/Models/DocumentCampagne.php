@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class DocumentCampagne extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use HasFactory;
     protected $primaryKey = 'id_document_campagne';
     protected $keyType = 'string';

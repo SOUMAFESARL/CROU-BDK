@@ -172,7 +172,7 @@ class ResultatController extends Controller
     /** Résultats publiés d'une campagne, filtrés, tous statuts confondus. */
     private function requete(string $campagne, string $type, string $recherche): Builder
     {
-        return DB::table(ResultatsAdmission::TABLE.' as r')
+        return app(\App\Services\AccesCitesAdministrateur::class)->table(ResultatsAdmission::TABLE, 'r')
             ->leftJoin('demande as d', 'd.id_demande', '=', 'r.demande_id')
             ->leftJoin('etudiants as e', 'e.id_etudiant', '=', 'r.etudiant_id')
             ->where('r.campagne_id', $campagne)
@@ -247,7 +247,7 @@ class ResultatController extends Controller
         if (! $this->resultats->disponible()) {
             return [];
         }
-        $publications = DB::table(ResultatsAdmission::TABLE)->groupBy('campagne_id')
+        $publications = app(\App\Services\AccesCitesAdministrateur::class)->table(ResultatsAdmission::TABLE)->groupBy('campagne_id')
             ->selectRaw('campagne_id, max(publie_at) as publie_at')->orderByDesc('publie_at')->get();
         $campagnes = Campagne::withTrashed()->whereIn('id_campagne', $publications->pluck('campagne_id'))->get()
             ->keyBy(fn (Campagne $campagne) => (string) $campagne->getKey());

@@ -166,7 +166,7 @@ class RemboursementCautionController extends Controller
     /** Paiements de caution encaissés (validés), quel que soit l'écran d'encaissement (CautionResident). */
     private function cautionsVersees(): \Illuminate\Database\Query\Builder
     {
-        return DB::table('paiements')
+        return app(\App\Services\AccesCitesAdministrateur::class)->table('paiements')
             ->where('type_paiement', CautionResident::TYPE)
             ->where('statut_paiement', 'valide')
             ->whereNull('deleted_at')
@@ -208,7 +208,7 @@ class RemboursementCautionController extends Controller
      */
     private function etudiantsRembourses(): \Illuminate\Database\Query\Builder
     {
-        return DB::table('remboursements_caution as dossier')
+        return app(\App\Services\AccesCitesAdministrateur::class)->table('remboursements_caution', 'dossier')
             ->where('dossier.statut', RemboursementCaution::VERSE)
             ->whereNotExists(fn ($q) => $q->from('remboursements_caution as suivant')
                 ->whereColumn('suivant.etudiant_id', 'dossier.etudiant_id')

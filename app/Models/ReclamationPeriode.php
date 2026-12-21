@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,6 +12,7 @@ use Illuminate\Support\Str;
 /** Période pendant laquelle les étudiants peuvent déposer une réclamation sur leur demande d'une campagne. */
 class ReclamationPeriode extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'reclamation_periodes';
 
     protected $primaryKey = 'id_periode';

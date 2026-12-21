@@ -33,6 +33,8 @@ class CheckAdminAccess
         }
         abort_unless(app(AdminAccess::class)->allows($user, $name), 403, 'Vous ne disposez pas de cette permission.');
 
+        app(\App\Services\AccesCitesAdministrateur::class)->verifierModification($request);
+
         $response = $next($request);
         if ($response instanceof \Illuminate\Http\JsonResponse) {
             $response->setData(app(\App\Services\AdminViewData::class)->filter($response->getOriginalContent(), $user));

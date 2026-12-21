@@ -16,7 +16,7 @@ class ParkReportingService
 
     public function cites(User $user)
     {
-        $residences = (int) $user->role_id === 1 ? null : $this->scope->residences($user);
+        $residences = (int) $user->role_id === 1 && $user->accesCitesConfigure() === null ? null : $this->scope->residences($user);
 
         return $this->scope->apply(Cite::query(), $residences, 'id_cite');
     }

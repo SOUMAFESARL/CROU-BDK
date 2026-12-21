@@ -2,6 +2,8 @@
 // app/Models/demande.php
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +12,7 @@ use Nette\Utils\Random;
 
 class DemandeEtudiant extends Model
 {
+    use LimiteAuxCitesAutorisees;
   //  use SoftDeletes; // Si vous utilisez le soft delete (champ deleted_at)
 
     /**

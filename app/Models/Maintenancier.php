@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -10,6 +12,7 @@ use Illuminate\Support\Str;
 
 class Maintenancier extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use HasFactory, SoftDeletes;
     protected $table = 'maintenanciers';
     protected $primaryKey = 'id_maintenancier';

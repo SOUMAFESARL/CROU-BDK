@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Echeancier extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'echeanciers';
     protected $primaryKey = 'id_echeancier';
     public $incrementing = false;

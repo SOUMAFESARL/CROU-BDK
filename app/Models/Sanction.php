@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class Sanction extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $primaryKey = 'id_sanction';
     protected $keyType = 'string';
     public $incrementing = false;

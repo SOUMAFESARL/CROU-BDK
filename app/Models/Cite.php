@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -26,7 +28,7 @@ class Cite extends Model
     {
         return $this->hasMany(EquipementAffectation::class, 'cite_id', 'id_cite');
     }
-    use HasFactory , SoftDeletes;
+    use HasFactory , SoftDeletes, LimiteAuxCitesAutorisees;
 
     protected $table = 'cite';
     protected $primaryKey = 'id_cite';

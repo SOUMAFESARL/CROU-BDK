@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Intervention extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'interventions';
     protected $primaryKey = 'id_intervention';
     public $incrementing = false;

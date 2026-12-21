@@ -38,6 +38,11 @@ class UserRequest extends FormRequest
     /** Le formulaire affiche le téléphone par paires (« 07 00 00 00 00 ») : on retire les espaces avant validation. */
     protected function prepareForValidation(): void
     {
+        $accesCites = $this->input('acces_cites');
+        if (is_string($accesCites)) {
+            $this->merge(['acces_cites' => $accesCites === 'all' ? [] : [$accesCites]]);
+        }
+
         if (is_string($this->input('telephone_principal'))) {
             $this->merge(['telephone_principal' => str_replace([' ', "\u{00A0}"], '', $this->input('telephone_principal'))]);
         }
@@ -66,6 +71,8 @@ class UserRequest extends FormRequest
                 Rule::unique('users', 'email')->ignore($userId, 'id_user'),
             ],
             'role_id'             => 'required|exists:roles,id',
+            'acces_cites'         => ['sometimes', 'array', 'list'],
+            'acces_cites.*'       => ['required', 'uuid', 'distinct', Rule::exists('cite', 'id_cite')->withoutTrashed()],
             'password'            => $passwordRules,
         ];
     }
@@ -84,6 +91,8 @@ class UserRequest extends FormRequest
             'role_id.required'             => 'Le rôle est obligatoire.',
             'role_id.exists'               => 'Le rôle sélectionné est invalide.',
             'password.required'            => 'Le mot de passe est obligatoire.',
+            'acces_cites.*.exists'           => 'La cité sélectionnée est indisponible.',
+            'acces_cites.*.uuid'             => 'Sélectionnez une cité ou toutes les cités.',
             'password.min'                 => 'Le mot de passe doit contenir au moins 6 caractères.',
         ];
     }

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class OrdreTravail extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'ordres_travail';
     protected $primaryKey = 'id_ordres_travail';
     public $incrementing = false;

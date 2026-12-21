@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,6 +16,7 @@ use Illuminate\Support\Str;
  */
 class AbsenceEtudiant extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use SoftDeletes;
 
     /** Deux semaines au plus : décision du gestionnaire de cité. */

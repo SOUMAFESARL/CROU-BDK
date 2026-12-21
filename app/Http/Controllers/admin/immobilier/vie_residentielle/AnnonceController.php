@@ -292,6 +292,18 @@ class AnnonceController extends Controller
     private function normalizeAudience(array $data): array
     {
         $key = ['cite' => 'cites', 'batiment' => 'batiments', 'chambre' => 'chambres', 'specific' => 'etudiants'][$data['audience']] ?? null;
+        $acces = app(\App\Services\AccesCitesAdministrateur::class);
+        if ($cites = $acces->cites()) {
+            abort_if($key === null, 403, 'La diffusion globale requiert un accès à toutes les cités.');
+            [$table, $id] = match ($key) {
+                'cites' => ['cite', 'id_cite'],
+                'batiments' => ['batiment', 'id_batiment'],
+                'chambres' => ['chambre', 'id_chambre'],
+                'etudiants' => ['etudiants', 'id_etudiant'],
+            };
+            $destinataires = array_unique($data[$key] ?? []);
+            abort_unless($acces->requete($table, $cites)->whereIn($id, $destinataires)->count() === count($destinataires), 403);
+        }
         $data['audience_cible'] = $key ? [$key => array_values(array_unique(array_map('strval', $data[$key] ?? [])))] : [];
         $data['date_planification'] = $data['statut'] === 'planifie' ? $data['date_planifiee'] : null;
         return $data;

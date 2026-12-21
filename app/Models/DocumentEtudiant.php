@@ -1,11 +1,14 @@
 <?php
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class DocumentEtudiant extends Model
 {
+    use LimiteAuxCitesAutorisees;
     /**
      * Le nom de la table associée au modèle.
      *

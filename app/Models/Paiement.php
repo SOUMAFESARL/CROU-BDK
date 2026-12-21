@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +15,7 @@ use Illuminate\Support\Facades\Log;
 
 class Paiement extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use SoftDeletes;
 
     protected $table = 'paiements';
