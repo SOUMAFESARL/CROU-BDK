@@ -259,7 +259,7 @@ class VieEtudianteTest extends TestCase
         $this->assertFalse($access->allows($this->agent(['hebergement.residents.view', 'hebergement.residents.update']), $route));
         $this->assertNull($this->page($this->agent(['hebergement.residents.view']))['etudiants']['data'][0]['compte_url']);
 
-        $agent = $this->agent(['hebergement.residents.view', 'hebergement.residents.suspendre']);
+        $agent = $this->agent(['hebergement.residents.view', 'hebergement.vie-residentielle.suspendre']);
         $this->assertTrue($access->allows($agent, $route));
         $basculer = function (bool $suspendu) use ($agent) {
             $request = Request::create('/', 'PATCH', ['suspendu' => $suspendu]);

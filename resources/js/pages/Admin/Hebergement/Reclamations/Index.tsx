@@ -9,7 +9,7 @@ const ICONES: Record<string, LucideIcon> = { liste: ListChecks, calendrier: Cale
 export default function ReclamationsIndex({ modules }: { modules: ModuleRubrique[] }) {
     return (
         <AdminLayout title="Réclamations">
-            <PageHeader title="Réclamations" description="Réclamations déposées par les étudiants sur leur demande d’hébergement et périodes d’ouverture." />
+            <PageHeader title="Réclamations" />
             <CartesModules label="Réclamations" modules={modules} icones={ICONES} />
         </AdminLayout>
     );

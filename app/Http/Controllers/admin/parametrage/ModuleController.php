@@ -26,6 +26,8 @@ class ModuleController extends Controller
         // Onglets des campagnes et admissions.
         'refuser'=>'Refuser','attente'=>'Mettre en attente','approuver'=>'Approuver','publier'=>'Publier',
         'document'=>'Contrôler les pièces','decision'=>'Décider','deroger'=>'Déroger','admettre'=>'Valider une demande',
+        // Vie résidentielle › Vie étudiante : compte de connexion de l'étudiant.
+        'suspendre'=>'Suspendre/Réactiver',
     ];
 
     /** Page React `Admin/Parametrage/Modules` : liste à plat, l'arborescence est reconstruite côté client. */

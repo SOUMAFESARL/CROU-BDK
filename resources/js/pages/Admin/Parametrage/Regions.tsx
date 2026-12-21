@@ -24,7 +24,6 @@ export default function Regions({ elements, stats, filters, urls }: Props) {
     return (
         <ReferentielPage
             titre="Régions"
-            description="Découpage régional utilisé pour les villes, les étudiants et les campus."
             singulier="région"
             un="une région"
             feminin

@@ -125,7 +125,6 @@ export default function SanctionsIndex({ sanctions, stats, filters, types, types
         <AdminLayout title="Sanctions disciplinaires">
             <PageHeader
                 title="Sanctions disciplinaires"
-                description="Appliquer le règlement en conservant une trace complète de chaque décision. Une sanction active bloque, selon son type, les nouvelles admissions et attributions du résident."
                 actions={
                     (urls.incidents || urls.store) && (
                         <>

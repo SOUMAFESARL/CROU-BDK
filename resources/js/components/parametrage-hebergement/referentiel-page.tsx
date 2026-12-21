@@ -49,7 +49,6 @@ export type ChampReferentiel = {
 
 type Props<T extends ElementReferentiel> = {
     titre: string;
-    description?: ReactNode;
     /** Libellés : « type de cité », « un type de cité »… */
     singulier: string;
     un: string;
@@ -89,7 +88,7 @@ type Props<T extends ElementReferentiel> = {
 
 /** Liste paginée + fenêtre d'ajout / modification en 2 étapes + suppression confirmée, commune aux référentiels simples. */
 export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
-    const { titre, description, singulier, un, feminin = false, elements, stats, filters, urls, usage, colonnesAvant = [], colonnes = [], filtres, actions, note, icone } = props;
+    const { titre, singulier, un, feminin = false, elements, stats, filters, urls, usage, colonnesAvant = [], colonnes = [], filtres, actions, note, icone } = props;
     const champs = useMemo<ChampReferentiel[]>(
         () =>
             props.champs ?? [
@@ -164,7 +163,6 @@ export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
         <AdminLayout title={titre}>
             <PageHeader
                 title={titre}
-                description={description}
                 actions={!props.actionsEnTete && boutons}
                 aside={props.actionsEnTete && boutons && <div className="flex flex-wrap items-center gap-2">{boutons}</div>}
             />

@@ -9,23 +9,22 @@ import {
     Check,
     CircleAlert,
     DoorOpen,
-    FileDown,
     Houses,
     Info,
     Loader2,
     MapPin,
     Package,
+    PackagePlus,
     Pencil,
-    Plus,
     Search,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
+import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
-import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,7 +33,6 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { KpiFilters } from '@/components/ui/kpi-filters';
-import { PageHeader } from '@/components/ui/page-header';
 import { Stepper } from '@/components/ui/stepper';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -47,7 +45,7 @@ import type { Paginated } from '@/types/global';
 type Etat = 'bon' | 'moyen' | 'defectueux';
 type Statut = 'actives' | 'a_reparer' | 'retournees';
 
-type Affectation = {
+export type Affectation = {
     id: string;
     equipement: string | null;
     notes: string | null;
@@ -61,22 +59,61 @@ type Affectation = {
     urls: { update: string | null; retour: string | null };
 };
 
-type Props = {
+/** Données de la liste (`App\Services\EquipementAffectationsListe::donnees`). */
+export type AffectationsDonnees = {
     affectations: Paginated<Affectation>;
     equipements: { id: string; name: string; stock: number }[];
     cites: { id: string; name: string }[];
     batiments: { id: string; name: string; cite_id: string }[];
-    chambres: { id: string; numero: string; batiment_id: string; cite_id: string; equipements: string[] }[];
+    chambres: {
+        id: string;
+        numero: string;
+        batiment_id: string;
+        cite_id: string;
+        equipements: string[];
+    }[];
     statut: Statut;
-    filters: { q: string; cite_id: string };
-    stats: { actives: number; unites: number; retournees: number; a_reparer: number; defectueux: number; magasin: number };
-    urls: { index: string; catalogue: string | null; pdf: string | null; store: string | null; filtres: Record<Statut, string> };
+    filters: { q: string; cite_id: string; etat: '' | Etat };
+    stats: {
+        actives: number;
+        unites: number;
+        retournees: number;
+        a_reparer: number;
+        defectueux: number;
+        magasin: number;
+    };
+    urls: {
+        index: string;
+        catalogue: string | null;
+        exports: ExportsListe | null;
+        store: string | null;
+        filtres: Record<Statut, string>;
+    };
 };
 
-const ETATS: Record<Etat, { label: string; description: string; variant: 'success' | 'warning' | 'danger' }> = {
-    bon: { label: 'Bon', description: 'Utilisable, peut revenir au magasin', variant: 'success' },
-    moyen: { label: 'Moyen', description: 'Usé, à surveiller', variant: 'warning' },
-    defectueux: { label: 'Défectueux', description: 'Hors d’usage, à réparer', variant: 'danger' },
+const ETATS: Record<
+    Etat,
+    {
+        label: string;
+        description: string;
+        variant: 'success' | 'warning' | 'danger';
+    }
+> = {
+    bon: {
+        label: 'Bon',
+        description: 'Utilisable, peut revenir au magasin',
+        variant: 'success',
+    },
+    moyen: {
+        label: 'Moyen',
+        description: 'Usé, à surveiller',
+        variant: 'warning',
+    },
+    defectueux: {
+        label: 'Défectueux',
+        description: 'Hors d’usage, à réparer',
+        variant: 'danger',
+    },
 };
 
 const TITRES: Record<Statut, string> = {
@@ -86,15 +123,85 @@ const TITRES: Record<Statut, string> = {
 };
 
 const TOUTES = '__toutes__';
+const TOUS_ETATS = '__tous__';
 
 /** Emplacement lisible d'une affectation (cité · bâtiment · chambre). */
 const lieu = (ligne: Affectation) => [ligne.cite, ligne.batiment, ligne.chambre ? `Chambre ${ligne.chambre}` : null].filter(Boolean).join(' · ');
 
-/** Matériel affecté aux cités, bâtiments et chambres (remplace `equipements/affectations.blade.php` et `equipements-affectations.js`). */
-export default function EquipementsAffectations(props: Props) {
-    const { affectations, cites, statut, filters, stats, urls } = props;
+type Props = AffectationsDonnees;
+
+/** Bouton d'ouverture de la fenêtre « Affecter un équipement ». */
+export function BoutonAffecter({ onClick }: { onClick: () => void }) {
+    return (
+        <Button size="sm" className="h-10 px-4" onClick={onClick}>
+            <PackagePlus {...ICON} aria-hidden />
+            Affecter un équipement
+        </Button>
+    );
+}
+
+/** Indicateurs-filtres des affectations : un clic filtre la liste (en cours, retournées). */
+export function AffectationsIndicateurs({ donnees }: { donnees: AffectationsDonnees }) {
+    const { statut, stats, urls } = donnees;
+
+    return (
+        <KpiFilters
+            label="Filtrer les affectations"
+            className="xl:grid-cols-3"
+            active={statut}
+            items={[
+                {
+                    key: 'actives',
+                    label: 'Affectations en cours',
+                    value: nombre(stats.actives),
+                    tone: 'blue',
+                    href: urls.filtres.actives,
+                    extra: `${nombre(stats.unites)} unité(s)`,
+                },
+                {
+                    key: 'retournees',
+                    label: 'Retours au magasin',
+                    value: nombre(stats.retournees),
+                    tone: 'plum',
+                    href: urls.filtres.retournees,
+                },
+                {
+                    key: 'magasin',
+                    label: 'Disponible en magasin',
+                    value: nombre(stats.magasin),
+                    tone: 'green',
+                    extra: 'unité(s)',
+                    highlight: true,
+                },
+            ]}
+        />
+    );
+}
+
+/**
+ * Matériel affecté aux cités, bâtiments et chambres : indicateurs-filtres, tableau et fenêtres d'action.
+ * Utilisé par l'onglet « Équipements affectés » de « Gestion de stocks » ;
+ * `enTete` place les boutons d'action (PDF, catalogue, affectation) dans l'en-tête de l'écran qui l'accueille.
+ * Avec `creation`, l'écran hôte affiche lui-même `BoutonAffecter` (ailleurs dans sa page) et pilote l'ouverture de la fenêtre ;
+ * avec `sansIndicateurs`, il affiche lui-même `AffectationsIndicateurs`.
+ */
+export function AffectationsPanneau({
+    donnees: props,
+    enTete,
+    creation: creationPilotee,
+    sansIndicateurs = false,
+}: {
+    donnees: AffectationsDonnees;
+    enTete: (actions: ReactNode) => ReactNode;
+    creation?: { ouverte: boolean; changer: (ouverte: boolean) => void };
+    sansIndicateurs?: boolean;
+}) {
+    const { affectations, cites, statut, filters, urls } = props;
     const [recherche, setRecherche] = useState(filters.q);
-    const [creation, setCreation] = useState(false);
+    const [creationLocale, setCreationLocale] = useState(false);
+    const creation = creationPilotee ? creationPilotee.ouverte : creationLocale;
+    const setCreation = creationPilotee ? creationPilotee.changer : setCreationLocale;
+    const boutonAffecter = urls.store !== null && !creationPilotee;
     const [edition, setEdition] = useState<Affectation | null>(null);
     const [retour, setRetour] = useState<Affectation | null>(null);
     const [retourEnCours, setRetourEnCours] = useState(false);
@@ -104,7 +211,14 @@ export default function EquipementsAffectations(props: Props) {
         const valeurs = { ...filters, q: recherche, ...changements };
         router.get(
             urls.index,
-            Object.fromEntries(Object.entries({ statut, q: valeurs.q.trim(), cite_id: valeurs.cite_id }).filter(([, v]) => v !== '')),
+            Object.fromEntries(
+                Object.entries({
+                    statut,
+                    q: valeurs.q.trim(),
+                    cite_id: valeurs.cite_id,
+                    etat: valeurs.etat,
+                }).filter(([, v]) => v !== ''),
+            ),
             { preserveState: true, preserveScroll: true, replace: true },
         );
     };
@@ -119,10 +233,16 @@ export default function EquipementsAffectations(props: Props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recherche]);
 
-    const filtresActifs = filters.q !== '' || filters.cite_id !== '';
+    const filtresActifs = filters.q !== '' || filters.cite_id !== '' || filters.etat !== '';
 
     const colonnes: DataTableColumn<Affectation>[] = [
-        { key: 'num', header: '#', headClassName: 'w-12', className: 'text-muted tabular-nums', cell: (ligne) => (affectations.from ?? 1) + affectations.data.indexOf(ligne) },
+        {
+            key: 'num',
+            header: '#',
+            headClassName: 'w-12',
+            className: 'text-muted tabular-nums',
+            cell: (ligne) => (affectations.from ?? 1) + affectations.data.indexOf(ligne),
+        },
         {
             key: 'equipement',
             header: 'Équipement',
@@ -166,8 +286,17 @@ export default function EquipementsAffectations(props: Props) {
                 </div>
             ),
         },
-        { key: 'quantite', header: 'Quantité', className: 'font-medium tabular-nums', cell: (ligne) => nombre(ligne.quantite) },
-        { key: 'etat', header: 'État', cell: (ligne) => <Badge variant={ETATS[ligne.etat]?.variant ?? 'neutral'}>{ETATS[ligne.etat]?.label ?? ligne.etat}</Badge> },
+        {
+            key: 'quantite',
+            header: 'Quantité',
+            className: 'font-medium tabular-nums',
+            cell: (ligne) => nombre(ligne.quantite),
+        },
+        {
+            key: 'etat',
+            header: 'État',
+            cell: (ligne) => <Badge variant={ETATS[ligne.etat]?.variant ?? 'neutral'}>{ETATS[ligne.etat]?.label ?? ligne.etat}</Badge>,
+        },
         {
             key: 'suivi',
             header: 'Suivi',
@@ -203,8 +332,15 @@ export default function EquipementsAffectations(props: Props) {
                         ) : (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span tabIndex={0} className="inline-flex size-8 cursor-not-allowed items-center justify-center rounded-brand text-gray-300">
-                                        <ArrowLeftRight className="size-4.5" strokeWidth={1.5} aria-label="Retour impossible : matériel à remettre en bon état" />
+                                    <span
+                                        tabIndex={0}
+                                        className="inline-flex size-8 cursor-not-allowed items-center justify-center rounded-brand text-gray-300"
+                                    >
+                                        <ArrowLeftRight
+                                            className="size-4.5"
+                                            strokeWidth={1.5}
+                                            aria-label="Retour impossible : matériel à remettre en bon état"
+                                        />
                                     </span>
                                 </TooltipTrigger>
                                 <TooltipContent sideOffset={4}>Remettez le matériel en bon état avant son retour au magasin</TooltipContent>
@@ -223,48 +359,27 @@ export default function EquipementsAffectations(props: Props) {
     };
 
     return (
-        <AdminLayout title="Affectations au parc">
-            <PageHeader
-                title="Affectations au parc"
-                description="Chaque affectation retire la quantité du magasin ; un retour la réintègre. Le matériel en état moyen ou défectueux doit être remis en bon état avant son retour."
-                actions={
-                    (urls.pdf || urls.catalogue || urls.store) && (
-                        <>
-                            {urls.pdf && (
-                                <a href={urls.pdf} className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-medium text-primary hover:bg-soft">
-                                    <FileDown {...ICON} aria-hidden />
-                                    Télécharger le PDF des affectations
-                                </a>
-                            )}
-                            {urls.catalogue && (
-                                <a href={urls.catalogue} className="inline-flex h-10 items-center gap-2 rounded-brand border border-gray-300 bg-white px-4 text-sm font-medium text-muted hover:bg-surface">
-                                    <Package {...ICON} aria-hidden />
-                                    Catalogue du magasin
-                                </a>
-                            )}
-                            {urls.store && (
-                                <Button size="sm" className="h-10 px-4" onClick={() => setCreation(true)}>
-                                    <Plus {...ICON} aria-hidden />
-                                    Affecter un équipement
-                                </Button>
-                            )}
-                        </>
-                    )
-                }
-            />
+        <>
+            {enTete(
+                (urls.catalogue || boutonAffecter) && (
+                    <>
+                        {urls.catalogue && (
+                            <a
+                                href={urls.catalogue}
+                                className="inline-flex h-10 items-center gap-2 rounded-brand border border-gray-300 bg-white px-4 text-sm font-medium text-muted hover:bg-surface"
+                            >
+                                <Package {...ICON} aria-hidden />
+                                Catalogue du magasin
+                            </a>
+                        )}
+                        {boutonAffecter && <BoutonAffecter onClick={() => setCreation(true)} />}
+                    </>
+                ),
+            )}
 
-            <KpiFilters
-                label="Filtrer les affectations"
-                active={statut}
-                items={[
-                    { key: 'actives', label: 'Affectations en cours', value: nombre(stats.actives), tone: 'blue', href: urls.filtres.actives, extra: `${nombre(stats.unites)} unité(s)` },
-                    { key: 'a_reparer', label: 'Matériel à remettre en état', value: nombre(stats.a_reparer), tone: 'amber', href: urls.filtres.a_reparer, extra: `${nombre(stats.defectueux)} défectueuse(s)` },
-                    { key: 'retournees', label: 'Retours au magasin', value: nombre(stats.retournees), tone: 'plum', href: urls.filtres.retournees },
-                    { key: 'magasin', label: 'Disponible en magasin', value: nombre(stats.magasin), tone: 'green', extra: 'unité(s)', highlight: true },
-                ]}
-            />
+            {!sansIndicateurs && <AffectationsIndicateurs donnees={props} />}
 
-            <section className="mt-6">
+            <section className={cn(!sansIndicateurs && 'mt-6')}>
                 <div className="mb-3 flex items-baseline justify-between gap-3">
                     <h2 className="text-base font-medium text-gray-900">{TITRES[statut]}</h2>
                     <span className="text-sm text-muted">{affectations.total} affectation(s)</span>
@@ -289,9 +404,34 @@ export default function EquipementsAffectations(props: Props) {
                             <div className="w-full sm:w-56">
                                 <Combobox
                                     value={filters.cite_id || TOUTES}
-                                    onChange={(valeur) => filtrer({ cite_id: valeur === TOUTES ? '' : valeur })}
-                                    options={[{ value: TOUTES, label: 'Toutes les cités' }, ...cites.map((cite) => ({ value: cite.id, label: cite.name }))]}
+                                    onChange={(valeur) =>
+                                        filtrer({
+                                            cite_id: valeur === TOUTES ? '' : valeur,
+                                        })
+                                    }
+                                    options={[
+                                        {
+                                            value: TOUTES,
+                                            label: 'Toutes les cités',
+                                        },
+                                        ...cites.map((cite) => ({
+                                            value: cite.id,
+                                            label: cite.name,
+                                        })),
+                                    ]}
                                     searchPlaceholder="Rechercher une cité…"
+                                    className="h-10"
+                                />
+                            </div>
+                            <div className="w-full sm:w-48">
+                                <Combobox
+                                    value={filters.etat || TOUS_ETATS}
+                                    onChange={(valeur) => filtrer({ etat: valeur === TOUS_ETATS ? '' : (valeur as Etat) })}
+                                    options={[
+                                        { value: TOUS_ETATS, label: 'Tous les états' },
+                                        ...(Object.keys(ETATS) as Etat[]).map((etat) => ({ value: etat, label: ETATS[etat].label })),
+                                    ]}
+                                    searchPlaceholder="Rechercher un état…"
                                     className="h-10"
                                 />
                             </div>
@@ -302,11 +442,23 @@ export default function EquipementsAffectations(props: Props) {
                                     className="h-10"
                                     onClick={() => {
                                         setRecherche('');
-                                        router.get(urls.index, { statut }, { preserveScroll: true, replace: true });
+                                        router.get(
+                                            urls.index,
+                                            { statut },
+                                            {
+                                                preserveScroll: true,
+                                                replace: true,
+                                            },
+                                        );
                                     }}
                                 >
                                     Réinitialiser
                                 </Button>
+                            )}
+                            {urls.exports && (
+                                <div className="sm:ml-auto">
+                                    <MenuExport exports={urls.exports} vide={affectations.total === 0} />
+                                </div>
                             )}
                         </>
                     }
@@ -328,7 +480,8 @@ export default function EquipementsAffectations(props: Props) {
                 description={
                     <>
                         <p>
-                            <strong className="font-medium text-gray-900">{nombre(retour?.quantite)}</strong> × « {retour?.equipement} » sera réintégré au stock disponible.
+                            <strong className="font-medium text-gray-900">{nombre(retour?.quantite)}</strong> × « {retour?.equipement} » sera réintégré au stock
+                            disponible.
                         </p>
                         <p className="mt-2 text-xs">Emplacement libéré : {retour ? lieu(retour) : ''}. Cette opération est définitive.</p>
                     </>
@@ -338,7 +491,7 @@ export default function EquipementsAffectations(props: Props) {
                 processing={retourEnCours}
                 onConfirm={confirmerRetour}
             />
-        </AdminLayout>
+        </>
     );
 }
 
@@ -349,9 +502,19 @@ function ChoixEtat({ value, onChange, name, colonnes = 3 }: { value: string | un
             {(Object.keys(ETATS) as Etat[]).map((etat) => (
                 <label
                     key={etat}
-                    className={cn('flex cursor-pointer items-start gap-2.5 rounded-brand border p-3 transition-colors hover:border-primary', value === etat && 'border-primary bg-soft')}
+                    className={cn(
+                        'flex cursor-pointer items-start gap-2.5 rounded-brand border p-3 transition-colors hover:border-primary',
+                        value === etat && 'border-primary bg-soft',
+                    )}
                 >
-                    <input type="radio" name={name} value={etat} checked={value === etat} onChange={() => onChange(etat)} className="mt-0.5 size-4 accent-primary" />
+                    <input
+                        type="radio"
+                        name={name}
+                        value={etat}
+                        checked={value === etat}
+                        onChange={() => onChange(etat)}
+                        className="mt-0.5 size-4 accent-primary"
+                    />
                     <span className="flex flex-col">
                         <span className="text-sm font-medium text-gray-900">{ETATS[etat].label}</span>
                         <span className="text-xs text-muted">{ETATS[etat].description}</span>
@@ -408,15 +571,26 @@ function EtatDialog({ affectation, onClose }: { affectation: Affectation | null;
 }
 
 const ETAPES = ['Matériel', 'Emplacement', 'Vérification'];
-const LIBELLES = { equipement_id: 'Équipement', quantite: 'Quantité', etat: 'État à la sortie', cite_id: 'Cité' };
+const LIBELLES = {
+    equipement_id: 'Équipement',
+    quantite: 'Quantité',
+    etat: 'État à la sortie',
+    cite_id: 'Cité',
+};
 const CHAMPS_ETAPE: (keyof AffectationSaisie)[][] = [['equipement_id', 'quantite', 'etat'], ['cite_id', 'batiment_id', 'chambre_id'], ['notes']];
 
 const affectationSchema = (stocks: Map<string, number>) =>
     z
         .object({
             equipement_id: z.string().min(1, 'Choisissez un équipement.'),
-            quantite: z.coerce.number({ error: 'Indiquez une quantité.' }).int('Nombre entier attendu.').min(1, 'Au moins 1 unité.').max(1000000, 'Quantité trop élevée.'),
-            etat: z.enum(['bon', 'moyen', 'defectueux'], { error: 'Choisissez l’état à la sortie.' }),
+            quantite: z.coerce
+                .number({ error: 'Indiquez une quantité.' })
+                .int('Nombre entier attendu.')
+                .min(1, 'Au moins 1 unité.')
+                .max(1000000, 'Quantité trop élevée.'),
+            etat: z.enum(['bon', 'moyen', 'defectueux'], {
+                error: 'Choisissez l’état à la sortie.',
+            }),
             cite_id: z.string().min(1, 'Choisissez une cité.'),
             batiment_id: z.string(),
             chambre_id: z.string(),
@@ -425,7 +599,11 @@ const affectationSchema = (stocks: Map<string, number>) =>
         .superRefine((valeurs, ctx) => {
             const stock = stocks.get(valeurs.equipement_id);
             if (stock !== undefined && valeurs.quantite > stock) {
-                ctx.addIssue({ code: 'custom', path: ['quantite'], message: `Stock insuffisant. Demandé : ${nombre(valeurs.quantite)} · Disponible : ${nombre(stock)}.` });
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['quantite'],
+                    message: `Stock insuffisant. Demandé : ${nombre(valeurs.quantite)} · Disponible : ${nombre(stock)}.`,
+                });
             }
         });
 
@@ -446,13 +624,27 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
         setError,
         getValues,
         formState: { errors, isSubmitting },
-    } = useForm<AffectationSaisie, unknown, AffectationValeurs>({ resolver: zodResolver(affectationSchema(stocks)), mode: 'onTouched' });
+    } = useForm<AffectationSaisie, unknown, AffectationValeurs>({
+        resolver: zodResolver(affectationSchema(stocks)),
+        mode: 'onTouched',
+    });
 
-    const [equipementId, quantite, citeId, batimentId, chambreId] = useWatch({ control, name: ['equipement_id', 'quantite', 'cite_id', 'batiment_id', 'chambre_id'] });
+    const [equipementId, quantite, citeId, batimentId, chambreId] = useWatch({
+        control,
+        name: ['equipement_id', 'quantite', 'cite_id', 'batiment_id', 'chambre_id'],
+    });
 
     useEffect(() => {
         if (open) {
-            reset({ equipement_id: '', quantite: 1, etat: 'bon', cite_id: '', batiment_id: '', chambre_id: '', notes: '' });
+            reset({
+                equipement_id: '',
+                quantite: 1,
+                etat: 'bon',
+                cite_id: '',
+                batiment_id: '',
+                chambre_id: '',
+                notes: '',
+            });
             setEtape(0);
             setErreurServeur(null);
         }
@@ -461,16 +653,20 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
     const batimentsCite = batiments.filter((batiment) => batiment.cite_id === citeId);
     const chambresBatiment = chambres.filter((chambre) => chambre.batiment_id === batimentId);
     const idsBatiments = new Set(batimentsCite.map((batiment) => batiment.id));
-    const nombreChambres = chambres.filter((chambre) => chambre.cite_id === citeId
-        && idsBatiments.has(chambre.batiment_id)
-        && (!batimentId || chambre.batiment_id === batimentId)
-        && (!chambreId || chambre.id === chambreId)
-        && !chambre.equipements.includes(equipementId ?? '')).length;
+    const nombreChambres = chambres.filter(
+        (chambre) =>
+            chambre.cite_id === citeId &&
+            idsBatiments.has(chambre.batiment_id) &&
+            (!batimentId || chambre.batiment_id === batimentId) &&
+            (!chambreId || chambre.id === chambreId) &&
+            !chambre.equipements.includes(equipementId ?? ''),
+    ).length;
     const totalSortie = nombreChambres * (Number(quantite) || 0);
     const stock = stocks.get(equipementId ?? '');
-    const stockInsuffisant = stock !== undefined && (citeId ? totalSortie : Number(quantite)) > stock
-        ? `Stock insuffisant. Demandé : ${nombre(citeId ? totalSortie : Number(quantite))} · Disponible : ${nombre(stock)}.`
-        : undefined;
+    const stockInsuffisant =
+        stock !== undefined && (citeId ? totalSortie : Number(quantite)) > stock
+            ? `Stock insuffisant. Demandé : ${nombre(citeId ? totalSortie : Number(quantite))} · Disponible : ${nombre(stock)}.`
+            : undefined;
     const manquants = champsManquants(affectationSchema(stocks), useWatch({ control }), CHAMPS_ETAPE, LIBELLES);
 
     // Navigation libre entre les étapes ; l'enregistrement exige les champs obligatoires (`manquants`).
@@ -489,7 +685,10 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                         setErreurServeur(message);
                         return;
                     }
-                    setError(cle as keyof AffectationSaisie, { type: 'server', message });
+                    setError(cle as keyof AffectationSaisie, {
+                        type: 'server',
+                        message,
+                    });
                     fautive = fautive < 0 ? index : Math.min(fautive, index);
                 });
                 if (fautive >= 0) setEtape(fautive);
@@ -506,7 +705,18 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
     return (
         <Dialog open={open} onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}>
             <DialogContent className="max-w-2xl">
-                <form onSubmit={handleSubmit(onSubmit, (fautes) => setEtape(Math.max(0, CHAMPS_ETAPE.findIndex((champs) => champs.some((champ) => fautes[champ])))))} noValidate className="flex min-h-0 flex-col">
+                <form
+                    onSubmit={handleSubmit(onSubmit, (fautes) =>
+                        setEtape(
+                            Math.max(
+                                0,
+                                CHAMPS_ETAPE.findIndex((champs) => champs.some((champ) => fautes[champ])),
+                            ),
+                        ),
+                    )}
+                    noValidate
+                    className="flex min-h-0 flex-col"
+                >
                     <DialogHeader>
                         <DialogTitle>Affecter un équipement</DialogTitle>
                         <DialogDescription>
@@ -562,14 +772,26 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                 </Field>
                                 <div className="sm:w-1/2">
                                     <Field id="af-quantite" label="Quantité par chambre" required error={errors.quantite?.message || stockInsuffisant}>
-                                        <Input id="af-quantite" type="number" min={1} step={1} placeholder="Ex. 4" invalid={!!(errors.quantite || stockInsuffisant)} {...register('quantite')} />
+                                        <Input
+                                            id="af-quantite"
+                                            type="number"
+                                            min={1}
+                                            step={1}
+                                            placeholder="Ex. 4"
+                                            invalid={!!(errors.quantite || stockInsuffisant)}
+                                            {...register('quantite')}
+                                        />
                                     </Field>
                                 </div>
                                 <fieldset>
                                     <legend className="mb-1.5 text-sm font-medium text-gray-800">
                                         État à la sortie <span className="text-red-600">*</span>
                                     </legend>
-                                    <Controller control={control} name="etat" render={({ field }) => <ChoixEtat name="af-etat" value={field.value} onChange={field.onChange} />} />
+                                    <Controller
+                                        control={control}
+                                        name="etat"
+                                        render={({ field }) => <ChoixEtat name="af-etat" value={field.value} onChange={field.onChange} />}
+                                    />
                                     {errors.etat && <p className="mt-1.5 text-xs font-medium text-red-600">{errors.etat.message}</p>}
                                 </fieldset>
                             </>
@@ -577,7 +799,9 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
 
                         {etape === 1 && (
                             <>
-                                <p className="text-sm text-muted">Sélectionnez une cité, un bâtiment ou une chambre. Les chambres déjà équipées sont exclues.</p>
+                                <p className="text-sm text-muted">
+                                    Sélectionnez une cité, un bâtiment ou une chambre. Les chambres déjà équipées sont exclues.
+                                </p>
                                 <Field id="af-cite" label="Cité" required error={errors.cite_id?.message}>
                                     <Controller
                                         control={control}
@@ -595,7 +819,10 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                                 invalid={!!errors.cite_id}
                                                 placeholder="Sélectionner une cité"
                                                 searchPlaceholder="Rechercher une cité…"
-                                                options={cites.map((cite) => ({ value: cite.id, label: cite.name }))}
+                                                options={cites.map((cite) => ({
+                                                    value: cite.id,
+                                                    label: cite.name,
+                                                }))}
                                             />
                                         )}
                                     />
@@ -615,7 +842,16 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                                 disabled={!citeId}
                                                 placeholder="Toutes les chambres de la cité"
                                                 searchPlaceholder="Rechercher un bâtiment…"
-                                                options={[{ value: '', label: 'Toutes les chambres de la cité' }, ...batimentsCite.map((batiment) => ({ value: batiment.id, label: batiment.name }))]}
+                                                options={[
+                                                    {
+                                                        value: '',
+                                                        label: 'Toutes les chambres de la cité',
+                                                    },
+                                                    ...batimentsCite.map((batiment) => ({
+                                                        value: batiment.id,
+                                                        label: batiment.name,
+                                                    })),
+                                                ]}
                                             />
                                         )}
                                     />
@@ -632,7 +868,16 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                                 disabled={!batimentId}
                                                 placeholder="Toutes les chambres du bâtiment"
                                                 searchPlaceholder="Rechercher une chambre…"
-                                                options={[{ value: '', label: 'Toutes les chambres du bâtiment' }, ...chambresBatiment.map((chambre) => ({ value: chambre.id, label: `Chambre ${chambre.numero}` }))]}
+                                                options={[
+                                                    {
+                                                        value: '',
+                                                        label: 'Toutes les chambres du bâtiment',
+                                                    },
+                                                    ...chambresBatiment.map((chambre) => ({
+                                                        value: chambre.id,
+                                                        label: `Chambre ${chambre.numero}`,
+                                                    })),
+                                                ]}
                                             />
                                         )}
                                     />
@@ -651,7 +896,13 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                     <Recap terme="État à la sortie" valeur={ETATS[valeurs.etat as Etat]?.label} />
                                     <Recap
                                         terme="Emplacement"
-                                        valeur={[nomCite, nomBatiment ?? 'Toutes les chambres de la cité', valeurs.batiment_id ? (numeroChambre ? `Chambre ${numeroChambre}` : 'Toutes les chambres du bâtiment') : null].filter(Boolean).join(' · ')}
+                                        valeur={[
+                                            nomCite,
+                                            nomBatiment ?? 'Toutes les chambres de la cité',
+                                            valeurs.batiment_id ? (numeroChambre ? `Chambre ${numeroChambre}` : 'Toutes les chambres du bâtiment') : null,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
                                     />
                                     <Recap terme="Stock restant en magasin" valeur={reste !== undefined ? nombre(reste) : '—'} />
                                 </dl>
@@ -661,7 +912,13 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                     </p>
                                 )}
                                 <Field id="af-notes" label="Observations" error={errors.notes?.message} hint="Facultatif — 2 000 caractères maximum.">
-                                    <Textarea id="af-notes" rows={3} maxLength={2000} placeholder="Ex. Remplacement des matelas usagés" {...register('notes')} />
+                                    <Textarea
+                                        id="af-notes"
+                                        rows={3}
+                                        maxLength={2000}
+                                        placeholder="Ex. Remplacement des matelas usagés"
+                                        {...register('notes')}
+                                    />
                                 </Field>
                             </>
                         )}
@@ -681,7 +938,13 @@ function AffectationWizard({ open, onClose, url, equipements, cites, batiments, 
                                     Suivant <ArrowRight className="size-4" aria-hidden />
                                 </Button>
                             ) : (
-                                <Button key="envoyer" type="submit" size="sm" className="h-10" disabled={manquants.length > 0 || isSubmitting || !!stockInsuffisant || nombreChambres === 0}>
+                                <Button
+                                    key="envoyer"
+                                    type="submit"
+                                    size="sm"
+                                    className="h-10"
+                                    disabled={manquants.length > 0 || isSubmitting || !!stockInsuffisant || nombreChambres === 0}
+                                >
                                     {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" aria-hidden />}
                                     Confirmer l’affectation
                                 </Button>

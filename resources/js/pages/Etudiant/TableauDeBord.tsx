@@ -130,16 +130,15 @@ export default function TableauDeBord(props: TableauDeBordProps) {
     );
 }
 
-function EnTete({ titre, sousTitre, pastille }: { titre: string; sousTitre?: string; pastille: { libelle: string; icone: LucideIcon; ton: 'vert' | 'orange' | 'neutre' } }) {
+function EnTete({ titre, pastille }: { titre: string; pastille: { libelle: string; icone: LucideIcon; ton: 'vert' | 'orange' | 'neutre' } }) {
     const Icone = pastille.icone;
 
     return (
         <>
             <header className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
                         <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
-                        {sousTitre && <p className="mt-2 text-sm text-muted">{sousTitre}</p>}
                     </div>
                     <span
                         className={cn(
@@ -189,7 +188,6 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
         <>
             <EnTete
                 titre="Mon tableau de bord"
-                sousTitre="Votre séjour en résidence est terminé. Votre compte et vos documents restent accessibles."
                 pastille={{ libelle: 'Ancien résident', icone: DoorOpen, ton: 'neutre' }}
             />
 
@@ -423,17 +421,11 @@ function VueDemande({ demande, statut, anneeAcademique }: TableauDeBordProps & {
     const jours = useJoursRestants(demande.echeanceIso);
     const nbDocuments = demande.documents.length;
     const enAttente = statut.code === 'En_attente';
-    const sousTitre = demande.acceptee
-        ? 'Votre demande est acceptée : l’attribution de votre chambre est en cours.'
-        : demande.existe
-          ? 'Votre demande est en cours de traitement par le CROU.'
-          : 'Vous n’avez pas encore de demande d’hébergement pour cette année.';
 
     return (
         <>
             <EnTete
                 titre="Ma demande d’hébergement"
-                sousTitre={sousTitre}
                 pastille={{ libelle: statut.libelle, icone: enAttente ? Clock : Info, ton: enAttente ? 'orange' : 'vert' }}
             />
 

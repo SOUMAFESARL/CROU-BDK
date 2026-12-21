@@ -85,7 +85,6 @@ export default function ParametrageSanctions({ noteInitiale, types, effets, stat
         <AdminLayout title="Paramétrage des sanctions">
             <PageHeader
                 title="Paramétrage des sanctions"
-                separator
                 // Bouton sur la ligne du titre, séparateur conservé sous l'en-tête.
                 aside={
                     urls.store && (

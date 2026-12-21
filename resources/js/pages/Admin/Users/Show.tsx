@@ -2,6 +2,7 @@ import { Link, router } from '@inertiajs/react';
 import { ArrowLeft, CalendarClock, KeyRound, Mail, Pencil, Phone, Power, PowerOff, ShieldCheck, User, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { AdminLayout } from '@/components/layout/admin-layout';
+import { PageHeader } from '@/components/ui/page-header';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -92,10 +93,7 @@ export default function UsersShow({ user, showPersonal, urls }: UsersShowProps) 
 
     return (
         <AdminLayout title="Fiche utilisateur">
-            <div className="mb-6 flex flex-col gap-1">
-                <h1 className="page-title text-xl font-medium text-gray-900">Fiche utilisateur</h1>
-                <p className="text-sm text-muted">Informations du compte d'accès à l'espace d'administration.</p>
-            </div>
+            <PageHeader title="Fiche utilisateur" />
 
             <div className="mx-auto w-full max-w-4xl">
                 <div className="rounded-brand border bg-white">

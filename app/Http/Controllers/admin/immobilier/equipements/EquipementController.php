@@ -13,13 +13,24 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 use App\Services\AdminAccess;
+use App\Services\EquipementAffectationsListe;
+use App\Support\SimpleXlsx;
 use Carbon\Carbon;
 use Inertia\Inertia;
 
 class EquipementController extends Controller
 {
-    public function index(Request $request, AdminAccess $access)
+    public function index(Request $request, AdminAccess $access, EquipementAffectationsListe $affectations)
     {
+        $admin = $request->user('admin');
+        // Onglets : catalogue, types d'équipement, et matériel affecté au parc (avec le droit de le consulter).
+        $voirAffectations = $access->allows($admin, 'admin.hebergement.equipements.affectations.index');
+        $onglet = match (true) {
+            $request->query('onglet') === 'types' => 'types',
+            $voirAffectations && $request->query('onglet') === 'affectations' => 'affectations',
+            default => 'equipements',
+        };
+
         $equipements = $this->catalogueStocks();
         $types = TypeEquipement::orderBy('name')->get();
 
@@ -33,30 +44,20 @@ class EquipementController extends Controller
 
         [$filtres, $recherche, $statut, $type] = $this->filtrerStocks($request, $equipements, $types);
 
-        $page = LengthAwarePaginator::resolveCurrentPage();
+        // Sur l'onglet des affectations, le paramètre `page` est celui de leur liste.
+        $page = $onglet === 'affectations' ? 1 : LengthAwarePaginator::resolveCurrentPage();
         $paginees = new LengthAwarePaginator($filtres->forPage($page, 10)->values(), $filtres->count(), 10, $page, [
             'path' => $request->url(),
             'query' => $request->query(),
         ]);
 
-        $admin = $request->user('admin');
         $url = fn (string $route, array $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
         $filtre = fn (string $statut) => route('admin.hebergement.equipements.index', array_filter([
             'statut' => $statut === 'tous' ? null : $statut, 'q' => $recherche ?: null, 'type' => $type ?: null,
         ]));
 
-        $canAllocate = $access->allows($admin, 'admin.hebergement.equipements.store_mouvement')
-            && $access->allows($admin, 'admin.hebergement.equipements.affectations.store');
-
         return Inertia::render('Admin/Hebergement/Equipements/Index', [
-            'canAllocate' => $canAllocate,
-            'chambres' => $canAllocate ? Chambre::with(['cite', 'batiment'])
-                ->whereNotNull('numero_chambre')->orderBy('numero_chambre')->get()
-                ->filter(fn (Chambre $room) => $room->cite && $room->batiment && $room->batiment->cite_id === $room->cite_id)
-                ->map(fn (Chambre $room) => [
-                    'value' => (string) $room->getKey(),
-                    'label' => implode(' · ', [$room->cite->name, $room->batiment->name ?: $room->batiment->code, 'Chambre '.$room->numero_chambre]),
-                ])->values() : [],
+            ...$this->affectationChambres($access, $admin),
             'equipements' => $paginees->through(fn (Equipement $materiel) => [
                 ...$this->equipementProps($materiel),
                 'urls' => [
@@ -69,17 +70,32 @@ class EquipementController extends Controller
             'filters' => ['statut' => $statut, 'q' => $recherche, 'type' => $type],
             'types' => $types->map(fn ($item) => ['id' => (string) $item->id_type_equipement, 'name' => $item->name])->values(),
             // Onglet « Types d'équipement » (`?onglet=types`) : familles de matériel du catalogue.
-            'onglet' => $request->query('onglet') === 'types' ? 'types' : 'equipements',
+            'onglet' => $onglet,
             'typesEquipement' => $this->typesEquipement($types, $url),
+            // Onglet « Équipements affectés » (`?onglet=affectations`) : calculé seulement quand il est ouvert.
+            'affectations' => $onglet === 'affectations' ? function () use ($affectations, $request) {
+                $donnees = $affectations->donnees($request, fn (array $parametres) => route('admin.hebergement.equipements.index', ['onglet' => 'affectations'] + $parametres));
+                // Le catalogue est l'onglet voisin : pas de lien vers lui-même.
+                $donnees['urls']['catalogue'] = null;
+
+                return $donnees;
+            } : null,
             'urls' => [
                 'index' => route('admin.hebergement.equipements.index'),
-                'pdf' => $url('admin.hebergement.equipements.pdf', array_filter([
-                    'statut' => $statut === 'tous' ? null : $statut,
-                    'q' => $recherche,
-                    'type' => $type,
-                ], fn ($value) => $value !== null && $value !== '')),
+                // Export du catalogue affiché (filtres en cours) : classeur Excel ou PDF à imprimer.
+                'exports' => array_filter(collect(['excel', 'pdf'])->mapWithKeys(fn (string $format) => [
+                    $format => $url("admin.hebergement.equipements.{$format}", array_filter([
+                        'statut' => $statut === 'tous' ? null : $statut,
+                        'q' => $recherche,
+                        'type' => $type,
+                    ], fn ($value) => $value !== null && $value !== '')),
+                ])->all()) ?: null,
                 'filtres' => collect(['tous', 'disponible', 'faible', 'rupture'])->mapWithKeys(fn ($s) => [$s => $filtre($s)]),
-                'affectations' => $url('admin.hebergement.equipements.affectations.index'),
+                'onglets' => [
+                    'equipements' => route('admin.hebergement.equipements.index'),
+                    'types' => route('admin.hebergement.equipements.index', ['onglet' => 'types']),
+                    'affectations' => $voirAffectations ? route('admin.hebergement.equipements.index', ['onglet' => 'affectations']) : null,
+                ],
                 'storeType' => $url('admin.hebergement.parametrage-herb.type-equipement.store'),
                 'store' => $url('admin.hebergement.equipements.store'),
                 'update' => $url('admin.hebergement.equipements.update'),
@@ -88,6 +104,29 @@ class EquipementController extends Controller
         ]);
     }
 
+
+    /**
+     * Fenêtre « Entrée ou sortie de stock » : la sortie affecte le matériel aux chambres, proposée seulement
+     * avec les droits de mouvement et d'affectation (catalogue et historique d'un équipement).
+     *
+     * @return array{canAllocate: bool, chambres: \Illuminate\Support\Collection|array}
+     */
+    private function affectationChambres(AdminAccess $access, ?\App\Models\User $admin): array
+    {
+        $canAllocate = $access->allows($admin, 'admin.hebergement.equipements.store_mouvement')
+            && $access->allows($admin, 'admin.hebergement.equipements.affectations.store');
+
+        return [
+            'canAllocate' => $canAllocate,
+            'chambres' => $canAllocate ? Chambre::with(['cite', 'batiment'])
+                ->whereNotNull('numero_chambre')->orderBy('numero_chambre')->get()
+                ->filter(fn (Chambre $room) => $room->cite && $room->batiment && $room->batiment->cite_id === $room->cite_id)
+                ->map(fn (Chambre $room) => [
+                    'value' => (string) $room->getKey(),
+                    'label' => implode(' · ', [$room->cite->name, $room->batiment->name ?: $room->batiment->code, 'Chambre '.$room->numero_chambre]),
+                ])->values() : [],
+        ];
+    }
 
     /** Types d'équipement avec le nombre d'équipements du catalogue qui les utilisent (la suppression est alors refusée). */
     private function typesEquipement(\Illuminate\Support\Collection $types, \Closure $url): array
@@ -109,7 +148,21 @@ class EquipementController extends Controller
 
     public function pdf(Request $request, AdminAccess $access)
     {
-        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.equipements.pdf'), 403);
+        return $this->exporterStocks($request, $access, 'pdf');
+    }
+
+    public function excel(Request $request, AdminAccess $access)
+    {
+        return $this->exporterStocks($request, $access, 'excel');
+    }
+
+    /**
+     * Export du catalogue affiché (statut, type et recherche en cours) : classeur Excel téléchargé,
+     * ou PDF à imprimer ouvert dans le navigateur (vue `pdf.liste-provisoire`, A4 paysage).
+     */
+    private function exporterStocks(Request $request, AdminAccess $access, string $format)
+    {
+        abort_unless($access->allows($request->user('admin'), "admin.hebergement.equipements.{$format}"), 403);
 
         $types = TypeEquipement::orderBy('name')->get();
         [$stocks] = $this->filtrerStocks($request, $this->catalogueStocks(), $types);
@@ -127,16 +180,24 @@ class EquipementController extends Controller
                 default => 'Stock suffisant',
             },
         ])->all();
+        $entetes = ['N°', 'Équipement', 'Type', 'Stock initial', 'Stock disponible', 'Seuil d’alerte', 'Statut'];
+
+        if ($format === 'excel') {
+            $classeur = SimpleXlsx::download('liste-des-stocks.xlsx', 'Stocks', $entetes, $lignes);
+            $classeur->headers->set('Cache-Control', 'private, no-store');
+
+            return $classeur;
+        }
 
         return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
             'titre' => 'Liste des stocks',
             'campagne' => null,
             'pied' => 'Stock disponible total de la sélection : '.$quantite($stocks->sum('stock_actuel')).' unité(s).',
             'resume' => 'équipement(s)',
-            'entetes' => ['N°', 'Équipement', 'Type', 'Stock initial', 'Stock disponible', 'Seuil d’alerte', 'Statut'],
+            'entetes' => $entetes,
             'lignes' => $lignes,
             'vide' => 'Aucun équipement pour les filtres sélectionnés.',
-        ])->setPaper('a4', 'landscape')->download('liste-des-stocks.pdf')
+        ])->setPaper('a4', 'landscape')->stream('liste-des-stocks.pdf')
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -187,22 +248,25 @@ class EquipementController extends Controller
         $admin = $request->user('admin');
         $url = fn (string $route, array $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
 
+        $mouvements = $materiel->mouvements()
+            ->with('createdBy')
+            ->when($type !== 'tous', fn ($query) => $query->where('type', $type))
+            ->latest()
+            ->paginate(15)
+            ->withQueryString();
+        $motifs = EquipmentAllocationService::motifsLisibles($mouvements->getCollection()->pluck('reason'));
+
         return Inertia::render('Admin/Hebergement/Equipements/Historique', [
+            ...$this->affectationChambres($access, $admin),
             'equipement' => [...$this->equipementProps($materiel), 'reference' => $materiel->reference],
             'stats' => [...$stats, 'dernier' => $stats['dernier'] ? Carbon::parse($stats['dernier'])->toDateString() : null],
             'type' => $type,
-            'mouvements' => $materiel->mouvements()
-                ->with('createdBy')
-                ->when($type !== 'tous', fn ($query) => $query->where('type', $type))
-                ->latest()
-                ->paginate(15)
-                ->withQueryString()
-                ->through(fn (EquipementMouvement $mouvement) => [
+            'mouvements' => $mouvements->through(fn (EquipementMouvement $mouvement) => [
                     'id' => (string) $mouvement->equipement_mouvement_id,
                     'date' => $mouvement->created_at?->format('Y-m-d H:i'),
                     'type' => $mouvement->type,
                     'quantite' => (float) $mouvement->quantity,
-                    'motif' => $mouvement->reason,
+                    'motif' => $motifs[$mouvement->reason] ?? $mouvement->reason,
                     'auteur' => $mouvement->createdBy->name ?? null,
                 ]),
             'urls' => [
@@ -238,19 +302,19 @@ class EquipementController extends Controller
         if ($data['type'] === 'exit') {
             abort_unless($access->allows($admin, 'admin.hebergement.equipements.affectations.store'), 403);
             if ($request->boolean('toutes_chambres')) {
-                $count = $service->allocateToAvailableRooms($data['equipement_id'], $data['etat'], $data['motif'] ?? null, $admin?->code);
+                $count = $service->allocateToAvailableRooms($data['equipement_id'], $data['etat'], $data['motif'] ?? null, $admin?->getKey());
 
                 return back()->with('success', "Affectation groupée enregistrée pour $count chambre(s).");
             }
 
-            $service->allocateToRooms($data['equipement_id'], $data['destinations'], $data['etat'], $data['motif'] ?? null, $admin?->code);
+            $service->allocateToRooms($data['equipement_id'], $data['destinations'], $data['etat'], $data['motif'] ?? null, $admin?->getKey());
 
             return back()->with('success', 'Sortie enregistrée et équipements affectés aux chambres.');
         }
 
         DB::transaction(function () use ($data, $service, $admin) {
             $equipment = Equipement::whereKey($data['equipement_id'])->lockForUpdate()->firstOrFail();
-            $service->movement($equipment, 'entry', (float) $data['quantite'], $data['motif'] ?? null, $admin?->code);
+            $service->movement($equipment, 'entry', (float) $data['quantite'], $data['motif'] ?? null, $admin?->getKey());
         });
 
         return back()->with('success', 'Mouvement enregistré avec succès.');
@@ -308,7 +372,7 @@ class EquipementController extends Controller
         unset($validated['photo']);
 
         try {
-            $acteur = getInfoAdmin()->users->code;
+            $acteur = getInfoAdmin()->users->id_user;
             // Photo facultative : le helper `upload` lit $_FILES['photo'] et plante si aucun fichier n'est envoyé.
             $photo = $request->hasFile('photo') ? upload('equipement', 'png', $request, 'photo') : null;
 

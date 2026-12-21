@@ -22,7 +22,6 @@ export default function EtatsDesLieux({ residents, cites, grille, preavisJours, 
         <AdminLayout title="États des lieux">
             <PageHeader
                 title="États des lieux"
-                description="L’état des lieux d’entrée est établi par l’étudiant puis signé par le CROU. L’état de sortie est établi par le CROU après approbation de la demande de sortie ; il clôture le séjour."
                 actions={
                     urls.departs && (
                         <a href={urls.departs} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>

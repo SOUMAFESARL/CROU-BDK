@@ -102,7 +102,6 @@ export default function ReclamationsConfiguration({ periodes, campagnes, urls }:
         <AdminLayout title="Configuration des réclamations">
             <PageHeader
                 title="Configuration des réclamations"
-                description="Pendant une période ouverte, « Faire une réclamation » est proposé sur la page de connexion des étudiants."
                 actions={
                     <>
                         <Link href={urls.index} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>

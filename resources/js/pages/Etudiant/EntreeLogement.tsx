@@ -56,7 +56,6 @@ export default function EntreeLogement({ prochainRendezVous, rendezVous, contrat
         <EtudiantLayout title="Mon entrée et notifications">
             <header className="mb-5">
                 <h1 className="page-title text-xl font-medium text-gray-900">Mon entrée dans les lieux</h1>
-                <p className="mt-1 text-sm text-muted">Suivez votre rendez-vous d’entrée, l’approbation de votre contrat et les messages du service Logement.</p>
             </header>
             <Separator className="mb-5" />
 

@@ -1,17 +1,16 @@
 import { Link } from '@inertiajs/react';
-import { ArrowLeft, ArrowLeftRight, History, Minus, Plus } from 'lucide-react';
+import { ArrowLeftRight, History, Minus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MouvementDialog } from '@/components/equipements/mouvement-dialog';
-import { EquipementThumb, StockBadge } from '@/components/equipements/stock-badge';
-import { STATUTS_STOCK, tauxStock, type EquipementItem } from '@/components/equipements/types';
+import { STATUTS_STOCK, type EquipementItem, type StatutStock } from '@/components/equipements/types';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
-import { Progress } from '@/components/ui/progress';
+import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { dateFr, nombre } from '@/lib/text';
 import type { Paginated } from '@/types/global';
 
@@ -31,15 +30,20 @@ type Props = {
     stats: { tous: number; entry: number; exit: number; entrees: number; sorties: number; dernier: string | null };
     type: Filtre;
     mouvements: Paginated<Mouvement>;
+    /** Sortie de stock vers les chambres : proposée avec les droits de mouvement et d'affectation. */
+    canAllocate: boolean;
+    chambres: { value: string; label: string }[];
     urls: { catalogue: string | null; storeMouvement: string | null; filtres: Record<Filtre, string> };
 };
+
+/** Teinte de la carte « Stock actuel » selon l'état du stock. */
+const TONS_STOCK: Record<StatutStock, KpiTone> = { disponible: 'green', faible: 'amber', rupture: 'red' };
 
 const TITRES: Record<Filtre, string> = { tous: 'Journal des mouvements', entry: 'Entrées en magasin', exit: 'Sorties du magasin' };
 
 /** Historique des entrées et sorties de stock d'un équipement (remplace `equipements/historique.blade.php`). */
-export default function EquipementHistorique({ equipement, stats, type, mouvements, urls }: Props) {
+export default function EquipementHistorique({ equipement, stats, type, mouvements, canAllocate, chambres, urls }: Props) {
     const [mouvement, setMouvement] = useState(false);
-    const taux = tauxStock(equipement.stock_actuel, Math.max(equipement.stock_initial, stats.entrees));
 
     const colonnes: DataTableColumn<Mouvement>[] = [
         { key: 'num', header: '#', headClassName: 'w-12', className: 'text-muted tabular-nums', cell: (ligne) => (mouvements.from ?? 1) + mouvements.data.indexOf(ligne) },
@@ -96,51 +100,22 @@ export default function EquipementHistorique({ equipement, stats, type, mouvemen
         <AdminLayout title="Historique des mouvements">
             <PageHeader
                 title="Historique des mouvements"
-                description="Toutes les entrées et sorties de stock de cet équipement, de la plus récente à la plus ancienne. Les affectations au parc et les retours au magasin y figurent aussi."
-                actions={
-                    (urls.catalogue || urls.storeMouvement) && (
-                        <>
-                            {urls.catalogue && (
-                                <Link href={urls.catalogue} className="inline-flex h-10 items-center gap-2 rounded-brand border border-gray-300 bg-white px-4 text-sm font-medium text-muted hover:bg-surface">
-                                    <ArrowLeft {...ICON} aria-hidden />
-                                    Retour au catalogue
-                                </Link>
-                            )}
-                            {urls.storeMouvement && (
-                                <Button size="sm" className="h-10 px-4" onClick={() => setMouvement(true)}>
-                                    <ArrowLeftRight {...ICON} aria-hidden />
-                                    Mouvement de stock
-                                </Button>
-                            )}
-                        </>
+                aside={
+                    urls.storeMouvement && (
+                        <Button size="sm" className="h-10 px-4" onClick={() => setMouvement(true)}>
+                            <ArrowLeftRight {...ICON} aria-hidden />
+                            Mouvement de stock
+                        </Button>
                     )
                 }
             />
 
             {/* Fiche de l'équipement */}
-            <section className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-4 rounded-brand border bg-white p-4">
-                <div className="flex min-w-0 flex-[1_1_260px] items-center gap-3.5">
-                    <EquipementThumb photo={equipement.photo} className="size-16" />
-                    <div className="min-w-0">
-                        <h2 className="text-base font-medium text-gray-900">{equipement.name}</h2>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
-                            <span>{equipement.type ?? 'Type non défini'}</span>
-                            {equipement.reference && <span className="rounded bg-surface px-2 py-0.5 font-mono text-xs">{equipement.reference}</span>}
-                            <StockBadge statut={equipement.statut} />
-                        </div>
-                    </div>
-                </div>
-                <div className="grid w-full grid-cols-3 gap-x-7 gap-y-1 sm:w-auto">
-                    <Chiffre label="Stock actuel" valeur={equipement.stock_actuel} />
-                    <Chiffre label="Stock initial" valeur={equipement.stock_initial} />
-                    <Chiffre label="Seuil d’alerte" valeur={equipement.threshold} />
-                    <Progress
-                        className="col-span-3 mt-2"
-                        value={taux}
-                        tone={STATUTS_STOCK[equipement.statut].barre}
-                        label={`${taux} % des quantités reçues encore en magasin`}
-                    />
-                </div>
+            <section aria-label="Fiche de l’équipement" className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <StatCard tone="neutral" label={equipement.type ?? 'Type non défini'} value={equipement.name} extra={equipement.reference ?? undefined} compact />
+                <StatCard tone={TONS_STOCK[equipement.statut]} label="Stock actuel" value={nombre(equipement.stock_actuel)} extra={STATUTS_STOCK[equipement.statut].label} />
+                <StatCard tone="blue" label="Stock initial" value={nombre(equipement.stock_initial)} />
+                <StatCard tone="amber" label="Seuil d’alerte" value={nombre(equipement.threshold)} />
             </section>
 
             <KpiFilters
@@ -183,16 +158,15 @@ export default function EquipementHistorique({ equipement, stats, type, mouvemen
                 />
             </section>
 
-            {urls.storeMouvement && <MouvementDialog equipement={mouvement ? equipement : null} url={urls.storeMouvement} onClose={() => setMouvement(false)} />}
+            {urls.storeMouvement && (
+                <MouvementDialog
+                    equipement={mouvement ? equipement : null}
+                    url={urls.storeMouvement}
+                    canAllocate={canAllocate}
+                    chambres={chambres}
+                    onClose={() => setMouvement(false)}
+                />
+            )}
         </AdminLayout>
-    );
-}
-
-function Chiffre({ label, valeur }: { label: string; valeur: number }) {
-    return (
-        <div className="flex flex-col gap-0.5">
-            <span className="text-xs text-muted">{label}</span>
-            <strong className="text-lg font-medium tabular-nums">{nombre(valeur)}</strong>
-        </div>
     );
 }

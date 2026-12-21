@@ -139,10 +139,6 @@ export default function MesDocuments({
                 <h1 className="page-title text-xl font-medium text-gray-900">
                     Mes documents
                 </h1>
-                <p className="mt-1 text-sm text-muted">
-                    Consultez vos contrats, états des lieux, reçus et
-                    justificatifs.
-                </p>
             </header>
             <Separator className="mb-5" />
 

@@ -126,7 +126,7 @@ const lienContour =
     'inline-flex h-10 items-center gap-2 rounded-brand border border-gray-300 bg-white px-4 text-sm font-medium text-muted transition-colors hover:bg-surface hover:text-primary';
 
 /** Attribution d'une chambre à un étudiant admis à loger. */
-export default function ResidentsAttribution({ campagne, etudiants, chambres, etudiantInitial, urls }: Props) {
+export default function ResidentsAttribution({ etudiants, chambres, etudiantInitial, urls }: Props) {
     const initial = etudiants.some((etudiant) => etudiant.id === etudiantInitial) ? etudiantInitial : '';
     const {
         control,
@@ -169,12 +169,6 @@ export default function ResidentsAttribution({ campagne, etudiants, chambres, et
         <AdminLayout title="Attribuer une chambre">
             <PageHeader
                 title="Attribuer une chambre"
-                description={
-                    <>
-                        Campagne <strong className="font-medium text-gray-900">{campagne.annee}</strong> · L’attribution est <strong className="font-medium text-gray-900">définitive</strong> : l’étudiant devient
-                        résident dès l’enregistrement.
-                    </>
-                }
                 actions={
                     urls.retour && (
                         <Link href={urls.retour} className={lienContour}>

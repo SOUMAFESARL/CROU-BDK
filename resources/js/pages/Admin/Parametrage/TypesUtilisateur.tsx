@@ -20,7 +20,6 @@ export default function TypesUtilisateur({ elements, stats, filters, urls }: Pro
     return (
         <ReferentielPage
             titre="Types d’utilisateur"
-            description="Catégories de personnel (administratif, technique, enseignant…) attribuées aux comptes utilisateurs."
             singulier="type d’utilisateur"
             un="un type d’utilisateur"
             champs={CHAMPS}

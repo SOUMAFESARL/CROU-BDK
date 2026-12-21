@@ -33,7 +33,6 @@ export default function QuotasCampagne({ campagnes, campagneId, quotas, urls }: 
         <AdminLayout title="Capacités et quotas">
             <PageHeader
                 title="Capacités et quotas"
-                description="Places offertes par les résidences de la campagne, par type de chambre, et répartition des demandes reçues."
                 actions={
                     (urls.batiments || urls.editCampagne) && (
                         <>

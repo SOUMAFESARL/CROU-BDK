@@ -3,33 +3,43 @@ import type { ReactNode } from 'react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { montant } from '@/lib/systeme';
 import { cn } from '@/lib/utils';
 import { peutModifier, type ParcActions } from './actions';
-import { EtatBadge, estActif, nombre, StatutBadge, TYPE_ICONS, TYPE_LABELS } from './labels';
-import { OccupationBar, tauxOccupation } from './occupation-bar';
+import { EtatBadge, estActif, nombre, pluriel, StatutBadge, TYPE_ICONS, TYPE_LABELS } from './labels';
+import { Ligne, Liste } from './liste-occupation';
+import { EtatsChambres, tauxOccupation } from './occupation-bar';
 import type { ParcItem, Resume } from './types';
 
 type DetailsSheetProps = {
     item: ParcItem | null;
     onClose: () => void;
     actions: ParcActions;
+    /** Ouvre un niveau du parc (ex. les chambres d'un bâtiment de la cité). */
+    naviguer: (params: Record<string, string>) => void;
 };
 
-const CONFORT: Record<string, string> = { standard: 'Standard', eleve: 'Élevé' };
+/** Titre commun aux panneaux : répartition des occupants selon le type d'occupation de leur chambre. */
+export const TITRE_CATEGORIES = 'Étudiants hébergés par type de chambre';
+
+const CONFORT: Record<string, string> = {
+    standard: 'Standard',
+    eleve: 'Élevé',
+};
 
 /** Panneau latéral de détails (remplace l'ancienne fenêtre « Détails »). */
-export function DetailsSheet({ item, onClose, actions }: DetailsSheetProps) {
+export function DetailsSheet({ item, onClose, actions, naviguer }: DetailsSheetProps) {
     return (
         <Sheet open={item !== null} onOpenChange={(open) => !open && onClose()}>
             <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-md">
-                {item && <Contenu item={item} actions={actions} onClose={onClose} />}
+                {item && <Contenu item={item} actions={actions} onClose={onClose} naviguer={naviguer} />}
             </SheetContent>
         </Sheet>
     );
 }
 
-function Contenu({ item, actions, onClose }: { item: ParcItem; actions: ParcActions; onClose: () => void }) {
+function Contenu({ item, actions, onClose, naviguer }: { item: ParcItem; actions: ParcActions; onClose: () => void; naviguer: DetailsSheetProps['naviguer'] }) {
     const Icon = TYPE_ICONS[item.type];
     const actif = estActif(item);
     const agir = (action: (item: ParcItem) => void) => () => {
@@ -67,11 +77,33 @@ function Contenu({ item, actions, onClose }: { item: ParcItem; actions: ParcActi
                         {lignes(item).map(([label, valeur]) => (
                             <div key={label} className="flex justify-between gap-4 px-3.5 py-2.5 text-sm">
                                 <dt className="text-muted">{label}</dt>
-                                <dd className="text-right font-medium text-gray-900">{valeur ?? <span className="font-normal text-muted">Non renseigné</span>}</dd>
+                                <dd className="text-right font-medium text-gray-900">
+                                    {valeur ?? <span className="font-normal text-muted">Non renseigné</span>}
+                                </dd>
                             </div>
                         ))}
                     </dl>
                 </Section>
+
+                {item.type === 'cite' && (
+                    <Section titre={`Bâtiments (${item.liste_batiments.length})`}>
+                        <Liste vide="Aucun bâtiment dans cette cité.">
+                            {item.liste_batiments.map((batiment) => (
+                                <Ligne
+                                    key={batiment.id}
+                                    titre={batiment.name}
+                                    sousTitre={`${pluriel(batiment.resume.chambres, 'chambre')} · ${nombre.format(batiment.resume.occupants)} / ${pluriel(batiment.resume.places, 'place')} occupée${batiment.resume.occupants > 1 ? 's' : ''}`}
+                                    statut={batiment.statut}
+                                    resume={batiment.resume}
+                                    onClick={() => {
+                                        onClose();
+                                        naviguer({ batiment: batiment.id });
+                                    }}
+                                />
+                            ))}
+                        </Liste>
+                    </Section>
+                )}
 
                 {item.type === 'chambre' ? (
                     <Section titre={`Étudiants affectés (${item.etudiants.length}/${item.capacite})`}>
@@ -94,7 +126,7 @@ function Contenu({ item, actions, onClose }: { item: ParcItem; actions: ParcActi
                         )}
                     </Section>
                 ) : (
-                    <Section titre="Étudiants par catégorie">
+                    <Section titre={TITRE_CATEGORIES}>
                         <Categories categories={item.resume.categories} />
                     </Section>
                 )}
@@ -107,48 +139,75 @@ function Contenu({ item, actions, onClose }: { item: ParcItem; actions: ParcActi
                         <ArrowRight size={16} strokeWidth={1.25} aria-hidden />
                     </Button>
                 )}
-                {peutModifier(item, actions) &&
-                    (item.type === 'chambre' ? (
-                        <Button variant="secondary" size="sm" className="h-10" onClick={agir((chambre) => actions.modifier?.(chambre))}>
-                            <Pencil size={16} strokeWidth={1.25} aria-hidden />
-                            Modifier
-                        </Button>
-                    ) : (
-                        <a
-                            href={item.urls.edit ?? undefined}
-                            className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-3 text-sm font-semibold text-primary transition-colors hover:bg-soft"
-                        >
-                            <Pencil size={16} strokeWidth={1.25} aria-hidden />
-                            Modifier
-                        </a>
-                    ))}
                 <div className="ml-auto flex gap-1">
+                    {peutModifier(item, actions) &&
+                        (item.type === 'chambre' ? (
+                            <ActionIcone
+                                label="Modifier"
+                                className="text-amber-600 hover:bg-amber-50 hover:text-amber-700"
+                                onClick={agir((chambre) => actions.modifier?.(chambre))}
+                            >
+                                <Pencil size={18} strokeWidth={1.25} aria-hidden />
+                            </ActionIcone>
+                        ) : (
+                            <ActionIcone label="Modifier" className="text-amber-600 hover:bg-amber-50 hover:text-amber-700" href={item.urls.edit ?? undefined}>
+                                <Pencil size={18} strokeWidth={1.25} aria-hidden />
+                            </ActionIcone>
+                        ))}
                     {item.urls.status && (
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            className={cn('h-10', actif ? 'text-red-600 hover:bg-red-50 hover:text-red-700' : '')}
+                        <ActionIcone
+                            label={actif ? 'Désactiver' : 'Activer'}
+                            className={
+                                actif ? 'text-red-600 hover:bg-red-50 hover:text-red-700' : 'text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700'
+                            }
                             onClick={agir(actions.basculer)}
                         >
-                            {actif ? <PowerOff size={16} strokeWidth={1.25} aria-hidden /> : <Power size={16} strokeWidth={1.25} aria-hidden />}
-                            {actif ? 'Désactiver' : 'Activer'}
-                        </Button>
+                            {actif ? <PowerOff size={18} strokeWidth={1.25} aria-hidden /> : <Power size={18} strokeWidth={1.25} aria-hidden />}
+                        </ActionIcone>
                     )}
                     {item.urls.destroy && (
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-10 w-10 text-red-600 hover:bg-red-50 hover:text-red-700"
-                            aria-label="Supprimer"
-                            title="Supprimer"
-                            onClick={agir(actions.supprimer)}
-                        >
-                            <Trash2 size={16} strokeWidth={1.25} aria-hidden />
-                        </Button>
+                        <ActionIcone label="Supprimer" className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={agir(actions.supprimer)}>
+                            <Trash2 size={18} strokeWidth={1.25} aria-hidden />
+                        </ActionIcone>
                     )}
                 </div>
             </footer>
         </>
+    );
+}
+
+const BASE_ICONE =
+    'inline-flex size-10 cursor-pointer items-center justify-center rounded-brand transition-colors focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none';
+
+/** Bouton d'action du pied de panneau : icône seule, libellé en info-bulle et en aria-label. */
+function ActionIcone({
+    label,
+    className,
+    href,
+    onClick,
+    children,
+}: {
+    label: string;
+    className: string;
+    href?: string;
+    onClick?: () => void;
+    children: ReactNode;
+}) {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                {href ? (
+                    <a href={href} aria-label={label} className={cn(BASE_ICONE, className)}>
+                        {children}
+                    </a>
+                ) : (
+                    <button type="button" aria-label={label} onClick={onClick} className={cn(BASE_ICONE, className)}>
+                        {children}
+                    </button>
+                )}
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4}>{label}</TooltipContent>
+        </Tooltip>
     );
 }
 
@@ -160,7 +219,6 @@ function lignes(item: ParcItem): [string, ReactNode][] {
                 ['Type d’occupation', item.occupation],
                 ['Localisation', item.localisation],
                 ['Responsable', item.responsable],
-                ['Bâtiments', `${item.batiments} (${item.batiments - item.batiments_desactives} actif${item.batiments - item.batiments_desactives > 1 ? 's' : ''}, ${item.batiments_desactives} désactivé${item.batiments_desactives > 1 ? 's' : ''})`],
                 ['Chambres', nombre.format(item.resume.chambres)],
             ];
         case 'batiment':
@@ -210,7 +268,7 @@ export function Occupation({ resume }: { resume: Resume }) {
                     places occupées
                 </p>
             </div>
-            <OccupationBar resume={resume} legend />
+            <EtatsChambres resume={resume} />
         </div>
     );
 }
@@ -224,16 +282,13 @@ export function Categories({ categories }: { categories: Record<string, number> 
     }
 
     return (
-        <ul className="space-y-3">
+        <ul className="divide-y rounded-brand border">
             {entrees.map(([categorie, n]) => (
-                <li key={categorie} className="space-y-1.5">
-                    <div className="flex justify-between text-sm">
-                        <span className="text-gray-900">{categorie}</span>
-                        <span className="font-medium text-gray-900">{nombre.format(n)}</span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
-                        <span className="block h-full rounded-full bg-secondary" style={{ width: `${(n / total) * 100}%` }} />
-                    </div>
+                <li key={categorie} className="flex justify-between gap-3 px-3.5 py-2.5 text-sm">
+                    <span className="text-gray-900">Chambres « {categorie} »</span>
+                    <span className="shrink-0 font-medium text-gray-900 tabular-nums">
+                        {pluriel(n, 'étudiant')} <span className="font-normal text-muted">· {Math.round((n / total) * 100)} %</span>
+                    </span>
                 </li>
             ))}
         </ul>

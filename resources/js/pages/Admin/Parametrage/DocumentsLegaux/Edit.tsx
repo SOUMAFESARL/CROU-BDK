@@ -251,20 +251,7 @@ function Editeur({ document, versions, urls }: Props) {
         <AdminLayout title={document.id ? document.title || document.type_label : 'Téléverser un document'}>
             <PageHeader
                 title={document.type_label}
-                description={
-                    <span className="flex flex-wrap items-center gap-2">
-                        {document.id ? (
-                            <>
-                                <StatutDocumentBadge status={document.status} />
-                                <span>
-                                    Dernière modification le {dateFr(document.updated_at)} à {document.updated_at?.slice(11, 16)}
-                                </span>
-                            </>
-                        ) : (
-                            'Importez le document préparé au format PDF. Les signatures éventuelles doivent déjà figurer dans le fichier.'
-                        )}
-                    </span>
-                }
+                aside={document.id ? <StatutDocumentBadge status={document.status} /> : undefined}
                 actions={
                     <>
                         <a

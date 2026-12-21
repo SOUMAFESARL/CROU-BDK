@@ -79,7 +79,6 @@ export default function AdmissionDirecte(props: Props) {
         <AdminLayout title="Admission directe">
             <PageHeader
                 title="Admission directe d’un étudiant"
-                description="Enregistrez un nouveau résident ou régularisez un étudiant déjà installé. Son dossier et son affectation sont confirmés immédiatement."
                 actions={
                     urls.admissions && (
                         <Link

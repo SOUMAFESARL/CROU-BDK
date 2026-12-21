@@ -149,7 +149,6 @@ export default function DocumentsLegauxIndex({ documents, types, kpis, filters, 
         <AdminLayout title="Documents de la résidence">
             <PageHeader
                 title="Documents de la résidence"
-                description="Téléversez vos documents au format PDF, puis validez les versions à mettre à disposition des résidents. Chaque version validée reste consultable dans l’historique."
             />
 
             <KpiFilters

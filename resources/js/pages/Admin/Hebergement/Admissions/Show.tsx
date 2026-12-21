@@ -157,20 +157,7 @@ export default function AdmissionShow(props: Props) {
         <AdminLayout title="Traiter la demande">
             <PageHeader
                 title={`Demande #${demande?.numero ?? 'N/D'}`}
-                description={
-                    <div className="flex flex-col gap-2">
-                        <span>
-                            {etudiant.name}
-                            {etudiant.matricule && ` · ${etudiant.matricule}`}
-                            {demande?.date && ` · déposée le ${dateFr(demande.date)}`}
-                        </span>
-                        {!ETATS_SANS_BADGE.includes(demande?.etat ?? '') && (
-                            <span>
-                                <EtatDossierBadge etat={demande?.etat} />
-                            </span>
-                        )}
-                    </div>
-                }
+                aside={!ETATS_SANS_BADGE.includes(demande?.etat ?? '') ? <EtatDossierBadge etat={demande?.etat} /> : undefined}
                 actions={
                     (retour || urls.fiche || urls.deroger) && (
                         <>

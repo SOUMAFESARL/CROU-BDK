@@ -19,7 +19,7 @@ use Inertia\Inertia;
 
 class dashboardController extends Controller
 {
-    public function index(Request $request, \App\Services\DashboardAccess $access, AdminAccess $adminAccess)
+    public function index(Request $request, \App\Services\DashboardAccess $access, AdminAccess $adminAccess, \App\Services\HousingDashboardRecap $recap)
     {
         $user = \Illuminate\Support\Facades\Auth::guard('admin')->user();
         abort_unless($user, 401);
@@ -62,19 +62,6 @@ class dashboardController extends Controller
         $urgentWorkOrders = $workOrders->whereIn('statut', ['en_attente', 'en_cours', 'en_attente_pieces'])
             ->whereIn('priorite', ['urgente', 'urgent', 'critique'])->count();
 
-        $requestStatuses = [
-            'labels' => ['Nouvelles demandes', 'En attente', 'Vérification', 'Résidents', 'Rejetées'],
-            'values' => [
-                $pendingRequests,
-                // Éligibles en attente de la confirmation de l'étudiant.
-                $admissionCount('en_attente'),
-                // Confirmées par l'étudiant, pas encore attribuées : même compteur que « En vérification » de la page Résidents.
-                $admissionCount('en_verification'),
-                $admissionCount('residents'),
-                $admissionCount('annulees'),
-            ],
-        ];
-
         $trend = $this->buildTrend($periodRequests, $periodPayments, $start, $end, $period);
         $residences = $dashboardAccess['housing'] ? $this->buildResidences($safe(fn () => Cite::query()->get(['id_cite', 'name']), collect()), $rooms, $activeAssignments) : [];
 
@@ -97,9 +84,10 @@ class dashboardController extends Controller
                 'openWorkOrders' => $openWorkOrders,
                 'urgentWorkOrders' => $urgentWorkOrders,
             ],
-            'requestStatuses' => $requestStatuses,
             'trend' => $trend,
             'residences' => $residences,
+            // Récapitulatif de la gestion hébergement : uniquement les modules ouverts au rôle (permission + module actif).
+            'modules' => $recap->forUser($user),
             'links' => [
                 'parc' => $link($dashboardAccess['parc'], 'admin.hebergement.parc-immobilier.index'),
                 'admissions' => $link($dashboardAccess['admissions'], 'admin.hebergement.campagnes_admission.admission'),

@@ -24,7 +24,8 @@ class EquipementMouvement extends Model
 
     public function createdBy()
     {
-        return $this->belongsTo(User::class, 'created_by','code');
+        // Auteur du mouvement : identifiant (id_user) de l'administrateur connecté.
+        return $this->belongsTo(User::class, 'created_by', 'id_user');
     }
 
     // Générer automatiquement un UUID

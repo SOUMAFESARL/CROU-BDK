@@ -25,6 +25,7 @@ use App\Http\Services\ChambreEtatService;
 use App\Http\Services\UserService;
 use App\Models\ReglementInterieur;
 use App\Services\AdminAccess;
+use App\Support\SimpleXlsx;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 
@@ -84,14 +85,32 @@ class ParcImmobilierController extends Controller
             'updateChambre' => $access->allows($admin, 'admin.hebergement.parc-immobilier.updateChambre'),
             'toggle' => $access->allows($admin, 'admin.hebergement.parc-immobilier.toggle-status'),
             'destroy' => $access->allows($admin, 'admin.hebergement.parc-immobilier.destroy'),
+            'carte' => $access->allows($admin, 'admin.map'),
         ];
 
         $plan = [];
-        $items = match ($niveau) {
-            'cite' => $this->pageCites($filters['q'], $filters['statut'], $can),
-            'batiment' => $this->pageBatiments($cite, $filters['q'], $filters['statut'], $can),
-            'chambre' => $this->pageChambres($batiment, $filters, $can, $plan),
+        $items = match (true) {
+            $niveau === 'cite' => $this->pageCites($filters['q'], $filters['statut'], $can),
+            $niveau === 'batiment' => $this->pageBatiments($cite, $filters['q'], $filters['statut'], $can),
+            default => $this->pageChambres($batiment, $filters, $can, $plan),
         };
+
+        // Exports de la liste affichée (niveau et filtres en cours) : classeur Excel ou PDF à imprimer.
+        $exportListe = ['cite' => 'cites', 'batiment' => 'batiments', 'chambre' => 'chambres'][$niveau];
+        $exportParametres = match ($niveau) {
+            'cite' => [],
+            'batiment' => ['cite' => $cite->getKey()],
+            'chambre' => ['batiment' => $batiment->getKey()],
+        } + array_filter([
+            'q' => $filters['q'],
+            'statut' => $niveau !== 'chambre' ? $filters['statut'] : '',
+            'etat' => $niveau === 'chambre' ? $filters['etat'] : '',
+        ], fn ($value) => $value !== '');
+        $exports = array_filter(collect(['excel', 'pdf'])->mapWithKeys(function (string $format) use ($access, $admin, $exportListe, $exportParametres) {
+            $route = "admin.hebergement.parc-immobilier.{$exportListe}.{$format}";
+
+            return [$format => $access->allows($admin, $route) ? route($route, $exportParametres) : null];
+        })->all());
 
         $etats = $this->chambresValides()->selectRaw('etat, count(*) as total')->groupBy('etat')->pluck('total', 'etat');
         $resume = fn (array $batimentIds) => $this->agregerChambres(
@@ -145,19 +164,8 @@ class ParcImmobilierController extends Controller
                 ->map(fn ($type) => ['id' => (string) $type->id_type_chambre, 'name' => $type->name]),
             'urls' => [
                 'hebergement' => route('admin.hebergement.index'),
-                'chambresPdf' => $niveau === 'chambre' ? route('admin.hebergement.parc-immobilier.chambres.pdf', [
-                    'batiment' => $batiment->getKey(),
-                ] + array_filter(['q' => $filters['q'], 'etat' => $filters['etat']], fn ($value) => $value !== '')) : null,
-                'batimentsPdf' => $niveau === 'batiment' ? route('admin.hebergement.parc-immobilier.batiments.pdf', [
-                    'cite' => $cite->getKey(),
-                ] + array_filter(['q' => $filters['q'], 'statut' => $filters['statut']], fn ($value) => $value !== '')) : null,
-                'citesPdf' => $niveau === 'cite' ? route('admin.hebergement.parc-immobilier.cites.pdf', array_filter([
-                    'q' => $filters['q'], 'statut' => $filters['statut'],
-                ], fn ($value) => $value !== '')) : null,
+                'exports' => $exports ?: null,
                 'updateChambre' => $can['updateChambre'] ? route('admin.hebergement.parc-immobilier.updateChambre') : null,
-                'map' => $access->allows($admin, 'admin.map') ? route('admin.map') : null,
-                'equipements' => $access->allows($admin, 'admin.hebergement.equipements.affectations.index')
-                    ? route('admin.hebergement.equipements.affectations.index') : null,
                 'create' => array_filter([
                     'cite' => $createUrl('cite'),
                     'batiment' => $createUrl('batiment'),
@@ -212,6 +220,7 @@ class ParcImmobilierController extends Controller
                 ])
                 ->sortBy('name')->values()->all(),
             'categories' => $global['categories'],
+            'partielles' => $global['partielles'],
         ];
     }
 
@@ -219,7 +228,7 @@ class ParcImmobilierController extends Controller
 
     private const AGREGAT_VIDE = [
         'chambres' => 0, 'disponibles' => 0, 'occupees' => 0, 'reservees' => 0, 'maintenance' => 0,
-        'places' => 0, 'occupants' => 0, 'categories' => [],
+        'partielles' => 0, 'places' => 0, 'occupants' => 0, 'categories' => [],
     ];
 
     /** Chambres réellement configurées (numéro et type renseignés), comme `ChambreRepository::getAll()`. */
@@ -248,6 +257,8 @@ class ParcImmobilierController extends Controller
             'occupees' => $groupe->where('etat', 'occupee')->count(),
             'reservees' => $groupe->where('etat', 'reservee')->count(),
             'maintenance' => $groupe->whereIn('etat', ['maintenance', 'hors_service'])->count(),
+            // Chambres à moitié occupées : au moins un occupant mais encore des places libres (quel que soit leur état).
+            'partielles' => $groupe->filter(fn ($chambre) => $nb($chambre) > 0 && $nb($chambre) < (int) $chambre->capacite_max)->count(),
             'places' => (int) $groupe->sum('capacite_max'),
             'occupants' => (int) $groupe->sum($nb),
             'categories' => $groupe->groupBy(fn ($chambre) => $types[$chambre->type_occupation_id] ?? 'Non catégorisé')
@@ -281,7 +292,55 @@ class ParcImmobilierController extends Controller
 
     public function citesPdf(Request $request, AdminAccess $access)
     {
-        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.parc-immobilier.cites.pdf'), 403);
+        return $this->exporterCites($request, $access, 'pdf');
+    }
+
+    public function citesExcel(Request $request, AdminAccess $access)
+    {
+        return $this->exporterCites($request, $access, 'excel');
+    }
+
+    public function batimentsPdf(Request $request, AdminAccess $access, Cite $cite)
+    {
+        return $this->exporterBatiments($request, $access, $cite, 'pdf');
+    }
+
+    public function batimentsExcel(Request $request, AdminAccess $access, Cite $cite)
+    {
+        return $this->exporterBatiments($request, $access, $cite, 'excel');
+    }
+
+    public function chambresPdf(Request $request, AdminAccess $access, Batiment $batiment)
+    {
+        return $this->exporterChambres($request, $access, $batiment, 'pdf');
+    }
+
+    public function chambresExcel(Request $request, AdminAccess $access, Batiment $batiment)
+    {
+        return $this->exporterChambres($request, $access, $batiment, 'excel');
+    }
+
+    /**
+     * Liste exportée : classeur Excel téléchargé, ou PDF à imprimer ouvert dans le navigateur
+     * (vue `pdf.liste-provisoire`, A4 paysage).
+     */
+    private function exporterListe(string $format, string $fichier, string $feuille, array $vue)
+    {
+        if ($format === 'excel') {
+            $classeur = SimpleXlsx::download($fichier.'.xlsx', $feuille, $vue['entetes'], $vue['lignes']);
+            $classeur->headers->set('Cache-Control', 'private, no-store');
+
+            return $classeur;
+        }
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', $vue + ['campagne' => null])
+            ->setPaper('a4', 'landscape')->stream($fichier.'.pdf')
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function exporterCites(Request $request, AdminAccess $access, string $format)
+    {
+        abort_unless($access->allows($request->user('admin'), "admin.hebergement.parc-immobilier.cites.{$format}"), 403);
         $filters = $request->validate(['q' => ['nullable', 'string'], 'statut' => ['nullable', 'string']]);
         $statut = $filters['statut'] ?? '';
         if ($statut !== '' && !Cite::where('statut', $statut)->exists()) {
@@ -304,15 +363,13 @@ class ParcImmobilierController extends Controller
             },
         ])->all();
 
-        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+        return $this->exporterListe($format, 'liste-des-cites', 'Cités', [
             'titre' => 'Liste des cités',
-            'campagne' => null,
             'resume' => 'cité(s)',
             'entetes' => ['Cité', 'Code', 'Type', 'Adresse', 'Responsable', 'Bâtiments', 'Statut'],
             'lignes' => $lignes,
             'vide' => 'Aucune cité pour les filtres sélectionnés.',
-        ])->setPaper('a4', 'landscape')->download('liste-des-cites.pdf')
-            ->header('Cache-Control', 'private, no-store');
+        ]);
     }
 
     private function queryCites(string $search, string $statut): \Illuminate\Database\Eloquent\Builder
@@ -335,12 +392,21 @@ class ParcImmobilierController extends Controller
     {
         $cites = $this->queryCites($search, $statut)->paginate(10)->withQueryString();
 
-        $citeDuBatiment = Batiment::whereIn('cite_id', $cites->getCollection()->pluck('id_cite')->all())->pluck('cite_id', 'id_batiment');
-        $agregats = $this->agregerChambres(
-            $this->chambresValides()->whereIn('batiment_id', $citeDuBatiment->keys()->all())
-                ->get(['id_chambre', 'batiment_id', 'etat', 'capacite_max', 'type_occupation_id']),
-            fn ($chambre) => $citeDuBatiment[$chambre->batiment_id] ?? null
-        );
+        $batiments = Batiment::whereIn('cite_id', $cites->getCollection()->pluck('id_cite')->all())
+            ->orderBy('name')->orderBy('id_batiment')
+            ->get(['id_batiment', 'name', 'cite_id', 'statut']);
+        $citeDuBatiment = $batiments->pluck('cite_id', 'id_batiment');
+        $chambres = $this->chambresValides()->whereIn('batiment_id', $citeDuBatiment->keys()->all())
+            ->get(['id_chambre', 'batiment_id', 'etat', 'capacite_max', 'type_occupation_id']);
+        $agregats = $this->agregerChambres($chambres, fn ($chambre) => $citeDuBatiment[$chambre->batiment_id] ?? null);
+        // Occupation de chaque bâtiment, affichée dans le panneau de détail de la cité.
+        $parBatiment = $this->agregerChambres($chambres, fn ($chambre) => $chambre->batiment_id);
+        $batimentsParCite = $batiments->groupBy('cite_id')->map(fn ($groupe) => $groupe->map(fn (Batiment $batiment) => [
+            'id' => $batiment->id_batiment,
+            'name' => $batiment->name,
+            'statut' => (string) $batiment->statut,
+            'resume' => $parBatiment->get($batiment->id_batiment, self::AGREGAT_VIDE),
+        ])->values()->all());
 
         return $cites->through(fn (Cite $cite) => [
             'id' => $cite->id_cite,
@@ -354,14 +420,17 @@ class ParcImmobilierController extends Controller
             'localisation' => $cite->adresse ?: $cite->campus?->name,
             'batiments' => (int) $cite->batiments_total,
             'batiments_desactives' => (int) $cite->batiments_desactives,
+            'liste_batiments' => $batimentsParCite->get($cite->id_cite, []),
             'resume' => $agregats->get($cite->id_cite, self::AGREGAT_VIDE),
             'urls' => $this->urlsElement('cite', $cite->id_cite, $can),
+            // La localisation ouvre la carte interactive centrée sur la cité.
+            'carte' => $can['carte'] ? route('admin.map', ['cite' => $cite->id_cite]) : null,
         ]);
     }
 
-    public function batimentsPdf(Request $request, AdminAccess $access, Cite $cite)
+    private function exporterBatiments(Request $request, AdminAccess $access, Cite $cite, string $format)
     {
-        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.parc-immobilier.batiments.pdf'), 403);
+        abort_unless($access->allows($request->user('admin'), "admin.hebergement.parc-immobilier.batiments.{$format}"), 403);
         $filters = $request->validate(['q' => ['nullable', 'string'], 'statut' => ['nullable', 'string']]);
         $statut = $filters['statut'] ?? '';
         if ($statut !== '' && !Batiment::where('cite_id', $cite->getKey())->where('statut', $statut)->exists()) {
@@ -391,15 +460,13 @@ class ParcImmobilierController extends Controller
             ];
         })->all();
 
-        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+        return $this->exporterListe($format, 'liste-des-batiments', 'Bâtiments', [
             'titre' => 'Liste des bâtiments · '.$cite->name,
-            'campagne' => null,
             'resume' => 'bâtiment(s)',
             'entetes' => ['Bâtiment', 'Code', 'Type', 'Responsable', 'Niveaux', 'Chambres', 'Occupation', 'Statut'],
             'lignes' => $lignes,
             'vide' => 'Aucun bâtiment pour les filtres sélectionnés.',
-        ])->setPaper('a4', 'landscape')->download('liste-des-batiments.pdf')
-            ->header('Cache-Control', 'private, no-store');
+        ]);
     }
 
     private function queryBatiments(Cite $cite, string $search, string $statut): \Illuminate\Database\Eloquent\Builder
@@ -456,9 +523,9 @@ class ParcImmobilierController extends Controller
         return [$agregats, $niveauxParBatiment];
     }
 
-    public function chambresPdf(Request $request, AdminAccess $access, Batiment $batiment)
+    private function exporterChambres(Request $request, AdminAccess $access, Batiment $batiment, string $format)
     {
-        abort_unless($access->allows($request->user('admin'), 'admin.hebergement.parc-immobilier.chambres.pdf'), 403);
+        abort_unless($access->allows($request->user('admin'), "admin.hebergement.parc-immobilier.chambres.{$format}"), 403);
         $filters = $request->validate(['q' => ['nullable', 'string'], 'etat' => ['nullable', 'string']]);
         $etat = in_array($filters['etat'] ?? null, self::ETATS_CHAMBRE, true) ? $filters['etat'] : '';
         $chambres = $this->queryChambres($batiment, trim($filters['q'] ?? ''), $etat)->get();
@@ -476,16 +543,14 @@ class ParcImmobilierController extends Controller
             Chambre::ETATS[$chambre->etat] ?? $chambre->etat,
         ])->all();
 
-        return \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.liste-provisoire', [
+        return $this->exporterListe($format, 'liste-des-chambres', 'Chambres', [
             'titre' => 'Liste des chambres · '.$batiment->name,
-            'campagne' => null,
             'precisions' => $batiment->cite?->name,
             'resume' => 'chambre(s)',
             'entetes' => ['Chambre', 'Niveau', 'Type', 'Occupation', 'Capacité', 'Occupants', 'Chambre PMR', 'État'],
             'lignes' => $lignes,
             'vide' => 'Aucune chambre pour les filtres sélectionnés.',
-        ])->setPaper('a4', 'landscape')->download('liste-des-chambres.pdf')
-            ->header('Cache-Control', 'private, no-store');
+        ]);
     }
 
     private function queryChambres(Batiment $batiment, string $search = '', string $etat = ''): \Illuminate\Database\Eloquent\Builder

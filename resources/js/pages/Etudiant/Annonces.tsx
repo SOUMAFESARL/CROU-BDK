@@ -175,9 +175,6 @@ export default function Annonces({
             <div className="flex flex-col gap-5">
                 <header className="min-w-0">
                     <h1 className="page-title text-xl font-medium text-gray-900">Actualités</h1>
-                    <p className="mt-2 text-sm text-muted">
-                        Restez informé des dernières annonces de la résidence.
-                    </p>
                 </header>
                 <Separator />
 

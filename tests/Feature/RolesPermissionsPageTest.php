@@ -71,7 +71,8 @@ class RolesPermissionsPageTest extends TestCase
         $this->assertSame(['hebergement', 'parametrage'], $tree->keys()->all());
         $this->assertSame('Paramètres', $tree['parametrage']['name']);
         $this->assertSame('Consulter', $tree['hebergement']['permissions'][0]['label']);
-        $this->assertSame([3, 2], array_column($tree['hebergement']['children'][0]['permissions'], 'id'));
+        // « Consulter » (view) d'abord, puis les autres actions (validate).
+        $this->assertSame([2, 3], array_column($tree['hebergement']['children'][0]['permissions'], 'id'));
         // La permission technique des signatures reste masquée.
         $this->assertSame([], $tree['parametrage']['children'][0]['permissions']);
     }

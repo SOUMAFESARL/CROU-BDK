@@ -45,7 +45,6 @@ export default function ApprobationContrat({ contrat, consentement, liens }: App
         <EtudiantLayout title="Approbation de mon contrat">
             <header className="mb-5">
                 <h1 className="page-title text-xl font-medium text-gray-900">Approbation de mon contrat</h1>
-                <p className="mt-1 text-sm text-muted">Lisez votre contrat de logement, puis confirmez votre approbation pour obtenir votre rendez-vous d’entrée.</p>
             </header>
             <Separator className="mb-5" />
 

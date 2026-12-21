@@ -59,6 +59,7 @@ class EquipementsPageTest extends TestCase
         $this->assertEquals(253, $data['stockTotal']);
         // Sans admin connecté, aucune action n'est proposée.
         $this->assertNull($data['urls']['store']);
+        $this->assertNull($data['urls']['exports']);
         $this->assertNull($data['equipements']['data'][0]['urls']['destroy']);
     }
 
@@ -79,6 +80,41 @@ class EquipementsPageTest extends TestCase
         $this->assertNull($data['urls']['storeType']);
     }
 
+    public function test_onglet_des_equipements_affectes(): void
+    {
+        foreach (['cite' => 'id_cite', 'batiment' => 'id_batiment', 'chambre' => 'id_chambre'] as $table => $key) {
+            Schema::create($table, function (Blueprint $t) use ($key) { $t->string($key)->primary(); $t->string('name')->nullable(); $t->string('code')->nullable(); $t->string('numero_chambre')->nullable(); $t->string('cite_id')->nullable(); $t->string('batiment_id')->nullable(); $t->softDeletes(); });
+        }
+        (require database_path('migrations/2026_09_28_000002_create_equipement_affectations.php'))->up();
+        DB::table('cite')->insert(['id_cite' => 'c', 'name' => 'Cité A']);
+        DB::table('equipement')->where('equipement_id', 'e0')->update(['stock_actuel' => 50]);
+        app(\App\Services\EquipmentAllocationService::class)->allocate(['equipement_id' => 'e0', 'cite_id' => 'c', 'quantite' => 3, 'etat' => 'bon'], 'agent');
+
+        // Sans le droit de consulter les affectations, l'onglet n'existe pas.
+        $sansDroit = $this->page(['onglet' => 'affectations']);
+        $this->assertSame('equipements', $sansDroit['onglet']);
+        $this->assertNull($sansDroit['affectations']);
+        $this->assertNull($sansDroit['urls']['onglets']['affectations']);
+
+        $this->actingAs(new User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
+        $this->assertNull($this->page([])['affectations'], 'Les affectations ne sont calculées que sur leur onglet.');
+
+        $data = $this->page(['onglet' => 'affectations']);
+        $this->assertSame('affectations', $data['onglet']);
+        $this->assertStringContainsString('onglet=affectations', $data['urls']['onglets']['affectations']);
+        $this->assertSame(['Matelas'], array_column($data['affectations']['affectations']['data'], 'equipement'));
+        $this->assertStringContainsString('onglet=affectations', $data['affectations']['urls']['index']);
+        $this->assertStringContainsString('onglet=affectations', $data['affectations']['urls']['filtres']['retournees']);
+        $this->assertNull($data['affectations']['urls']['catalogue']);
+        // Catalogue : « Exporter » propose Excel ou PDF à imprimer, avec les filtres en cours.
+        $catalogue = $this->page(['statut' => 'faible']);
+        $this->assertStringContainsString('equipements/excel?statut=faible', $catalogue['urls']['exports']['excel']);
+        $this->assertStringContainsString('equipements/pdf?statut=faible', $catalogue['urls']['exports']['pdf']);
+        // Bouton « Exporter » des affectations : Excel ou PDF à imprimer, avec les filtres de l'onglet.
+        $this->assertSame(['excel', 'pdf'], array_keys($data['affectations']['urls']['exports']));
+        $this->assertStringContainsString('affectations/excel?statut=actives', $data['affectations']['urls']['exports']['excel']);
+        $this->assertStringContainsString('affectations/pdf?statut=actives', $data['affectations']['urls']['exports']['pdf']);
+    }
     public function test_filtres_statut_type_et_recherche_sans_accents(): void
     {
         $this->assertSame(['Oreiller'], array_column($this->page(['statut' => 'faible'])['equipements']['data'], 'name'));
@@ -103,7 +139,7 @@ class EquipementsPageTest extends TestCase
 
     public function test_entree_de_stock_sans_photo_enregistre_l_equipement_et_le_mouvement(): void
     {
-        $this->actingAs(new User(['code' => 'ADM1']), 'admin');
+        $this->actingAs(new User(['id_user' => 'ADM1']), 'admin');
         $request = Request::create('/admin/gestion-hebergement/equipements', 'POST', [
             'type_equipement_id' => 'lit', 'name' => 'Matelas 2 places', 'stock_initial' => 12,
             'prix' => 25000, 'threshold' => 3, 'date_reception' => '2026-10-17',

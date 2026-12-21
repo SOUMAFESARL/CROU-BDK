@@ -131,7 +131,6 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
         <AdminLayout title="Types de chambre">
             <PageHeader
                 title="Types de chambre"
-                separator
                 aside={
                     onglet === 'types'
                         ? urls.store && (

@@ -26,7 +26,6 @@ export default function DemandeDerogation({ volet, admission, readmission, conte
         <AdminLayout title="Demande par dérogation" parent={{ label: 'Toutes les demandes', href: urls.retour }}>
             <PageHeader
                 title="Demande par dérogation"
-                description={`${contexte.volet} · ${contexte.campagne}`}
                 actions={
                     <Link
                         href={urls.retour}

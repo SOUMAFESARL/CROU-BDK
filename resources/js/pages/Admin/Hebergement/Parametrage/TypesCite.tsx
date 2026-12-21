@@ -18,7 +18,6 @@ export default function TypesCite({ types, stats, filters, urls }: Props) {
     return (
         <ReferentielPage
             titre="Types de cité"
-            description="Catégories proposées à la création des cités et comme type d’occupation des bâtiments."
             singulier="type de cité"
             un="un type de cité"
             nameMax={250}

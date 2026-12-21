@@ -70,7 +70,7 @@ export default function PaiementShow({ paiement, urls }: Props) {
             <PageHeader
                 title={`Paiement ${paiement.numero ?? ''}`.trim()}
                 // Statut affiché seulement s'il demande attention (en attente, annulé…) : pas de badge « Validé ».
-                description={paiement.statut !== 'valide' ? <StatutPaiementBadge statut={paiement.statut} label={paiement.statut_label} /> : undefined}
+                aside={paiement.statut !== 'valide' ? <StatutPaiementBadge statut={paiement.statut} label={paiement.statut_label} /> : undefined}
                 actions={
                     <div className="flex flex-wrap items-center justify-end gap-2 print:hidden">
                         {urls.index && (

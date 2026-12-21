@@ -302,12 +302,9 @@ export function CampagneForm({ residences, documents, ordreDocumentSuivant, urls
 
     return (
         <AdminLayout title={titre} breadcrumbs={breadcrumbs}>
-            <div className="mb-6 flex flex-col gap-1">
+            <div className="mb-6 flex flex-col gap-4">
                 <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
-                <p className="text-sm text-muted">
-                    Renseignez la campagne étape par étape. Vous pouvez avancer sans tout remplir ; l’enregistrement n’est possible qu’une fois les champs
-                    obligatoires (<span className="text-red-600">*</span>) renseignés.
-                </p>
+                <Separator />
             </div>
 
             <form

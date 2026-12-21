@@ -90,7 +90,6 @@ export default function EntreeLogement({ options, terms, appointments, failed, t
         <AdminLayout title="Notifications, contrat et entrée">
             <PageHeader
                 title="Notifications, contrat et entrée dans les lieux"
-                description="L’annonce de campagne, la proposition, le contrat et le rendez-vous sont traités automatiquement en arrière-plan. Les rendez-vous sont créés après approbation du contrat par l’étudiant."
             />
 
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

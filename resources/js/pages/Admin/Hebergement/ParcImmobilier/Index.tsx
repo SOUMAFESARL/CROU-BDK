@@ -4,10 +4,7 @@ import {
     Building2,
     ChevronDown,
     ChevronRight,
-    Download,
     LayoutGrid,
-    Map as MapIcon,
-    PackageCheck,
     Plus,
     Rows3,
     Search,
@@ -18,6 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { DataTablePagination } from '@/components/data-table/data-table-pagination';
+import { MenuExport } from '@/components/data-table/menu-export';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ItemActions, type ParcActions } from '@/components/parc-immobilier/actions';
@@ -26,7 +24,18 @@ import { DetailsSheet } from '@/components/parc-immobilier/details-sheet';
 import { EntityCard } from '@/components/parc-immobilier/entity-card';
 import { IndicateursSheet } from '@/components/parc-immobilier/indicateurs-sheet';
 import { messageErreur, parcHttp } from '@/components/parc-immobilier/http';
-import { ETATS, EtatBadge, estActif, nombre, pluriel, STATUTS, STATUTS_DESACTIVES, StatutBadge, TYPE_ICONS, TYPE_LABELS } from '@/components/parc-immobilier/labels';
+import {
+    ETATS,
+    EtatBadge,
+    estActif,
+    nombre,
+    pluriel,
+    STATUTS,
+    STATUTS_DESACTIVES,
+    StatutBadge,
+    TYPE_ICONS,
+    TYPE_LABELS,
+} from '@/components/parc-immobilier/labels';
 import { OccupationBar, tauxOccupation } from '@/components/parc-immobilier/occupation-bar';
 import { RoomPlan } from '@/components/parc-immobilier/room-plan';
 import { StatCard } from '@/components/ui/stat-card';
@@ -56,7 +65,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { systeme } from '@/lib/systeme';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
@@ -103,7 +111,19 @@ function useVue(niveau: Niveau): [Vue, (vue: Vue) => void] {
     ];
 }
 
-export default function ParcImmobilierIndex({ niveau, items, plan, filters, statutsCite, statutsBatiment, contexte, stats, detailsIndicateurs, typesChambre, urls }: ParcProps) {
+export default function ParcImmobilierIndex({
+    niveau,
+    items,
+    plan,
+    filters,
+    statutsCite,
+    statutsBatiment,
+    contexte,
+    stats,
+    detailsIndicateurs,
+    typesChambre,
+    urls,
+}: ParcProps) {
     const [search, setSearch] = useState(filters.q);
     const [vue, setVue] = useVue(niveau);
     const [details, setDetails] = useState<ParcItem | null>(null);
@@ -156,7 +176,9 @@ export default function ParcImmobilierIndex({ niveau, items, plan, filters, stat
         if (!item.urls.status) return;
         try {
             const { data } = await parcHttp.post(item.urls.status);
-            toast.success(STATUTS_DESACTIVES.includes(data.status) ? `${TYPE_LABELS[item.type]} désactivé(e).` : `${TYPE_LABELS[item.type]} activé(e).`);
+            toast.success(
+                STATUTS_DESACTIVES.includes(data.status) ? `${TYPE_LABELS[item.type]} désactivé(e).` : `${TYPE_LABELS[item.type]} activé(e).`,
+            );
             router.reload({ only: RECHARGER });
         } catch (error) {
             toast.error(messageErreur(error, 'La mise à jour du statut a échoué.'));
@@ -184,7 +206,9 @@ export default function ParcImmobilierIndex({ niveau, items, plan, filters, stat
                     type="search"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder={niveau === 'cite' ? 'Rechercher une cité…' : niveau === 'batiment' ? 'Rechercher un bâtiment…' : 'Numéro de chambre…'}
+                    placeholder={
+                        niveau === 'cite' ? 'Rechercher une cité…' : niveau === 'batiment' ? 'Rechercher un bâtiment…' : 'Numéro de chambre…'
+                    }
                     aria-label="Rechercher"
                     icon={<Search />}
                     className="h-10"
@@ -256,16 +280,7 @@ export default function ParcImmobilierIndex({ niveau, items, plan, filters, stat
                 </Button>
             )}
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                {urls.create[niveau] && (
-                    // Ajout au niveau affiché ; la cité / le bâtiment ouvert est présélectionné dans le formulaire.
-                    <a
-                        href={urls.create[niveau]}
-                        className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-brand border border-primary bg-transparent px-4 text-sm font-medium text-primary transition-colors hover:bg-soft focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
-                    >
-                        <Plus size={16} strokeWidth={1.5} aria-hidden />
-                        {niveau === 'cite' ? 'Ajouter une cité' : niveau === 'batiment' ? 'Ajouter un bâtiment' : 'Ajouter des chambres'}
-                    </a>
-                )}
+                {urls.exports && <MenuExport exports={urls.exports} vide={items.total === 0} />}
                 <ChoixVue
                     valeur={vue}
                     onChange={setVue}
@@ -285,73 +300,9 @@ export default function ParcImmobilierIndex({ niveau, items, plan, filters, stat
         </div>
     );
 
-    return (
-        <AdminLayout title="Parc immobilier">
-            <div className="mb-6 flex flex-col gap-4">
-                <div className="flex flex-col gap-1">
-                    <h1 className="page-title text-xl font-medium text-gray-900">Parc immobilier</h1>
-                    <p className="text-sm text-muted">Cités, bâtiments et chambres — {systeme().nom}.</p>
-                </div>
-                <Separator />
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                    {urls.citesPdf && (
-                        <LienBouton href={urls.citesPdf} icon={Download}>
-                            Télécharger le PDF des cités
-                        </LienBouton>
-                    )}
-                    {urls.batimentsPdf && (
-                        <LienBouton href={urls.batimentsPdf} icon={Download}>
-                            Télécharger le PDF des bâtiments
-                        </LienBouton>
-                    )}
-                    {urls.chambresPdf && (
-                        <LienBouton href={urls.chambresPdf} icon={Download}>
-                            Télécharger le PDF des chambres
-                        </LienBouton>
-                    )}
-                    {urls.equipements && (
-                        <LienBouton href={urls.equipements} icon={PackageCheck}>
-                            Équipements affectés
-                        </LienBouton>
-                    )}
-                    {urls.map && (
-                        <LienBouton href={urls.map} icon={MapIcon}>
-                            Vue carte
-                        </LienBouton>
-                    )}
-                    {Object.keys(urls.create).length > 0 && (
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button size="sm" className="h-10 px-4">
-                                    <Plus className="size-4" aria-hidden />
-                                    Ajouter
-                                    <ChevronDown className="size-4 opacity-80" aria-hidden />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-52">
-                                {(['cite', 'batiment', 'chambre'] as const).map((type) => {
-                                    const href = urls.create[type];
-                                    const Icon = TYPE_ICONS[type];
-                                    return (
-                                        href && (
-                                            <DropdownMenuItem key={type} asChild className="cursor-pointer gap-2.5 py-2">
-                                                <a href={href}>
-                                                    <Icon {...ICON} className="text-primary" aria-hidden />
-                                                    {type === 'cite' ? 'Nouvelle cité' : type === 'batiment' ? 'Nouveau bâtiment' : 'Nouvelle chambre'}
-                                                </a>
-                                            </DropdownMenuItem>
-                                        )
-                                    );
-                                })}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    )}
-                </div>
-            </div>
-
-            <Indicateurs stats={stats} onOpen={ouvrirIndicateur} />
-
-            <section className="mt-6 rounded-brand border bg-white">
+    const structure = (
+        <>
+            <section className="rounded-brand border bg-white">
                 {niveau !== 'cite' && (
                     <>
                         <Parcours niveau={niveau} contexte={contexte} naviguer={naviguer} />
@@ -377,8 +328,55 @@ export default function ParcImmobilierIndex({ niveau, items, plan, filters, stat
                     />
                 )}
             </div>
+        </>
+    );
 
-            <DetailsSheet item={details} onClose={() => setDetails(null)} actions={actions} />
+    return (
+        <AdminLayout title="Parc immobilier">
+            <div className="mb-6 flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h1 className="page-title text-xl font-medium text-gray-900">Parc immobilier</h1>
+                    {Object.keys(urls.create).length > 0 && (
+                        // Ajout présélectionnant la cité / le bâtiment ouvert dans le formulaire.
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button size="sm" className="h-10 px-4">
+                                    <Plus className="size-4" aria-hidden />
+                                    Ajouter
+                                    <ChevronDown className="size-4 opacity-80" aria-hidden />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                                {(['cite', 'batiment', 'chambre'] as const).map((type) => {
+                                    const href = urls.create[type];
+                                    const Icon = TYPE_ICONS[type];
+                                    return (
+                                        href && (
+                                            <DropdownMenuItem key={type} asChild className="cursor-pointer gap-2.5 py-2">
+                                                <a href={href}>
+                                                    <Icon {...ICON} className="text-primary" aria-hidden />
+                                                    {type === 'cite'
+                                                        ? 'Nouvelle cité'
+                                                        : type === 'batiment'
+                                                          ? 'Nouveau bâtiment'
+                                                          : 'Nouvelle chambre'}
+                                                </a>
+                                            </DropdownMenuItem>
+                                        )
+                                    );
+                                })}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    )}
+                </div>
+                <Separator />
+            </div>
+
+            <Indicateurs stats={stats} onOpen={ouvrirIndicateur} />
+
+            <div className="mt-6">{structure}</div>
+
+            <DetailsSheet item={details} onClose={() => setDetails(null)} actions={actions} naviguer={naviguer} />
 
             <IndicateursSheet
                 indicateur={indicateur}
@@ -422,21 +420,11 @@ export default function ParcImmobilierIndex({ niveau, items, plan, filters, stat
 
 function messageVide(niveau: Niveau, filtres: boolean): string {
     if (filtres) return 'Aucun élément ne correspond à ces critères.';
-    return niveau === 'cite' ? 'Aucune cité enregistrée.' : niveau === 'batiment' ? 'Aucun bâtiment dans cette cité.' : 'Aucune chambre dans ce bâtiment.';
-}
-
-function LienBouton({ href, icon: Icon, target, children }: { href: string; icon: LucideIcon; target?: string; children: ReactNode }) {
-    return (
-        <a
-            href={href}
-            target={target}
-            rel={target ? 'noopener' : undefined}
-            className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-semibold text-primary transition-colors hover:bg-soft focus-visible:bg-soft focus-visible:outline-none"
-        >
-            <Icon size={16} strokeWidth={1.5} aria-hidden />
-            {children}
-        </a>
-    );
+    return niveau === 'cite'
+        ? 'Aucune cité enregistrée.'
+        : niveau === 'batiment'
+          ? 'Aucun bâtiment dans cette cité.'
+          : 'Aucune chambre dans ce bâtiment.';
 }
 
 /** Indicateurs du parc entier (toujours globaux, quel que soit le niveau affiché) ; un clic ouvre leur détail. */
@@ -461,14 +449,22 @@ function Indicateurs({ stats, onOpen }: { stats: ParcProps['stats']; onOpen: (in
                 extra={`${nombre.format(stats.occupants)} / ${nombre.format(stats.places)} places`}
                 onClick={() => onOpen('occupation')}
             >
-                <OccupationBar resume={{ ...stats, categories: {} }} />
+                <OccupationBar resume={stats} />
             </StatCard>
         </div>
     );
 }
 
 /** Fil de navigation dans le parc : Toutes les cités › Cité › Bâtiment. */
-function Parcours({ niveau, contexte, naviguer }: { niveau: Niveau; contexte: ParcProps['contexte']; naviguer: (params: Record<string, string>) => void }) {
+function Parcours({
+    niveau,
+    contexte,
+    naviguer,
+}: {
+    niveau: Niveau;
+    contexte: ParcProps['contexte'];
+    naviguer: (params: Record<string, string>) => void;
+}) {
     const etapes: { label: string; icon: LucideIcon; params: Record<string, string> | null }[] = [
         { label: 'Toutes les cités', icon: Building2, params: niveau === 'cite' ? null : {} },
     ];
@@ -495,7 +491,10 @@ function Parcours({ niveau, contexte, naviguer }: { niveau: Niveau; contexte: Pa
                                 {etape.label}
                             </button>
                         ) : (
-                            <span aria-current="location" className="inline-flex items-center gap-1.5 rounded-brand bg-soft px-2.5 py-1.5 font-medium text-primary">
+                            <span
+                                aria-current="location"
+                                className="inline-flex items-center gap-1.5 rounded-brand bg-soft px-2.5 py-1.5 font-medium text-primary"
+                            >
                                 <etape.icon size={16} strokeWidth={1.25} aria-hidden />
                                 {etape.label}
                             </span>
@@ -543,7 +542,15 @@ function Contexte({ niveau, contexte }: { niveau: Niveau; contexte: ParcProps['c
     );
 }
 
-function ChoixVue({ valeur, onChange, options }: { valeur: Vue; onChange: (vue: Vue) => void; options: { value: Vue; label: string; icon: LucideIcon }[] }) {
+function ChoixVue({
+    valeur,
+    onChange,
+    options,
+}: {
+    valeur: Vue;
+    onChange: (vue: Vue) => void;
+    options: { value: Vue; label: string; icon: LucideIcon }[];
+}) {
     return (
         <div role="radiogroup" aria-label="Affichage" className="inline-flex h-10 shrink-0 rounded-brand border bg-white p-0.5">
             {options.map((option) => {
@@ -595,13 +602,20 @@ function NomCellule({ item, sousTitre, onClick }: { item: ParcItem; sousTitre: R
     return (
         <div className="flex items-center gap-3">
             <span
-                className={cn('flex size-9 shrink-0 items-center justify-center rounded-brand', estActif(item) ? 'bg-soft text-primary' : 'bg-gray-100 text-gray-400')}
+                className={cn(
+                    'flex size-9 shrink-0 items-center justify-center rounded-brand',
+                    estActif(item) ? 'bg-soft text-primary' : 'bg-gray-100 text-gray-400',
+                )}
                 aria-hidden
             >
                 <Icon size={18} strokeWidth={1.25} />
             </span>
             <div className="min-w-0">
-                <button type="button" onClick={onClick} className="block max-w-full cursor-pointer truncate text-left font-medium text-gray-900 hover:text-primary">
+                <button
+                    type="button"
+                    onClick={onClick}
+                    className="block max-w-full cursor-pointer truncate text-left font-medium text-gray-900 hover:text-primary"
+                >
                     {item.type === 'chambre' ? `Chambre ${item.name}` : item.name}
                 </button>
                 <p className="truncate text-xs text-muted">{sousTitre || '—'}</p>

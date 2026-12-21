@@ -43,10 +43,26 @@ const sansAccents = (texte: string) =>
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
 
-/** Onglet « Types d'équipement » de « Gestion de stocks » : familles de matériel qui classent le catalogue. */
-export function TypesEquipement({ types, urlAjout }: { types: TypeEquipementLigne[]; urlAjout: string | null }) {
+/**
+ * Onglet « Types d'équipement » de « Gestion de stocks » : familles de matériel qui classent le catalogue.
+ * Avec `ajout`, l'écran hôte affiche lui-même le bouton « Ajouter un type d'équipement » (ligne du titre) et pilote la fenêtre.
+ */
+export function TypesEquipement({
+    types,
+    urlAjout,
+    ajout,
+}: {
+    types: TypeEquipementLigne[];
+    urlAjout: string | null;
+    ajout?: { ouvert: boolean; changer: (ouvert: boolean) => void };
+}) {
     const [recherche, setRecherche] = useState('');
-    const [edition, setEdition] = useState<TypeEquipementLigne | 'nouveau' | null>(null);
+    const [editionLocale, setEdition] = useState<TypeEquipementLigne | 'nouveau' | null>(null);
+    const edition = ajout?.ouvert ? 'nouveau' : editionLocale;
+    const fermer = () => {
+        setEdition(null);
+        ajout?.changer(false);
+    };
     const [suppression, setSuppression] = useState<TypeEquipementLigne | null>(null);
     const [suppressionEnCours, setSuppressionEnCours] = useState(false);
 
@@ -107,7 +123,7 @@ export function TypesEquipement({ types, urlAjout }: { types: TypeEquipementLign
                 <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center">
                     <ChampRecherche value={recherche} onChange={setRecherche} placeholder="Rechercher un type d’équipement" />
                     <span className="text-sm text-muted sm:ml-auto">{nombre(lignes.length)} résultat(s)</span>
-                    {urlAjout && (
+                    {urlAjout && !ajout && (
                         <Button size="sm" className="h-10" onClick={() => setEdition('nouveau')}>
                             <Plus {...ICON} aria-hidden /> Ajouter un type d’équipement
                         </Button>
@@ -128,14 +144,14 @@ export function TypesEquipement({ types, urlAjout }: { types: TypeEquipementLign
                 />
             </div>
 
-            <Dialog open={edition !== null} onOpenChange={(ouvert) => !ouvert && setEdition(null)}>
+            <Dialog open={edition !== null} onOpenChange={(ouvert) => !ouvert && fermer()}>
                 <DialogContent className="max-w-xl">
                     {edition !== null && (
                         <Formulaire
                             key={edition === 'nouveau' ? 'nouveau' : edition.id}
                             type={edition === 'nouveau' ? null : edition}
                             url={edition === 'nouveau' ? urlAjout : edition.urls.update}
-                            onClose={() => setEdition(null)}
+                            onClose={fermer}
                         />
                     )}
                 </DialogContent>

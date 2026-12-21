@@ -171,8 +171,6 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
         <AdminLayout title="Résidents & contrats">
             <PageHeader
                 title="Résidents & contrats"
-                description="Suivez les étudiants logés, leur chambre et leur contrat."
-                separator
                 aside={
                     urls.admissionDirecte && (
                         <Link href={urls.admissionDirecte} className={cn(buttonVariants({ size: 'sm' }), 'h-9 px-4')}>

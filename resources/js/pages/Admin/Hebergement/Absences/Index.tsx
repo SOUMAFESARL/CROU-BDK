@@ -150,7 +150,7 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
 
     return (
         <AdminLayout title="Autorisations d’absence">
-            <PageHeader title="Autorisations d’absence" separator />
+            <PageHeader title="Autorisations d’absence" />
 
             <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {INDICATEURS.map(({ statut, label, tone }) => (

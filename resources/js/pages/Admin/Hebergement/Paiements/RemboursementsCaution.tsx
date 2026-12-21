@@ -839,7 +839,6 @@ export default function RemboursementsCaution({
         <AdminLayout title="Remboursement de caution">
             <PageHeader
                 title="Remboursement de caution"
-                description={`Suivez la caution de chaque étudiant, du paiement au remboursement après l’état des lieux de sortie. Le montant vient du décompte de sortie.`}
                 actions={
                     urls.paiements && (
                         <Link

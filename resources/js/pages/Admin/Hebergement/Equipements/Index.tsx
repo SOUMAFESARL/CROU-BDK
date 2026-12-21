@@ -1,11 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from '@inertiajs/react';
-import { ArrowLeftRight, Building2, Check, FileDown, History, Loader2, Package, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Check, History, Loader2, Package, PackageCheck, Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
+import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
+import { AffectationsPanneau, BoutonAffecter, type AffectationsDonnees } from '@/components/equipements/affectations';
 import { EquipementThumb, StockBadge } from '@/components/equipements/stock-badge';
 import { MouvementDialog } from '@/components/equipements/mouvement-dialog';
 import { TypesEquipement, type TypeEquipementLigne } from '@/components/equipements/types-equipement';
@@ -43,12 +45,14 @@ type Props = {
     types: TypeEquipement[];
     /** Onglet « Types d'équipement » : familles de matériel du catalogue. */
     typesEquipement: TypeEquipementLigne[];
-    onglet: 'equipements' | 'types';
+    /** Onglet « Équipements affectés » : matériel affecté au parc, envoyé seulement quand l'onglet est ouvert. */
+    affectations: AffectationsDonnees | null;
+    onglet: Onglet;
     urls: {
         index: string;
-        pdf: string | null;
+        exports: ExportsListe | null;
         filtres: Record<Filtre, string>;
-        affectations: string | null;
+        onglets: { equipements: string; types: string; affectations: string | null };
         storeType: string | null;
         store: string | null;
         update: string | null;
@@ -56,11 +60,18 @@ type Props = {
     };
 };
 
+type Onglet = 'equipements' | 'types' | 'affectations';
+
 const TOUS_TYPES = '__tous__';
 
 /** Catalogue du matériel en magasin (remplace `equipements/index.blade.php` et son script). */
-export default function EquipementsIndex({ equipements, stats, stockTotal, filters, types, typesEquipement, onglet: ongletInitial, urls, canAllocate, chambres }: Props) {
-    const [onglet, setOnglet] = useState<string>(ongletInitial);
+export default function EquipementsIndex({ equipements, stats, stockTotal, filters, types, typesEquipement, affectations, onglet: ongletServeur, urls, canAllocate, chambres }: Props) {
+    const [onglet, setOnglet] = useState<Onglet>(ongletServeur);
+    useEffect(() => setOnglet(ongletServeur), [ongletServeur]);
+    // Fenêtre « Affecter un équipement » de l'onglet Équipements affectés, ouverte depuis l'en-tête de la page.
+    const [affectation, setAffectation] = useState(false);
+    // Fenêtre « Ajouter un type d'équipement » de l'onglet Types, ouverte depuis l'en-tête de la page.
+    const [ajoutType, setAjoutType] = useState(false);
     const [recherche, setRecherche] = useState(filters.q);
     const [creation, setCreation] = useState(false);
     const [mouvement, setMouvement] = useState<Ligne | null>(null);
@@ -90,8 +101,18 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
     }, [recherche]);
 
     // L'onglet est conservé dans l'adresse (retour sur le même onglet après un rechargement).
+    // Les affectations ont leurs propres données et filtres : y entrer ou en sortir recharge la page.
     const changerOnglet = (valeur: string) => {
-        setOnglet(valeur);
+        const cible = valeur as Onglet;
+        if (cible === onglet) return;
+        if (cible === 'affectations' || ongletServeur === 'affectations') {
+            const href = urls.onglets[cible];
+            if (!href) return;
+            setOnglet(cible);
+            router.get(href, {}, { preserveScroll: true, onCancel: () => setOnglet(ongletServeur) });
+            return;
+        }
+        setOnglet(cible);
         const adresse = new URL(window.location.href);
         if (valeur === 'types') adresse.searchParams.set('onglet', 'types');
         else adresse.searchParams.delete('onglet');
@@ -157,30 +178,24 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
         <AdminLayout title="Gestion de stocks">
             <PageHeader
                 title="Gestion de stocks"
-                description="Catalogue du matériel en magasin : stock disponible, seuils d’alerte et mouvements d’entrée ou de sortie."
-                actions={
-                    onglet === 'equipements' &&
-                    (urls.pdf || urls.affectations || urls.store) && (
-                        <>
-                            {urls.pdf && (
-                                <a href={urls.pdf} className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-medium text-primary hover:bg-soft">
-                                    <FileDown {...ICON} aria-hidden />
-                                    Télécharger le PDF des stocks
-                                </a>
-                            )}
-                            {urls.affectations && (
-                                <a href={urls.affectations} className="inline-flex h-10 items-center gap-2 rounded-brand border border-primary bg-white px-4 text-sm font-medium text-primary hover:bg-soft">
-                                    <Building2 {...ICON} aria-hidden />
-                                    Affectations au parc
-                                </a>
-                            )}
-                            {urls.store && (
-                                <Button size="sm" className="h-10 px-4" onClick={() => setCreation(true)}>
-                                    <Plus {...ICON} aria-hidden />
-                                    Entrée de stock
-                                </Button>
-                            )}
-                        </>
+                // Bouton d'ajout de l'onglet ouvert sur la ligne du titre, au-dessus du séparateur.
+                aside={
+                    onglet === 'affectations' ? (
+                        ongletServeur === 'affectations' && affectations?.urls.store && <BoutonAffecter onClick={() => setAffectation(true)} />
+                    ) : onglet === 'types' ? (
+                        urls.storeType && (
+                            <Button size="sm" className="h-10 px-4" onClick={() => setAjoutType(true)}>
+                                <Plus {...ICON} aria-hidden />
+                                Ajouter un type d’équipement
+                            </Button>
+                        )
+                    ) : (
+                        urls.store && (
+                            <Button size="sm" className="h-10 px-4" onClick={() => setCreation(true)}>
+                                <Plus {...ICON} aria-hidden />
+                                Entrée de stock
+                            </Button>
+                        )
                     )
                 }
             />
@@ -193,6 +208,11 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
                     <TabsTrigger value="types">
                         <Tag {...ICON} aria-hidden /> Types d’équipement
                     </TabsTrigger>
+                    {urls.onglets.affectations && (
+                        <TabsTrigger value="affectations">
+                            <PackageCheck {...ICON} aria-hidden /> Équipements affectés
+                        </TabsTrigger>
+                    )}
                 </TabsList>
 
                 <TabsContent value="equipements">
@@ -257,6 +277,11 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
                                             Réinitialiser
                                         </Button>
                                     )}
+                                    {urls.exports && (
+                                        <div className="sm:ml-auto">
+                                            <MenuExport exports={urls.exports} vide={equipements.total === 0} />
+                                        </div>
+                                    )}
                                 </>
                             }
                             emptyMessage={
@@ -270,8 +295,18 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
                 </TabsContent>
 
                 <TabsContent value="types">
-                    <TypesEquipement types={typesEquipement} urlAjout={urls.storeType} />
+                    <TypesEquipement types={typesEquipement} urlAjout={urls.storeType} ajout={{ ouvert: ajoutType, changer: setAjoutType }} />
                 </TabsContent>
+
+                {urls.onglets.affectations && (
+                    <TabsContent value="affectations">
+                        {ongletServeur === 'affectations' && affectations ? (
+                            <AffectationsPanneau donnees={affectations} creation={{ ouverte: affectation, changer: setAffectation }} enTete={() => null} />
+                        ) : (
+                            <p className="rounded-brand border border-dashed bg-white py-16 text-center text-sm text-muted">Chargement…</p>
+                        )}
+                    </TabsContent>
+                )}
             </Tabs>
 
             {urls.store && <CreationDialog open={creation} onClose={() => setCreation(false)} url={urls.store} types={types} />}

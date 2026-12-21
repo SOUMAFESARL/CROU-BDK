@@ -42,7 +42,6 @@ export default function Readmission(props: ReadmissionProps) {
         <EtudiantLayout title="Réadmission">
             <header className="mb-5">
                 <h1 className="page-title text-xl font-medium text-gray-900">Demande de réadmission</h1>
-                <p className="mt-1 text-sm text-muted">Votre compte et vos documents sont conservés. Votre demande sera examinée selon les règles de la campagne.</p>
             </header>
             <Separator className="mb-5" />
 

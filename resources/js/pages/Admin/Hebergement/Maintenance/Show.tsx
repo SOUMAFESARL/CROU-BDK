@@ -117,13 +117,10 @@ export default function MaintenanceShow({ ordre, maintenanciers, transitions, ur
         <AdminLayout title={`OT ${ordre.numero}`}>
             <PageHeader
                 title={`Ordre de travail ${ordre.numero}`}
-                description={
+                aside={
                     <span className="flex flex-wrap items-center gap-2">
                         <StatutOtBadge statut={ordre.statut} label={ordre.statut_label} />
                         <PrioriteBadge priorite={ordre.priorite} label={`Priorité ${ordre.priorite_label.toLowerCase()}`} />
-                        <span>
-                            Créé le {dateHeure(ordre.created_at)} par {ordre.auteur}
-                        </span>
                     </span>
                 }
                 actions={

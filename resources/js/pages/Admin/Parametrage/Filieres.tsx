@@ -62,7 +62,6 @@ export default function Filieres({ elements, departements, stats, filters, impor
     return (
         <ReferentielPage
             titre="Filières"
-            description="Filières d’études proposées aux étudiants, rattachées à leur département."
             singulier="filière"
             un="une filière"
             feminin

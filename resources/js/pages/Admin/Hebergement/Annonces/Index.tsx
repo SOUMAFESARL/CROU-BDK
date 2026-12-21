@@ -98,7 +98,6 @@ export default function AnnoncesIndex({ annonces, stats, filters, audiences, cib
         <AdminLayout title="Annonces">
             <PageHeader
                 title="Annonces aux résidents"
-                separator
                 // Bouton sur la ligne du titre, séparateur conservé sous l'en-tête.
                 aside={
                     urls.store && (

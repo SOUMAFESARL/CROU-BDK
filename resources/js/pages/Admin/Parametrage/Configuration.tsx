@@ -121,7 +121,6 @@ export default function Configuration({ section, general, profil, notifications,
         <AdminLayout title="Configuration">
             <PageHeader
                 title="Configuration de l’application"
-                description="Identité du CROU, coordonnées, logo, notifications, paiements, taxes, devises et sécurité : appliqués à toute l’application."
             />
 
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

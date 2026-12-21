@@ -23,7 +23,7 @@ class EquipmentAllocationService
             }
             $this->ensureStock($equipment, (int) $data['quantite'], 'quantite');
             $allocation = EquipementAffectation::create($data + ['created_by' => $actor]);
-            $this->movement($equipment, 'exit', $allocation->quantite, 'Affectation au parc '.$allocation->id, $actor);
+            $this->movement($equipment, 'exit', $allocation->quantite, self::motif('exit', $allocation), $actor);
             return $allocation;
         });
     }
@@ -148,9 +148,58 @@ class EquipmentAllocationService
             $allocation = EquipementAffectation::whereKey($allocation->id)->lockForUpdate()->firstOrFail();
             if ($allocation->returned_at) return;
             if ($allocation->etat !== 'bon') throw ValidationException::withMessages(['etat' => 'Remettez le matériel en bon état avant de le réintégrer au stock disponible.']);
-            $this->movement($equipment, 'entry', $allocation->quantite, 'Retour du parc '.$allocation->id, $actor);
+            $this->movement($equipment, 'entry', $allocation->quantite, self::motif('entry', $allocation), $actor);
             $allocation->update(['returned_at' => now()]);
         });
+    }
+
+    /** Motif lisible d'un mouvement lié à une affectation : sortie vers un emplacement ou retour en stock. */
+    public static function motif(string $type, EquipementAffectation $allocation): string
+    {
+        return ($type === 'exit' ? 'Affectation : ' : 'Retour en stock depuis : ').self::emplacement($allocation);
+    }
+
+    /** Emplacement d'une affectation, ex. « Cité A · Bâtiment B · Chambre 12 ». */
+    public static function emplacement(EquipementAffectation $allocation): string
+    {
+        $allocation->loadMissing(['cite', 'batiment', 'chambre']);
+        $parties = array_filter([
+            $allocation->cite?->name,
+            $allocation->batiment ? ($allocation->batiment->name ?: $allocation->batiment->code) : null,
+            $allocation->chambre?->numero_chambre ? 'Chambre '.$allocation->chambre->numero_chambre : null,
+        ]);
+
+        return $parties ? implode(' · ', $parties) : 'emplacement non renseigné';
+    }
+
+    /**
+     * Motifs enregistrés avant la correction (« Affectation au parc <uuid> », « Retour du parc <uuid> ») :
+     * l'identifiant technique est remplacé par l'emplacement de l'affectation.
+     *
+     * @param  iterable<string|null>  $motifs
+     * @return array<string, string>  motif d'origine => motif lisible
+     */
+    public static function motifsLisibles(iterable $motifs): array
+    {
+        $anciens = [];
+        foreach ($motifs as $motif) {
+            if ($motif && preg_match('/^(Affectation au|Retour du) parc ([0-9a-f-]{20,})$/i', $motif, $m)) {
+                $anciens[$motif] = [str_starts_with($m[1], 'Affectation') ? 'exit' : 'entry', $m[2]];
+            }
+        }
+        if (! $anciens) {
+            return [];
+        }
+
+        $affectations = EquipementAffectation::with(['cite', 'batiment', 'chambre'])
+            ->whereKey(array_unique(array_column($anciens, 1)))->get()->keyBy('id');
+
+        return array_map(function (array $ancien) use ($affectations) {
+            [$type, $id] = $ancien;
+            $affectation = $affectations->get($id);
+
+            return $affectation ? self::motif($type, $affectation) : ($type === 'exit' ? 'Affectation à un emplacement supprimé' : 'Retour en stock depuis un emplacement supprimé');
+        }, $anciens);
     }
 
     public function movement(Equipement $equipment, string $type, float $quantity, ?string $reason, ?string $actor): void

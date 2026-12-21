@@ -72,7 +72,6 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
         >
             <PageHeader
                 title="Dossier de l’étudiant"
-                separator
                 aside={
                     urls.pdf && (
                         <a href={urls.pdf} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>

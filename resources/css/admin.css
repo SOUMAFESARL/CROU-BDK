@@ -107,23 +107,38 @@ body {
     }
 }
 
-/* Espace étudiant : le contenu apparaît en fondu à chaque changement de page (navigation Inertia). */
-@keyframes etudiant-page-enter {
+/*
+ * Changement de page (admin et espace étudiant) : le contenu principal apparaît en fondu avec un léger glissement.
+ * Le <main> des layouts est recréé à chaque nouvelle page Inertia ; un simple rechargement de filtres
+ * (preserveState) le conserve et ne rejoue donc pas l'animation.
+ */
+@keyframes page-enter {
     from {
         opacity: 0;
+        transform: translateY(6px);
     }
     to {
         opacity: 1;
+        transform: none;
     }
 }
 
-.etudiant-page-enter {
-    animation: etudiant-page-enter 0.25s ease-out both;
+.page-enter {
+    animation: page-enter 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Chargements complets (lien ouvert, retour après connexion…) : fondu enchaîné natif du navigateur. */
+@view-transition {
+    navigation: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .etudiant-page-enter {
+    .page-enter {
         animation: none;
+    }
+
+    @view-transition {
+        navigation: none;
     }
 }
 

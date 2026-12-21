@@ -23,7 +23,6 @@ export default function Pays({ elements, stats, filters, urls }: Props) {
     return (
         <ReferentielPage
             titre="Pays"
-            description="Pays d’origine des étudiants et de rattachement des campus."
             singulier="pays"
             un="un pays"
             champs={CHAMPS}

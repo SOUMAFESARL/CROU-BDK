@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { AdminLayout } from '@/components/layout/admin-layout';
+import { PageHeader } from '@/components/ui/page-header';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -151,10 +152,7 @@ export default function UsersIndex({ users, filters, showPersonal, createUrl }: 
 
     return (
         <AdminLayout title="Utilisateurs">
-            <div className="mb-6 flex flex-col gap-1">
-                <h1 className="page-title text-xl font-medium text-gray-900">Liste des utilisateurs</h1>
-                <p className="text-sm text-muted">Comptes ayant accès à l'espace d'administration.</p>
-            </div>
+            <PageHeader title="Liste des utilisateurs" />
 
             <DataTable
                 columns={columns}

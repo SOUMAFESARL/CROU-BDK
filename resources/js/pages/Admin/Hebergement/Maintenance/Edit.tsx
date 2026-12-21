@@ -138,7 +138,7 @@ export default function MaintenanceEdit({ ordre, categories, structure, equipeme
 
     return (
         <AdminLayout title={`Modifier l’OT ${ordre.numero}`}>
-            <PageHeader title={`Modifier l’ordre de travail ${ordre.numero}`} description={`Statut actuel : ${ordre.statut_label}. Les ordres terminés ou annulés ne sont plus modifiables.`} />
+            <PageHeader title={`Modifier l’ordre de travail ${ordre.numero}`} />
             <Wizard
                 steps={ETAPES}
                 current={wizard.current}

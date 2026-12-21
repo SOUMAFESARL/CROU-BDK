@@ -314,7 +314,6 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
             <div className="flex flex-col gap-5">
                 <header className="min-w-0">
                     <h1 className="page-title text-xl font-medium text-gray-900">Carte interactive</h1>
-                    <p className="mt-2 text-sm text-muted">Repérez les campus, les cités universitaires et leurs bâtiments, et trouvez votre chemin jusqu'à votre résidence.</p>
                 </header>
                 <Separator />
 

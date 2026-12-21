@@ -66,7 +66,6 @@ export default function ParametresCloture({ settings, motifs, onglet: ongletInit
         <AdminLayout title="Paramètres de clôture">
             <PageHeader
                 title="Paramètres de clôture"
-                description="Règles appliquées automatiquement à l’enregistrement de l’état des lieux de sortie et motifs proposés à la libération d’une chambre."
             />
 
             <Tabs value={onglet} onValueChange={changerOnglet}>

@@ -11,24 +11,16 @@ export type Resume = {
     occupees: number;
     reservees: number;
     maintenance: number;
+    /** Chambres à moitié occupées : au moins un occupant, mais encore des places libres. */
+    partielles: number;
     places: number;
     occupants: number;
     categories: Record<string, number>;
 };
 
-export type ElementUrls = {
-    edit: string | null;
-    status: string | null;
-    destroy: string | null;
-};
+export type ElementUrls = { edit: string | null; status: string | null; destroy: string | null };
 
-type Base = {
-    id: string;
-    name: string;
-    statut: string;
-    occupation: string | null;
-    urls: ElementUrls;
-};
+type Base = { id: string; name: string; statut: string; occupation: string | null; urls: ElementUrls };
 
 export type CiteItem = Base & {
     type: 'cite';
@@ -39,7 +31,11 @@ export type CiteItem = Base & {
     localisation: string | null;
     batiments: number;
     batiments_desactives: number;
+    /** Bâtiments de la cité avec leur occupation (panneau de détail). */
+    liste_batiments: { id: string; name: string; statut: string; resume: Resume }[];
     resume: Resume;
+    /** Carte interactive centrée sur la cité (null sans le droit d'accès à la carte). */
+    carte: string | null;
 };
 
 export type BatimentItem = Base & {
@@ -77,6 +73,7 @@ export type DetailsIndicateurs = {
     batiments: { id: string; name: string; cite_id: string | null; cite: string | null; statut: string; resume: Resume }[];
     typesChambre: { name: string; chambres: number; disponibles: number; places: number }[];
     categories: Record<string, number>;
+    partielles: number;
 };
 
 export type Indicateur = 'cites' | 'batiments' | 'chambres' | 'occupation';
@@ -104,12 +101,9 @@ export type ParcProps = {
     typesChambre: { id: string; name: string }[];
     urls: {
         hebergement: string;
-        citesPdf: string | null;
-        batimentsPdf: string | null;
-        chambresPdf: string | null;
+        /** Export de la liste affichée (niveau et filtres en cours). */
+        exports: { excel?: string; pdf?: string } | null;
         updateChambre: string | null;
-        map: string | null;
-        equipements: string | null;
         create: Partial<Record<Niveau, string>>;
     };
 };

@@ -2,14 +2,19 @@ import { router } from "@inertiajs/react";
 import {
     AlertTriangle,
     ArrowRight,
-    BedDouble,
     Building2,
     CalendarDays,
+    ChevronLeft,
     ChevronRight,
-    Clock,
-    type LucideIcon,
 } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    type CSSProperties,
+    type ReactNode,
+} from "react";
 import {
     Area,
     AreaChart,
@@ -17,6 +22,7 @@ import {
     BarChart,
     CartesianGrid,
     Cell,
+    LabelList,
     Pie,
     PieChart,
     XAxis,
@@ -24,6 +30,7 @@ import {
 } from "recharts";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { ICON } from "@/components/layout/app-sidebar";
+import { type ModuleLink } from "@/components/layout/module-home";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
     Select,
@@ -68,7 +75,6 @@ type DashboardProps = {
         openWorkOrders: number;
         urgentWorkOrders: number;
     };
-    requestStatuses: { labels: string[]; values: number[] };
     trend: { labels: string[]; requests: number[]; payments: number[] };
     residences: {
         name: string;
@@ -76,12 +82,37 @@ type DashboardProps = {
         occupied: number;
         rate: number;
     }[];
+    /** Modules de la gestion hébergement ouverts au rôle, avec leurs chiffres clés (`HousingDashboardRecap`). */
+    modules: ModuleRecap[];
     links: {
         parc: string | null;
         admissions: string | null;
         paiements: string | null;
         maintenance: string | null;
     };
+};
+
+type ModuleChart = {
+    /**
+     * `donut` : anneau et légende ; `bars` : barres horizontales par catégorie ;
+     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe des six derniers mois.
+     */
+    kind: "donut" | "bars" | "columns" | "area";
+    title: string;
+    center: string | null;
+    caption: string | null;
+    items: { label: string; value: number; display: string; color: string }[];
+};
+
+type ModuleRecap = Pick<
+    ModuleLink,
+    "label" | "icon" | "href" | "color" | "description"
+> & {
+    key: string;
+    chart: ModuleChart | null;
+    /** Point d’attention du module (ex. « 3 dossiers à traiter »). */
+    attention: string | null;
+    unavailable: boolean;
 };
 
 const PERIODS: { value: Period; label: string }[] = [
@@ -100,15 +131,6 @@ const COLORS = {
     danger: "#DC2626",
 };
 
-/** Nouvelles demandes, en attente, en cours, résidents, rejetées. */
-const STATUS_COLORS = [
-    "#54595F",
-    COLORS.accent,
-    COLORS.secondary,
-    COLORS.primary,
-    COLORS.danger,
-];
-
 const nombre = new Intl.NumberFormat("fr-FR");
 const pourcentage = new Intl.NumberFormat("fr-FR", {
     maximumFractionDigits: 1,
@@ -117,10 +139,6 @@ const compact = new Intl.NumberFormat("fr-FR", {
     notation: "compact",
     maximumFractionDigits: 1,
 });
-
-function pluriel(n: number, mot: string): string {
-    return `${n} ${mot}${n > 1 ? "s" : ""}`;
-}
 
 function changerPeriode(periode: string) {
     router.get(window.location.pathname, { periode }, { preserveScroll: true });
@@ -131,9 +149,9 @@ export default function DashboardIndex({
     period,
     periodLabel,
     stats,
-    requestStatuses,
     trend,
     residences,
+    modules,
     links,
 }: DashboardProps) {
     const showTrend = access.admissions || access.finance;
@@ -141,55 +159,50 @@ export default function DashboardIndex({
         access.housing ||
         access.admissions ||
         access.finance ||
-        access.maintenance;
-    const showAlerts = access.parc || access.admissions || access.maintenance;
+        access.maintenance ||
+        modules.length > 0;
 
     return (
         <AdminLayout title="Tableau de bord">
             <div className="flex max-w-[1600px] flex-col gap-4">
                 <div className="flex flex-col gap-4">
-                    <div>
-                        <h1 className="page-title text-2xl font-medium text-gray-900">
-                            Mon tableau de bord
-                        </h1>
-                        <p className="mt-1 text-sm text-muted">
-                            Les indicateurs et les accès correspondant aux
-                            permissions de votre rôle.
-                        </p>
-                    </div>
+                    <h1 className="page-title text-2xl font-medium text-gray-900">
+                        Mon tableau de bord
+                    </h1>
                     <Separator />
-                    <Select value={period} onValueChange={changerPeriode}>
-                        <SelectTrigger
-                            aria-label="Choisir une période"
-                            className="h-10 w-full border-primary bg-white font-semibold text-primary hover:bg-soft focus:ring-0 focus-visible:bg-soft data-[state=open]:bg-soft sm:w-auto sm:self-end [&_svg]:text-primary"
-                        >
-                            <span className="flex items-center gap-2">
-                                <CalendarDays
-                                    {...ICON}
-                                    className="text-primary"
-                                />
-                                <SelectValue />
-                            </span>
-                        </SelectTrigger>
-                        <SelectContent align="end">
-                            {PERIODS.map((option) => (
-                                <SelectItem
-                                    key={option.value}
-                                    value={option.value}
-                                >
-                                    {option.label}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="flex items-center gap-2 text-sm text-muted">
+                            <span className="size-2 rounded-full bg-secondary ring-4 ring-soft" />
+                            Données actualisées
+                            <span className="h-3 w-px bg-gray-300" />
+                            {periodLabel}
+                        </p>
+                        <Select value={period} onValueChange={changerPeriode}>
+                            <SelectTrigger
+                                aria-label="Choisir une période"
+                                className="h-10 w-full border-primary bg-white font-semibold text-primary hover:bg-soft focus:ring-0 focus-visible:bg-soft data-[state=open]:bg-soft sm:w-auto [&_svg]:text-primary"
+                            >
+                                <span className="flex items-center gap-2">
+                                    <CalendarDays
+                                        {...ICON}
+                                        className="text-primary"
+                                    />
+                                    <SelectValue />
+                                </span>
+                            </SelectTrigger>
+                            <SelectContent align="end">
+                                {PERIODS.map((option) => (
+                                    <SelectItem
+                                        key={option.value}
+                                        value={option.value}
+                                    >
+                                        {option.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
                 </div>
-
-                <p className="flex items-center gap-2 text-sm text-muted">
-                    <span className="size-2 rounded-full bg-secondary ring-4 ring-soft" />
-                    Données actualisées
-                    <span className="h-3 w-px bg-gray-300" />
-                    {periodLabel}
-                </p>
 
                 <KpiSection access={access} stats={stats} trend={trend} />
 
@@ -207,69 +220,56 @@ export default function DashboardIndex({
                     </Card>
                 )}
 
-                {(showTrend || access.housing) && (
-                    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                        {access.admissions && (
-                            <RequestsTrendChart trend={trend} />
-                        )}
-                        {access.finance && <PaymentsTrendChart trend={trend} />}
-                        {access.housing && <OccupancyChart stats={stats} />}
-                    </div>
+                {(showTrend || access.housing || modules.length > 0) && (
+                    <ModulesRecap
+                        leading={[
+                            ...(access.admissions
+                                ? [
+                                      {
+                                          key: "requests-trend",
+                                          node: (
+                                              <RequestsTrendChart
+                                                  trend={trend}
+                                              />
+                                          ),
+                                      },
+                                  ]
+                                : []),
+                            ...(access.finance
+                                ? [
+                                      {
+                                          key: "payments-trend",
+                                          node: (
+                                              <PaymentsTrendChart
+                                                  trend={trend}
+                                              />
+                                          ),
+                                      },
+                                  ]
+                                : []),
+                            ...(access.housing
+                                ? [
+                                      {
+                                          key: "occupancy",
+                                          node: (
+                                              <OccupancyChart stats={stats} />
+                                          ),
+                                      },
+                                  ]
+                                : []),
+                        ]}
+                        modules={modules}
+                        residences={access.housing ? residences : null}
+                        parcUrl={links.parc}
+                    />
                 )}
-
-                <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-[1.35fr_0.75fr_0.9fr]">
-                    {access.housing && (
-                        <ResidencesPanel
-                            residences={residences}
-                            parcUrl={links.parc}
-                        />
-                    )}
-                    {access.admissions && (
-                        <RequestsChart statuses={requestStatuses} />
-                    )}
-                    {showAlerts && (
-                        <Panel
-                            kicker="À surveiller"
-                            title="Points d’attention"
-                            className="lg:col-span-2 2xl:col-span-1"
-                        >
-                            <div className="divide-y">
-                                {links.maintenance && (
-                                    <AlertRow
-                                        href={links.maintenance}
-                                        icon={AlertTriangle}
-                                        urgent={stats.urgentWorkOrders > 0}
-                                        title={`${pluriel(stats.urgentWorkOrders, "intervention")} ${stats.urgentWorkOrders > 1 ? "urgentes" : "urgente"}`}
-                                        subtitle="Maintenance technique"
-                                    />
-                                )}
-                                {links.admissions && (
-                                    <AlertRow
-                                        href={links.admissions}
-                                        icon={Clock}
-                                        title={`${pluriel(stats.pendingRequests, "dossier")} à traiter`}
-                                        subtitle="Campagnes et admissions"
-                                    />
-                                )}
-                                {links.parc && (
-                                    <AlertRow
-                                        href={links.parc}
-                                        icon={BedDouble}
-                                        title={`${pluriel(stats.availableBeds, "place")} ${stats.availableBeds > 1 ? "disponibles" : "disponible"}`}
-                                        subtitle="Capacité d’accueil actuelle"
-                                    />
-                                )}
-                            </div>
-                        </Panel>
-                    )}
-                </div>
             </div>
         </AdminLayout>
     );
 }
 
 type Kpi = {
-    key: "students" | "housing" | "admissions" | "maintenance";
+    key: "students" | "housing" | "maintenance";
     label: string;
     value: string;
     extra?: string;
@@ -296,14 +296,6 @@ function KpiSection({
             label: "Résidents actifs",
             value: nombre.format(stats.occupiedBeds),
             extra: `${stats.occupancyRate}% d’occupation`,
-        });
-    }
-    if (access.admissions) {
-        kpis.push({
-            key: "admissions",
-            label: "Demandes à traiter",
-            value: nombre.format(stats.pendingRequests),
-            highlight: stats.pendingRequests > 0,
         });
     }
     if (access.maintenance) {
@@ -360,7 +352,6 @@ function KpiSection({
 const KPI_TONE: Record<Kpi["key"], KpiTone> = {
     students: "blue",
     housing: "green",
-    admissions: "amber",
     maintenance: "plum",
 };
 
@@ -635,7 +626,7 @@ function OccupancyChart({ stats }: { stats: DashboardProps["stats"] }) {
                 caption="Taux d’occupation"
                 centerColor={stats.capacity > 0 ? COLORS.accent : undefined}
             />
-            <div className="mt-2 grid grid-cols-3 border-t pt-4 text-sm">
+            <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
                 <Legend
                     color={COLORS.accent}
                     value={stats.occupiedBeds}
@@ -656,6 +647,11 @@ function OccupancyChart({ stats }: { stats: DashboardProps["stats"] }) {
     );
 }
 
+/** Fond léger, teinté de la couleur de la part, qui démarque chaque ligne de légende des graphiques circulaires. */
+function legendBackground(color: string) {
+    return `color-mix(in srgb, ${color} 12%, #F8F8F8)`;
+}
+
 function Legend({
     color,
     value,
@@ -666,9 +662,12 @@ function Legend({
     label: string;
 }) {
     return (
-        <div className="relative pl-3">
+        <div
+            className="relative rounded-brand py-2 pr-2 pl-5"
+            style={{ background: legendBackground(color) }}
+        >
             <span
-                className="absolute top-0.5 left-0 h-4 w-1 rounded"
+                className="absolute top-2.5 left-2 h-4 w-1 rounded"
                 style={{ background: color }}
             />
             <strong className="block text-gray-900">
@@ -676,50 +675,6 @@ function Legend({
             </strong>
             <small className="text-muted">{label}</small>
         </div>
-    );
-}
-
-function RequestsChart({
-    statuses,
-}: {
-    statuses: DashboardProps["requestStatuses"];
-}) {
-    const total = statuses.values.reduce((sum, value) => sum + value, 0);
-    const data =
-        total > 0
-            ? statuses.labels.map((name, index) => ({
-                  name,
-                  value: statuses.values[index] ?? 0,
-                  fill: STATUS_COLORS[index] ?? COLORS.primary,
-              }))
-            : [{ name: "Aucune demande", value: 1, fill: "#E5E7EB" }];
-
-    return (
-        <Panel kicker="Admissions" title="Répartition des demandes">
-            <Donut
-                data={data}
-                config={{}}
-                center={nombre.format(total)}
-                caption="demandes au total"
-            />
-            <ul className="mt-2 grid grid-cols-2 gap-2 text-sm">
-                {statuses.labels.map((label, index) => (
-                    <li
-                        key={label}
-                        className="flex items-center gap-2 text-muted"
-                    >
-                        <span
-                            className="size-2.5 rounded-full"
-                            style={{ background: STATUS_COLORS[index] }}
-                        />
-                        {label}
-                        <strong className="ml-auto text-gray-900">
-                            {statuses.values[index] ?? 0}
-                        </strong>
-                    </li>
-                ))}
-            </ul>
-        </Panel>
     );
 }
 
@@ -790,37 +745,458 @@ function ResidencesPanel({
     );
 }
 
-function AlertRow({
-    href,
-    icon: Icon,
-    title,
-    subtitle,
-    urgent = false,
+/**
+ * Récapitulatif de la gestion hébergement : un graphique par module accessible, dans l’ordre du menu,
+ * sur le modèle des panneaux du tableau de bord (sur-titre, titre, anneau ou barres, légende).
+ */
+type DashboardCard = { key: string; node: ReactNode };
+
+/**
+ * Grille paginée de toutes les cartes-graphiques du tableau de bord :
+ * graphiques d’évolution et d’occupation, puis « Résidences », puis un graphique par module.
+ */
+function ModulesRecap({
+    leading,
+    modules,
+    residences,
+    parcUrl,
 }: {
-    href: string;
-    icon: LucideIcon;
-    title: string;
-    subtitle: string;
-    urgent?: boolean;
+    leading: DashboardCard[];
+    modules: ModuleRecap[];
+    residences: DashboardProps["residences"] | null;
+    parcUrl: string | null;
 }) {
+    const cards: DashboardCard[] = [
+        ...leading,
+        ...(residences
+            ? [
+                  {
+                      key: "residences",
+                      node: (
+                          <ResidencesPanel
+                              residences={residences}
+                              parcUrl={parcUrl}
+                          />
+                      ),
+                  },
+              ]
+            : []),
+        ...modules.map((module) => ({
+            key: module.key,
+            node: <ModuleChartPanel module={module} />,
+        })),
+    ];
+
+    const [page, setPage] = useState(1);
+    const top = useRef<HTMLDivElement>(null);
+    const lastPage = Math.max(1, Math.ceil(cards.length / CARDS_PER_PAGE));
+    const current = Math.min(page, lastPage);
+    const visible = cards.slice(
+        (current - 1) * CARDS_PER_PAGE,
+        current * CARDS_PER_PAGE,
+    );
+
+    // Un changement de période recharge les modules : retour à la première page.
+    useEffect(() => setPage(1), [modules]);
+
+    function goTo(next: number) {
+        setPage(next);
+        top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
     return (
-        <a href={href} className="group flex items-center gap-3 py-3">
-            <span
-                className={cn(
-                    "grid size-8 place-items-center rounded-md",
-                    urgent ? "bg-red-50 text-red-600" : "bg-surface text-muted",
-                )}
-            >
-                <Icon {...ICON} />
-            </span>
-            <div className="min-w-0 flex-1">
-                <strong className="block text-sm text-gray-900">{title}</strong>
-                <small className="text-muted">{subtitle}</small>
+        <div ref={top} className="flex scroll-mt-4 flex-col gap-4">
+            <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                {visible.map((card) => (
+                    <div key={card.key} className="contents">
+                        {card.node}
+                    </div>
+                ))}
             </div>
-            <ChevronRight
-                {...ICON}
-                className="text-muted group-hover:text-primary"
+            {lastPage > 1 && (
+                <CardsPagination
+                    page={current}
+                    lastPage={lastPage}
+                    total={cards.length}
+                    onChange={goTo}
+                />
+            )}
+        </div>
+    );
+}
+
+/** Nombre de cartes du récapitulatif affichées par page. */
+const CARDS_PER_PAGE = 6;
+
+/** Pagination locale des cartes : « Précédent », numéros de page, « Suivant ». */
+function CardsPagination({
+    page,
+    lastPage,
+    total,
+    onChange,
+}: {
+    page: number;
+    lastPage: number;
+    total: number;
+    onChange: (page: number) => void;
+}) {
+    const first = (page - 1) * CARDS_PER_PAGE + 1;
+    const last = Math.min(page * CARDS_PER_PAGE, total);
+    const base =
+        "inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-brand border px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-transparent";
+    const idle =
+        "border-transparent text-muted hover:bg-soft hover:text-primary";
+
+    return (
+        <nav
+            aria-label="Pagination des cartes"
+            className="flex flex-col items-center justify-between gap-2 rounded-md border bg-white px-4 py-3 text-sm text-muted sm:flex-row"
+        >
+            <span>
+                Cartes {nombre.format(first)} à {nombre.format(last)} sur{" "}
+                {nombre.format(total)}
+            </span>
+            <ul className="flex items-center gap-1">
+                <li>
+                    <button
+                        type="button"
+                        className={cn(base, idle)}
+                        disabled={page <= 1}
+                        onClick={() => onChange(page - 1)}
+                        aria-label="Page précédente"
+                    >
+                        <ChevronLeft {...ICON} className="size-4" />
+                        <span className="hidden sm:block">Précédent</span>
+                    </button>
+                </li>
+                {Array.from({ length: lastPage }, (_, i) => i + 1).map((n) => (
+                    <li key={n}>
+                        <button
+                            type="button"
+                            className={cn(
+                                base,
+                                n === page
+                                    ? "border-primary bg-primary text-white"
+                                    : idle,
+                            )}
+                            aria-current={n === page ? "page" : undefined}
+                            aria-label={`Page ${n}`}
+                            onClick={() => onChange(n)}
+                        >
+                            {n}
+                        </button>
+                    </li>
+                ))}
+                <li>
+                    <button
+                        type="button"
+                        className={cn(base, idle)}
+                        disabled={page >= lastPage}
+                        onClick={() => onChange(page + 1)}
+                        aria-label="Page suivante"
+                    >
+                        <span className="hidden sm:block">Suivant</span>
+                        <ChevronRight {...ICON} className="size-4" />
+                    </button>
+                </li>
+            </ul>
+        </nav>
+    );
+}
+
+function ModuleChartPanel({ module }: { module: ModuleRecap }) {
+    const chart = module.chart;
+
+    return (
+        <Panel
+            kicker={module.label}
+            title={chart?.title ?? module.description ?? module.label}
+            action={
+                // Lien classique : une partie des modules est encore servie en Blade.
+                <a
+                    href={module.href}
+                    aria-label={`Ouvrir ${module.label}`}
+                    className="flex shrink-0 items-center gap-1 text-sm font-medium text-primary hover:underline"
+                >
+                    Ouvrir <ArrowRight {...ICON} className="size-4" />
+                </a>
+            }
+        >
+            {module.attention && (
+                <p className="-mt-2 mb-3 flex items-center gap-1.5 text-xs font-medium text-[#6B3F00]">
+                    <AlertTriangle
+                        {...ICON}
+                        className="size-4 text-[#FAAB04]"
+                    />
+                    {module.attention}
+                </p>
+            )}
+            {!chart ? (
+                <EmptyChart
+                    text={
+                        module.unavailable
+                            ? "Graphique momentanément indisponible."
+                            : "Aucune donnée pour ce module."
+                    }
+                />
+            ) : chart.kind === "donut" ? (
+                <DonutChart chart={chart} />
+            ) : chart.kind === "area" ? (
+                <TrendChart chart={chart} />
+            ) : (
+                <BarsChart chart={chart} />
+            )}
+        </Panel>
+    );
+}
+
+function EmptyChart({ text }: { text: string }) {
+    return (
+        <div className="flex h-60 flex-col items-center justify-center gap-2 text-sm text-muted">
+            <Building2 size={24} strokeWidth={1.25} />
+            {text}
+        </div>
+    );
+}
+
+/** Anneau, total au centre et légende en deux colonnes (modèle « Répartition des demandes »). */
+function DonutChart({ chart }: { chart: ModuleChart }) {
+    const filled = chart.items.filter((item) => item.value > 0);
+    // Sans aucune valeur, une part grise évite un anneau vide.
+    const data =
+        filled.length > 0
+            ? filled.map((item) => ({
+                  name: item.label,
+                  value: item.value,
+                  fill: item.color,
+              }))
+            : [{ name: "Aucune donnée", value: 1, fill: "#E5E7EB" }];
+
+    return (
+        <>
+            <Donut
+                data={data}
+                config={{}}
+                center={chart.center ?? ""}
+                caption={chart.caption ?? ""}
             />
-        </a>
+            <ul className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                {chart.items.map((item) => (
+                    <li
+                        key={item.label}
+                        className="flex min-w-0 items-center gap-2 rounded-brand px-2.5 py-1.5 text-muted"
+                        style={{ background: legendBackground(item.color) }}
+                    >
+                        <span
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{ background: item.color }}
+                        />
+                        <span className="truncate" title={item.label}>
+                            {item.label}
+                        </span>
+                        <strong className="ml-auto shrink-0 text-gray-900">
+                            {item.display}
+                        </strong>
+                    </li>
+                ))}
+            </ul>
+        </>
+    );
+}
+
+/** Barres par catégorie (`bars`, horizontales) ou colonnes par mois (`columns`). */
+function BarsChart({ chart }: { chart: ModuleChart }) {
+    if (chart.items.length === 0) {
+        return <EmptyChart text="Aucune donnée pour le moment." />;
+    }
+    const data = chart.items.map((item) => ({
+        label: item.label,
+        valeur: item.value,
+        // Valeur affichée au bout de la barre (montants déjà formatés par le serveur).
+        affichage: item.display,
+        fill: item.color,
+    }));
+    const config = {
+        valeur: { label: "Nombre", color: COLORS.primary },
+    } satisfies ChartConfig;
+    const horizontal = chart.kind === "bars";
+
+    return (
+        <>
+            <Headline chart={chart} />
+            <ChartContainer
+                config={config}
+                className="aspect-auto w-full"
+                style={{
+                    height: horizontal
+                        ? Math.max(240, data.length * 40)
+                        : chart.center
+                          ? 200
+                          : 240,
+                }}
+            >
+                <BarChart
+                    data={data}
+                    layout={horizontal ? "vertical" : "horizontal"}
+                    // À droite, la place du nombre affiché au bout des barres horizontales.
+                    margin={{ left: 0, right: horizontal ? 48 : 16, top: 8 }}
+                >
+                    <CartesianGrid
+                        vertical={!horizontal}
+                        horizontal={horizontal ? false : true}
+                        strokeDasharray="4 4"
+                    />
+                    {horizontal ? (
+                        <>
+                            <XAxis type="number" allowDecimals={false} hide />
+                            <YAxis
+                                type="category"
+                                dataKey="label"
+                                tickLine={false}
+                                axisLine={false}
+                                width={140}
+                                fontSize={12}
+                                tickFormatter={(value: string) =>
+                                    value.length > 24
+                                        ? `${value.slice(0, 23)}…`
+                                        : value
+                                }
+                            />
+                        </>
+                    ) : (
+                        <>
+                            <XAxis
+                                dataKey="label"
+                                tickLine={false}
+                                axisLine={false}
+                                tickMargin={8}
+                                interval={0}
+                                fontSize={11}
+                            />
+                            <YAxis
+                                allowDecimals={false}
+                                tickLine={false}
+                                axisLine={false}
+                                width={32}
+                            />
+                        </>
+                    )}
+                    <ChartTooltip
+                        cursor={false}
+                        content={<ChartTooltipContent indicator="dot" />}
+                    />
+                    <Bar
+                        dataKey="valeur"
+                        radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
+                        maxBarSize={28}
+                    >
+                        {data.map((entry) => (
+                            <Cell key={entry.label} fill={entry.fill} />
+                        ))}
+                        {horizontal && (
+                            <LabelList
+                                dataKey="affichage"
+                                position="right"
+                                offset={8}
+                                className="fill-gray-900"
+                                fontSize={13}
+                                fontWeight={500}
+                            />
+                        )}
+                    </Bar>
+                </BarChart>
+            </ChartContainer>
+        </>
+    );
+}
+
+/** Chiffre clé affiché au-dessus des barres et des courbes. */
+function Headline({ chart }: { chart: ModuleChart }) {
+    if (!chart.center) {
+        return null;
+    }
+
+    return (
+        <p className="mb-3 flex items-baseline gap-2 text-sm text-muted">
+            <strong className="text-2xl leading-7 font-bold text-gray-900">
+                {chart.center}
+            </strong>
+            {chart.caption}
+        </p>
+    );
+}
+
+/** Courbe des six derniers mois (modèle « Évolution des nouvelles demandes »). */
+function TrendChart({ chart }: { chart: ModuleChart }) {
+    const data = chart.items.map((item) => ({
+        label: item.label,
+        valeur: item.value,
+    }));
+    const config = {
+        valeur: {
+            label: "Nombre",
+            color: chart.items[0]?.color ?? COLORS.secondary,
+        },
+    } satisfies ChartConfig;
+    // Identifiant unique du dégradé : plusieurs courbes coexistent sur la page.
+    const gradient = `trend-${useId().replace(/:/g, "")}`;
+
+    return (
+        <>
+            <Headline chart={chart} />
+            <ChartContainer
+                config={config}
+                className="aspect-auto w-full"
+                style={{ height: chart.center ? 200 : 240 }}
+            >
+                <AreaChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
+                    <defs>
+                        <linearGradient
+                            id={gradient}
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                        >
+                            <stop
+                                offset="0%"
+                                stopColor="var(--color-valeur)"
+                                stopOpacity={0.35}
+                            />
+                            <stop
+                                offset="100%"
+                                stopColor="var(--color-valeur)"
+                                stopOpacity={0}
+                            />
+                        </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} strokeDasharray="4 4" />
+                    <XAxis
+                        dataKey="label"
+                        tickLine={false}
+                        axisLine={false}
+                        tickMargin={8}
+                        minTickGap={8}
+                    />
+                    <YAxis
+                        allowDecimals={false}
+                        tickLine={false}
+                        axisLine={false}
+                        width={32}
+                    />
+                    <ChartTooltip
+                        content={<ChartTooltipContent indicator="dot" />}
+                    />
+                    <Area
+                        type="monotone"
+                        dataKey="valeur"
+                        stroke="var(--color-valeur)"
+                        strokeWidth={2}
+                        fill={`url(#${gradient})`}
+                        dot={{ r: 3, fill: "var(--color-valeur)" }}
+                    />
+                </AreaChart>
+            </ChartContainer>
+        </>
     );
 }

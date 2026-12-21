@@ -27,7 +27,6 @@ import { estActif, nombre, StatutBadge } from '@/components/parc-immobilier/labe
 import { tauxOccupation } from '@/components/parc-immobilier/occupation-bar';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { systeme } from '@/lib/systeme';
 import { cn } from '@/lib/utils';
 
 type Position = { lat: number; lng: number };
@@ -257,9 +256,11 @@ export default function CarteIndex({ cites, batiments, campus, urls }: CarteProp
         (Object.keys(g) as Calque[]).forEach((calque) => (calques[calque] ? g[calque].addTo(map) : g[calque].remove()));
     }, [calques]);
 
-    // Cadrage initial sur l'ensemble du parc.
+    // Cadrage initial : sur la cité demandée (?cite=…, lien de localisation du parc immobilier), sinon sur l'ensemble du parc.
     useEffect(() => {
-        recadrer();
+        const demandee = cites.find((cite) => cite.id === new URLSearchParams(window.location.search).get('cite'));
+        if (demandee) choisirCite(demandee);
+        else recadrer();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -329,11 +330,8 @@ export default function CarteIndex({ cites, batiments, campus, urls }: CarteProp
     return (
         <AdminLayout title="Carte du parc">
             <div className="mb-6 flex flex-col gap-4">
-                <div className="flex flex-col gap-1">
-                    <h1 className="page-title text-xl font-medium text-gray-900">Carte du parc</h1>
-                    <p className="text-sm text-muted">Localisation des cités, bâtiments et campus — {systeme().nom}.</p>
-                </div>
-                {urls.parc && <Separator />}
+                <h1 className="page-title text-xl font-medium text-gray-900">Carte du parc</h1>
+                <Separator />
                 {urls.parc && (
                     <a
                         href={urls.parc}

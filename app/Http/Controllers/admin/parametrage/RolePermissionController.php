@@ -109,6 +109,8 @@ class RolePermissionController extends Controller
             'name' => self::MODULE_LABELS[$node->slug] ?? $node->name,
             'permissions' => $node->permissions
                 ->reject(fn (Permission $permission) => in_array($permission->slug, self::HIDDEN_PERMISSIONS, true))
+                // « Consulter » d'abord, les autres actions ensuite dans l'ordre alphabétique de leur code.
+                ->sortBy(fn (Permission $permission) => [$permission->action === 'view' ? 0 : 1, $permission->action])
                 ->map(fn (Permission $permission) => [
                     'id' => (int) $permission->id,
                     'action' => $permission->action,

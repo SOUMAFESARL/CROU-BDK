@@ -112,8 +112,7 @@ export default function RapportFinancier({ stats, evolution, repartition, statsP
     return (
         <AdminLayout title="Rapport financier">
             <PageHeader
-                title="Rapport financier"
-                description="Encaissements, impayés et recouvrement des loyers sur la période choisie."
+                title="Rapport financier"
                 actions={
                     <div className="flex flex-wrap items-center justify-end gap-2 print:hidden">
                         {urls.index && (

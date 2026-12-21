@@ -85,7 +85,6 @@ export default function MesDemandes({ dossier, autres, sortie, reaffectation, ca
         <EtudiantLayout title="Demandes">
             <header className="mb-5">
                 <h1 className="page-title text-xl font-medium text-gray-900">Mes demandes</h1>
-                <p className="mt-1 text-sm text-muted">Suivez votre dossier d’hébergement, répondez à la proposition de chambre, demandez votre sortie, le remboursement de votre caution ou un changement de chambre.</p>
             </header>
             <Separator className="mb-5" />
 

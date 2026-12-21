@@ -133,9 +133,6 @@ export default function MesPaiements({
                         <h1 className="page-title text-xl font-medium text-gray-900">
                             Mes loyers
                         </h1>
-                        <p className="mt-2 text-sm text-muted">
-                            Suivez vos loyers, réglez en ligne et téléchargez vos quittances et reçus.
-                        </p>
                     </div>
                     {payable && (
                         <Button onClick={() => setPaiementOuvert(true)} className="font-medium">

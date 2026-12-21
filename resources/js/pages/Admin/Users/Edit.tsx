@@ -1,4 +1,5 @@
 import { AdminLayout } from '@/components/layout/admin-layout';
+import { PageHeader } from '@/components/ui/page-header';
 import { UserForm, type Option, type PasswordPolicy, type UserFormValues } from '@/components/users/user-form';
 
 type UsersEditProps = {
@@ -17,9 +18,7 @@ export default function UsersEdit({ user, updateUrl, cancelUrl, ...props }: User
 
     return (
         <AdminLayout title="Modifier l'utilisateur">
-            <div className="mb-6 flex flex-col gap-1">
-                <h1 className="page-title text-xl font-medium text-gray-900">Modifier l'utilisateur</h1>
-            </div>
+            <PageHeader title="Modifier l'utilisateur" />
 
             <div className="mx-auto w-full max-w-4xl">
                 <UserForm key={id} mode="edit" submitUrl={updateUrl} cancelUrl={cancelUrl} initialValues={initialValues} {...props} />

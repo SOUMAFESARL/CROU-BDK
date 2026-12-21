@@ -166,7 +166,6 @@ export default function IncidentsIndex({ rapports, stats, filters, structure, sa
         <AdminLayout title="Rapports disciplinaires">
             <PageHeader
                 title="Rapports disciplinaires"
-                description="Rédiger, transmettre au Service Sécurité et suivre chaque rapport jusqu’à la décision. Chaque étape est tracée dans la piste d’audit."
                 actions={
                     (urls.sanctions || urls.store) && (
                         <>

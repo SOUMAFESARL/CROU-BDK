@@ -127,7 +127,15 @@ class ParcImmobilierPageTest extends TestCase
         $this->assertSame(5, $cites['cA']['resume']['places']);
         $this->assertSame(1, $cites['cA']['resume']['occupants']);
         $this->assertSame(['Garçons' => 1], $cites['cA']['resume']['categories']);
+        // r1 : 1 occupant pour 2 places → chambre à moitié occupée.
+        $this->assertSame(1, $cites['cA']['resume']['partielles']);
+        $this->assertSame(0, $cites['cB']['resume']['partielles']);
         $this->assertSame(0, $cites['cB']['resume']['chambres']);
+        // Détail de la cité : chaque bâtiment avec son occupation, dont la somme redonne celle de la cité.
+        $this->assertCount(11, $cites['cA']['liste_batiments']);
+        $this->assertSame(3, collect($cites['cA']['liste_batiments'])->sum('resume.chambres'));
+        $this->assertSame(1, collect($cites['cA']['liste_batiments'])->sum('resume.occupants'));
+        $this->assertSame([], $cites['cB']['liste_batiments']);
         $this->assertNotNull($cites['cA']['urls']['edit']);
         $this->assertNotNull($cites['cA']['urls']['status']);
         $this->assertSame([], $props['plan']);
@@ -173,9 +181,14 @@ class ParcImmobilierPageTest extends TestCase
         $this->assertSame('', $inconnu['filters']['statut']);
         $this->assertCount(2, $inconnu['items']['data']);
 
-        $this->assertStringContainsString('statut=desactive', $props['urls']['citesPdf']);
-        $pdf = $this->get($props['urls']['citesPdf'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringContainsString('/cites/pdf', $props['urls']['exports']['pdf']);
+        $this->assertStringContainsString('statut=desactive', $props['urls']['exports']['pdf']);
+        $pdf = $this->get($props['urls']['exports']['pdf'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+
+        // Export Excel de la même liste filtrée : seule la cité désactivée.
+        $this->assertStringContainsString('/cites/excel', $props['urls']['exports']['excel']);
+        $this->assertSame([['Cité', 'Code', 'Type', 'Adresse', 'Responsable', 'Bâtiments', 'Statut'], ['Cité B', 'CB', 'Filles', '', '', '0', 'desactive']], $this->lignesExcel($props['urls']['exports']['excel']));
     }
 
     public function test_batiments_d_une_cite_pagines_par_dix(): void
@@ -199,12 +212,18 @@ class ParcImmobilierPageTest extends TestCase
     public function test_pdf_des_batiments_de_la_cite_selectionnee(): void
     {
         $props = $this->parcPage(['cite' => 'cA', 'statut' => 'actif'])['props'];
-        $url = $props['urls']['batimentsPdf'];
+        $url = $props['urls']['exports']['pdf'];
 
         $this->assertStringContainsString('/cites/cA/batiments/pdf', $url);
         $this->assertStringContainsString('statut=actif', $url);
         $pdf = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+
+        $excel = $props['urls']['exports']['excel'];
+        $this->assertStringContainsString('/cites/cA/batiments/excel', $excel);
+        $lignes = $this->lignesExcel($excel);
+        $this->assertCount(12, $lignes);
+        $this->assertSame(['Bâtiment 01', '', 'Garçons', '', '3', '3', '20 % (1/5 places)', 'Actif'], $lignes[1]);
     }
 
     public function test_batiments_filtres_par_statut(): void
@@ -226,12 +245,16 @@ class ParcImmobilierPageTest extends TestCase
     public function test_pdf_des_chambres_du_batiment_selectionne(): void
     {
         $props = $this->parcPage(['batiment' => 'b1', 'etat' => 'disponible'])['props'];
-        $url = $props['urls']['chambresPdf'];
+        $url = $props['urls']['exports']['pdf'];
 
         $this->assertStringContainsString('/batiments/b1/chambres/pdf', $url);
         $this->assertStringContainsString('etat=disponible', $url);
         $pdf = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+
+        $excel = $props['urls']['exports']['excel'];
+        $this->assertStringContainsString('/batiments/b1/chambres/excel', $excel);
+        $this->assertSame(['102'], array_column(array_slice($this->lignesExcel($excel), 1), 0));
     }
 
     public function test_chambres_d_un_batiment_avec_plan_et_filtre_etat(): void
@@ -341,6 +364,26 @@ class ParcImmobilierPageTest extends TestCase
         app(ParcImmobilierController::class)->destroy('chambre', 'r1');
         $this->assertStringContainsString('mise en sortie', session('error'));
         $this->assertNotNull(\App\Models\Chambre::find('r1'));
+    }
+
+    public function test_le_parc_n_a_plus_d_onglet_des_equipements_affectes(): void
+    {
+        // Le matériel affecté au parc est un onglet de « Gestion de stocks ».
+        $props = $this->parcPage(['onglet' => 'equipements', 'cite' => 'cA'])['props'];
+
+        $this->assertArrayNotHasKey('onglet', $props);
+        $this->assertArrayNotHasKey('equipementsAffectes', $props);
+        $this->assertArrayNotHasKey('onglets', $props['urls']);
+        $this->assertSame('batiment', $props['niveau']);
+    }
+    /** Lignes du classeur téléchargé : en-têtes puis valeurs, dans l'ordre des colonnes. */
+    private function lignesExcel(string $url): array
+    {
+        $reponse = $this->get($url)->assertOk();
+        $this->assertStringEndsWith('.xlsx', (string) $reponse->headers->get('Content-Disposition'));
+        $lignes = \App\Support\SimpleXlsx::read(new \Illuminate\Http\UploadedFile($reponse->baseResponse->getFile()->getPathname(), 'liste.xlsx', null, null, true));
+
+        return array_merge([array_keys($lignes[0] ?? [])], array_map('array_values', $lignes));
     }
 
     private function basculerStatut(string $type, string $code, int $statutHttp = 200): array

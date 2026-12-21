@@ -32,7 +32,6 @@ export default function Departements({ elements, stats, filters, import: rapport
     return (
         <ReferentielPage
             titre="Départements"
-            description="Départements et UFR de rattachement des filières et des étudiants."
             singulier="département"
             un="un département"
             champs={CHAMPS}

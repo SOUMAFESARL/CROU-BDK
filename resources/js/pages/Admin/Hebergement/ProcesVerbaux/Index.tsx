@@ -219,7 +219,6 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
         <AdminLayout title="Procès-verbaux">
             <PageHeader
                 title="Procès-verbaux"
-                description="Listes de délibération importées par campagne, regroupées dans une liste globale."
                 actions={
                     <>
                         {exports && (

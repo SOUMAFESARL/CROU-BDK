@@ -212,7 +212,6 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
         <AdminLayout title="Départs et états des lieux">
             <PageHeader
                 title="Départs et états des lieux"
-                separator
                 aside={
                     (urls.parametres || urls.store) && (
                         <div className="flex flex-wrap items-center gap-2">

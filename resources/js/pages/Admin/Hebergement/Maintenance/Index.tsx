@@ -266,7 +266,6 @@ export default function MaintenanceIndex({ ordres, ordresTermines, stats, statsP
         <AdminLayout title="Maintenance">
             <PageHeader
                 title="Maintenance et suivi"
-                description="Ordres de travail (OT), interventions des maintenanciers et suivi par résidence. Un ordre terminé remet la chambre à disposition si aucun autre ordre n’est ouvert."
                 actions={
                     (urls.rapport || urls.storeMaintenancier || urls.store) && (
                         <>

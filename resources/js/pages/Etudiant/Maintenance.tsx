@@ -162,11 +162,6 @@ export default function Maintenance({
                         <h1 className="page-title text-xl font-medium text-gray-900">
                             Maintenance
                         </h1>
-                        <p className="mt-2 text-sm text-muted">
-                            {chambre
-                                ? `Signalez un problème dans votre logement (${chambre}) et suivez l’intervention.`
-                                : "Signalez un problème et suivez l’intervention du service technique."}
-                        </p>
                     </div>
                     <Button onClick={() => setNouvelle(true)} className="font-medium">
                         <Plus {...ICON} />

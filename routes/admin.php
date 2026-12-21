@@ -159,8 +159,11 @@ Route::middleware(['admin'])->group(function () {
             // CAMPUS
             // ─────────────────────────────────────────────
             Route::get('/cites/pdf', 'citesPdf')->name('cites.pdf');
+            Route::get('/cites/excel', 'citesExcel')->name('cites.excel');
             Route::get('/cites/{cite}/batiments/pdf', 'batimentsPdf')->name('batiments.pdf');
+            Route::get('/cites/{cite}/batiments/excel', 'batimentsExcel')->name('batiments.excel');
             Route::get('/batiments/{batiment}/chambres/pdf', 'chambresPdf')->name('chambres.pdf');
+            Route::get('/batiments/{batiment}/chambres/excel', 'chambresExcel')->name('chambres.excel');
             Route::post('/storeCampus', 'storeCampus')->name('storeCampus');
             Route::put('/updateCampus', 'updateCampus')->name('updateCampus');
 
@@ -221,6 +224,7 @@ Route::middleware(['admin'])->group(function () {
         ->controller(\App\Http\Controllers\admin\immobilier\equipements\EquipmentAllocationController::class)->group(function () {
             Route::get('/', 'index')->middleware('permission:hebergement.equipements.view')->name('index');
             Route::get('/pdf', 'pdf')->middleware('permission:hebergement.equipements.view')->name('pdf');
+            Route::get('/excel', 'excel')->middleware('permission:hebergement.equipements.view')->name('excel');
             Route::post('/', 'store')->middleware('permission:hebergement.equipements.update')->name('store');
             Route::patch('/{affectation}', 'update')->middleware('permission:hebergement.equipements.update')->name('update');
             Route::post('/{affectation}/retour', 'retour')->middleware('permission:hebergement.equipements.update')->name('retour');
@@ -233,6 +237,7 @@ Route::middleware(['admin'])->group(function () {
 
             Route::get('/', 'index')->name('index');
             Route::get('/pdf', 'pdf')->name('pdf');
+            Route::get('/excel', 'excel')->name('excel');
             Route::post('/store', 'store')->name('store');
             Route::put('/update', 'update')->name('update');
             Route::post('/store-mouvement', 'storeMouvement')->name('store_mouvement');

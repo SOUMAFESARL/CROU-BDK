@@ -50,7 +50,6 @@ export default function Villes({ elements, regions, stats, filters, urls }: Prop
     return (
         <ReferentielPage
             titre="Villes"
-            description="Villes de résidence des étudiants et d’implantation des campus, rattachées à leur région."
             singulier="ville"
             un="une ville"
             feminin

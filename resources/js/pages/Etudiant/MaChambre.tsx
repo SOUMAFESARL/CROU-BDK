@@ -243,10 +243,6 @@ function SansChambre({ urls }: { urls: MaChambreProps["urls"] }) {
                 <h1 className="page-title text-xl font-medium text-gray-900">
                     Ma chambre
                 </h1>
-                <p className="mt-2 text-sm text-muted">
-                    Votre logement apparaîtra ici dès qu’une chambre vous sera
-                    attribuée.
-                </p>
             </header>
             <Separator />
             <Panneau surtitre="Logement" titre="Aucune chambre attribuée">
@@ -283,9 +279,6 @@ function VueChambre({
     }>({ ouvert: false, equipement: null });
     const signaler = (equipement: number | null = null) =>
         setSignalement({ ouvert: true, equipement });
-    const localisation = [chambre.batiment, chambre.residence, chambre.campus]
-        .filter(Boolean)
-        .join(" · ");
     const { occupants, capacite } = chambre.occupation;
     const nbEquipements = chambre.equipements.length;
     const nbAbimes = chambre.equipements.filter(
@@ -367,11 +360,6 @@ function VueChambre({
                     <h1 className="page-title text-xl font-medium text-gray-900">
                         Chambre {chambre.numero}
                     </h1>
-                    {localisation && (
-                        <p className="mt-2 text-sm text-muted">
-                            {localisation}
-                        </p>
-                    )}
                 </div>
                 <span
                     className={cn(

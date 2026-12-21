@@ -5,21 +5,22 @@ import {
     ArrowRight,
     BedDouble,
     Building2,
-    CalendarDays,
     ClipboardList,
     DoorOpen,
     KeyRound,
     LayoutGrid,
     Package,
     Printer,
+    Search,
     Settings2,
     Users,
     Wallet,
     Wrench,
     ShieldCheck,
+    X,
     type LucideIcon,
 } from 'lucide-react';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { nombre, ReportChartCard, type ReportTable } from '@/components/reporting/report-charts';
@@ -29,6 +30,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { sansAccents } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types/global';
 
@@ -81,8 +83,6 @@ const MODULES: Record<string, { icon: LucideIcon; description: string }> = {
 /** Teintes des KPI dans un ordre fixe (voir components/ui/stat-card.tsx). */
 const TONES: KpiTone[] = ['green', 'blue', 'amber', 'plum', 'neutral', 'red'];
 
-const dateFr = (iso: string) => iso.split('-').reverse().join('/');
-
 /** Le libellé porte l’unité (« … (F CFA) », « … (%) ») : elle passe dans la valeur. */
 function metrique(label: string, value: number) {
     if (label.endsWith('(F CFA)')) return { label: label.replace(/\s*\(F CFA\)$/, ''), value: `${nombre.format(value)} F CFA`, percent: null };
@@ -97,23 +97,12 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
     const sections = reports.flatMap((report) => report.sections);
     const overview = sections.find((section) => section.tab === 'overview');
     const details = overview ? sections.filter((section) => section !== overview) : sections;
-    const cite = cites.find((item) => item.id === filters.cite)?.name ?? 'Toutes les cités';
 
     return (
         <AdminLayout title={`Statistiques — ${courant?.label ?? 'Hébergement'}`}>
             <div className="flex max-w-[1600px] flex-col gap-5">
                 <PageHeader
                     title={titre}
-                    description={
-                        courant ? (
-                            <span className="flex flex-wrap items-center gap-2">
-                                <CalendarDays {...ICON} className="size-4" />
-                                Du {dateFr(filters.debut)} au {dateFr(filters.fin)}
-                                <span className="h-3 w-px bg-gray-300" />
-                                {cite}
-                            </span>
-                        ) : undefined
-                    }
                     actions={
                         module !== 'synthese' && canExport ? (
                             <Button variant="secondary" size="sm" className="h-10 px-4 print:hidden" onClick={() => window.print()}>
@@ -271,6 +260,13 @@ function Champ({ label, id, children }: { label: string; id: string; children: R
 
 /** Page d’entrée : choix d’un module (aucun rapport n’est calculé tant qu’il n’est pas choisi). */
 function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
+    const [recherche, setRecherche] = useState('');
+    const terme = sansAccents(recherche.trim());
+    // Recherche locale sur le libellé et la description, sans tenir compte des accents ni de la casse.
+    const visibles = terme
+        ? modules.filter((item) => sansAccents(`${item.label} ${MODULES[item.key]?.description ?? ''}`).includes(terme))
+        : modules;
+
     if (modules.length === 0) {
         return (
             <div className="rounded-md border bg-white p-8 text-center text-sm text-muted">
@@ -280,14 +276,20 @@ function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
     }
 
     return (
-        <section aria-labelledby="choose-module" className="flex flex-col gap-3">
-            <div>
-                <h2 id="choose-module" className="font-semibold text-gray-900">
-                    Choisissez un module
-                </h2>
-            </div>
+        <section aria-label="Modules de statistiques" className="flex flex-col gap-3">
+            <RechercheModules value={recherche} onChange={setRecherche} premier={visibles[0]?.href} />
+            {terme && (
+                <p role="status" className="text-center text-sm text-muted">
+                    {visibles.length} module{visibles.length > 1 ? 's' : ''} trouvé{visibles.length > 1 ? 's' : ''}
+                </p>
+            )}
+            {visibles.length === 0 && (
+                <div className="rounded-md border bg-white p-8 text-center text-sm text-muted">
+                    Aucun module ne correspond à « {recherche.trim()} ».
+                </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {modules.map((item) => {
+                {visibles.map((item) => {
                     const meta = MODULES[item.key];
                     const Icon = meta?.icon ?? LayoutGrid;
 
@@ -313,6 +315,73 @@ function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
                 })}
             </div>
         </section>
+    );
+}
+
+/**
+ * Barre de recherche rapide des modules : filtre à la saisie, « / » place le curseur dans la barre,
+ * Entrée ouvre le premier module trouvé, Échap vide la recherche.
+ */
+function RechercheModules({ value, onChange, premier }: { value: string; onChange: (value: string) => void; premier?: string }) {
+    const champ = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        const raccourci = (event: KeyboardEvent) => {
+            const cible = event.target as HTMLElement | null;
+            const saisie = cible?.closest('input, textarea, select, [contenteditable="true"]');
+            if (event.key === '/' && !saisie && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                event.preventDefault();
+                champ.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', raccourci);
+        return () => window.removeEventListener('keydown', raccourci);
+    }, []);
+
+    return (
+        <div role="search" className="relative mx-auto w-full max-w-2xl print:hidden">
+            <label htmlFor="module-search" className="sr-only">
+                Rechercher un module de statistiques
+            </label>
+            <Search {...ICON} className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2 text-[#54595F]" />
+            <input
+                ref={champ}
+                id="module-search"
+                type="search"
+                autoComplete="off"
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' && value.trim() && premier) {
+                        event.preventDefault();
+                        router.visit(premier);
+                    }
+                    if (event.key === 'Escape' && value) {
+                        event.preventDefault();
+                        onChange('');
+                    }
+                }}
+                placeholder="Rechercher un module (parc immobilier, finances, départs…)"
+                className="h-14 w-full rounded-brand border border-gray-200 bg-white pr-24 pl-14 text-base text-gray-900 shadow-sm transition-colors outline-none placeholder:text-gray-400 hover:border-gray-300 focus:border-primary focus:ring-2 focus:ring-secondary/40 [&::-webkit-search-cancel-button]:hidden"
+            />
+            <div className="absolute top-1/2 right-4 flex -translate-y-1/2 items-center gap-2">
+                {value ? (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            onChange('');
+                            champ.current?.focus();
+                        }}
+                        className="grid size-8 place-items-center rounded-brand text-[#54595F] hover:bg-[#F8F8F8] focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                        aria-label="Effacer la recherche"
+                    >
+                        <X {...ICON} />
+                    </button>
+                ) : (
+                    <kbd className="hidden rounded-sm border border-gray-200 bg-[#F8F8F8] px-2 py-0.5 text-xs text-[#54595F] sm:inline">/</kbd>
+                )}
+            </div>
+        </div>
     );
 }
 

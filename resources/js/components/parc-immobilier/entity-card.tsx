@@ -1,11 +1,13 @@
+import { Link } from '@inertiajs/react';
 import { ArrowRight, Layers, MapPin, UserRound } from 'lucide-react';
+import type { MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
-import { ItemActions, type ParcActions } from './actions';
+import { ItemActionsMenu, type ParcActions } from './actions';
 import { estActif, nombre, StatutBadge } from './labels';
 import { OccupationBar, tauxOccupation } from './occupation-bar';
 import type { BatimentItem, CiteItem } from './types';
 
-/** Carte d'une cité ou d'un bâtiment : identité, chiffres clés, occupation et accès au niveau suivant. */
+/** Carte d'une cité ou d'un bâtiment : identité, chiffres clés, occupation et accès au niveau suivant (clic sur la carte = détail). */
 export function EntityCard({ item, actions }: { item: CiteItem | BatimentItem; actions: ParcActions }) {
     const actif = estActif(item);
     const { resume } = item;
@@ -22,10 +24,20 @@ export function EntityCard({ item, actions }: { item: CiteItem | BatimentItem; a
                   { label: 'Disponibles', value: resume.disponibles },
               ];
 
+    /** Un clic sur la carte ouvre le détail (comme l'œil), sauf sur ses boutons/liens ou dans une fenêtre ouverte depuis elle. */
+    const voirDetail = (event: MouseEvent<HTMLElement>) => {
+        const cible = event.target as HTMLElement;
+        if (!event.currentTarget.contains(cible) || cible.closest('button, a, input, [role="menuitem"]')) {
+            return;
+        }
+        actions.voir(item);
+    };
+
     return (
         <article
+            onClick={voirDetail}
             className={cn(
-                'group flex flex-col rounded-brand border bg-white transition-shadow hover:shadow-[0_6px_20px_rgba(0,100,0,0.08)]',
+                'group flex cursor-pointer flex-col rounded-brand border bg-white transition-shadow hover:shadow-[0_6px_20px_rgba(0,100,0,0.08)]',
                 !actif && 'bg-gray-50/60',
             )}
         >
@@ -33,7 +45,7 @@ export function EntityCard({ item, actions }: { item: CiteItem | BatimentItem; a
                 <div className="min-w-0 flex-1">
                     <button
                         type="button"
-                        onClick={() => actions.ouvrir(item)}
+                        onClick={() => actions.voir(item)}
                         className="block max-w-full cursor-pointer truncate text-left text-base font-medium text-gray-900 hover:text-primary focus-visible:underline focus-visible:outline-none"
                     >
                         {item.name}
@@ -77,8 +89,22 @@ export function EntityCard({ item, actions }: { item: CiteItem | BatimentItem; a
                 </li>
                 {item.type === 'cite' ? (
                     <li className="flex items-center gap-2 truncate">
-                        <MapPin size={16} strokeWidth={1.25} className="shrink-0" aria-hidden />
-                        <span className="truncate">{item.localisation ?? 'Localisation non renseignée'}</span>
+                        {item.carte ? (
+                            // La localisation ouvre la carte interactive centrée sur la cité.
+                            <Link
+                                href={item.carte}
+                                title="Voir sur la carte"
+                                className="inline-flex max-w-full items-center gap-2 truncate font-medium text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:decoration-primary focus-visible:decoration-primary focus-visible:outline-none"
+                            >
+                                <MapPin size={16} strokeWidth={1.25} className="shrink-0" aria-hidden />
+                                <span className="truncate">{item.localisation ?? 'Voir sur la carte'}</span>
+                            </Link>
+                        ) : (
+                            <>
+                                <MapPin size={16} strokeWidth={1.25} className="shrink-0" aria-hidden />
+                                <span className="truncate">{item.localisation ?? 'Localisation non renseignée'}</span>
+                            </>
+                        )}
                     </li>
                 ) : (
                     <li className="flex items-center gap-2 truncate">
@@ -97,7 +123,7 @@ export function EntityCard({ item, actions }: { item: CiteItem | BatimentItem; a
                     {item.type === 'cite' ? 'Voir les bâtiments' : 'Voir les chambres'}
                     <ArrowRight size={16} strokeWidth={1.75} className="transition-transform group-hover/voir:translate-x-0.5" aria-hidden />
                 </button>
-                <ItemActions item={item} actions={actions} />
+                <ItemActionsMenu item={item} actions={actions} />
             </div>
         </article>
     );

@@ -64,11 +64,27 @@ class EquipementsAffectationsPageTest extends TestCase
         $this->actingAs(new \App\Models\User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
 
         $url = route('admin.hebergement.equipements.pdf', ['q' => 'matelas']);
-        $pdf = $this->get($url)->assertOk()
-            ->assertHeader('Content-Type', 'application/pdf')
-            ->assertDownload('liste-des-stocks.pdf');
-
+        // PDF à imprimer : ouvert dans le navigateur, pas téléchargé.
+        $pdf = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('inline', (string) $pdf->headers->get('Content-Disposition'));
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
+    public function test_export_excel_des_stocks_filtres(): void
+    {
+        Schema::create('type_equipement', function (Blueprint $table) {
+            $table->string('id_type_equipement')->primary();
+            $table->string('name');
+        });
+        $this->actingAs(new \App\Models\User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
+
+        $reponse = $this->get(route('admin.hebergement.equipements.excel', ['q' => 'chaise']))->assertOk();
+        $this->assertStringContainsString('liste-des-stocks.xlsx', (string) $reponse->headers->get('Content-Disposition'));
+        $lignes = \App\Support\SimpleXlsx::read(new \Illuminate\Http\UploadedFile($reponse->baseResponse->getFile()->getPathname(), 'liste.xlsx', null, null, true));
+
+        // Lignes de données (sans en-têtes) : seule la chaise correspond à la recherche.
+        $this->assertCount(1, $lignes);
+        $this->assertSame(['1', 'Chaise'], array_slice(array_map('strval', array_values($lignes[0])), 0, 2));
     }
 
 
@@ -81,24 +97,45 @@ class EquipementsAffectationsPageTest extends TestCase
             'statut' => 'retournees',
             'q' => 'Matelas',
         ]);
-        $pdf = $this->get($url)->assertOk()
-            ->assertHeader('Content-Type', 'application/pdf')
-            ->assertDownload('liste-des-affectations.pdf');
-
+        // PDF à imprimer : ouvert dans le navigateur, pas téléchargé.
+        $pdf = $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('inline', (string) $pdf->headers->get('Content-Disposition'));
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
     }
 
+    public function test_export_excel_des_affectations_filtrees(): void
+    {
+        $this->actingAs(new \App\Models\User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
 
+        $reponse = $this->get(route('admin.hebergement.equipements.affectations.excel', ['etat' => 'defectueux']))->assertOk();
+        $this->assertStringContainsString('liste-des-affectations.xlsx', (string) $reponse->headers->get('Content-Disposition'));
+        $lignes = \App\Support\SimpleXlsx::read(new \Illuminate\Http\UploadedFile($reponse->baseResponse->getFile()->getPathname(), 'liste.xlsx', null, null, true));
+
+        // Lignes de données (sans en-têtes) : seule l'affectation défectueuse en cours.
+        $this->assertCount(1, $lignes);
+        $this->assertSame(['1', 'Chaise', 'Cité B', '', '', '2', 'Défectueux'], array_slice(array_map('strval', array_values($lignes[0])), 0, 7));
+    }
+
+
+    /** Données de l'onglet « Équipements affectés » de « Gestion de stocks ». */
     private function page(array $query): array
     {
-        $request = Request::create('/admin/gestion-hebergement/equipements/affectations', 'GET', $query);
-        $request->headers->set('X-Inertia', 'true');
+        $request = Request::create('/admin/gestion-hebergement/equipements', 'GET', ['onglet' => 'affectations'] + $query);
         $this->app->instance('request', $request);
 
-        $page = app()->call([app(EquipmentAllocationController::class), 'index'], ['request' => $request])->toResponse($request)->getData(true);
-        $this->assertSame('Admin/Hebergement/Equipements/Affectations', $page['component']);
+        // Sérialisée comme la prop Inertia envoyée à la page.
+        return json_decode(json_encode(app(\App\Services\EquipementAffectationsListe::class)->donnees(
+            $request,
+            fn (array $parametres) => route('admin.hebergement.equipements.index', ['onglet' => 'affectations'] + $parametres),
+        )), true);
+    }
 
-        return $page['props'];
+    public function test_l_ancienne_page_redirige_vers_l_onglet_de_gestion_de_stocks(): void
+    {
+        $request = Request::create('/admin/gestion-hebergement/equipements/affectations', 'GET', ['statut' => 'retournees', 'q' => 'mat']);
+        $reponse = app(EquipmentAllocationController::class)->index($request);
+
+        $this->assertSame(route('admin.hebergement.equipements.index', ['onglet' => 'affectations', 'statut' => 'retournees', 'q' => 'mat']), $reponse->getTargetUrl());
     }
 
     public function test_affectation_par_cite_batiment_et_chambre(): void
@@ -145,6 +182,8 @@ class EquipementsAffectationsPageTest extends TestCase
         $this->assertEquals(9, $data['stats']['magasin']);
         $this->assertSame(2, $data['affectations']['total']);
         $this->assertSame(['Cité A', 'Cité B'], array_column($data['cites'], 'name'));
+        // Sans admin connecté, aucun export n'est proposé.
+        $this->assertNull($data['urls']['exports']);
         $this->assertSame([['id' => 'b', 'name' => 'Bât. 1', 'cite_id' => 'c']], $data['batiments']);
     }
 
@@ -157,13 +196,28 @@ class EquipementsAffectationsPageTest extends TestCase
         $this->assertSame(['Matelas'], array_column($this->page(['cite_id' => 'c'])['affectations']['data'], 'equipement'));
         $this->assertSame(['Chaise'], array_column($this->page(['q' => 'chai'])['affectations']['data'], 'equipement'));
         $this->assertSame('actives', $this->page(['statut' => 'inconnu'])['statut']);
+
+        $defectueux = $this->page(['etat' => 'defectueux']);
+        $this->assertSame(['Chaise'], array_column($defectueux['affectations']['data'], 'equipement'));
+        $this->assertSame('defectueux', $defectueux['filters']['etat']);
+        $this->assertStringContainsString('etat=defectueux', $defectueux['urls']['filtres']['retournees']);
+        $this->assertSame(['Matelas'], array_column($this->page(['etat' => 'bon'])['affectations']['data'], 'equipement'));
+        $this->assertSame(0, $this->page(['etat' => 'moyen'])['affectations']['total']);
+        $inconnu = $this->page(['etat' => 'inconnu']);
+        $this->assertSame(2, $inconnu['affectations']['total']);
+        $this->assertSame('', $inconnu['filters']['etat']);
     }
 
     public function test_historique_des_mouvements_filtre_et_indicateurs(): void
     {
         Schema::create('type_equipement', function (Blueprint $t) { $t->string('id_type_equipement')->primary(); $t->string('name'); });
         Schema::table('equipement', function (Blueprint $t) { $t->string('type_equipement_id')->nullable(); $t->decimal('threshold')->default(0); });
-        Schema::create('users', function (Blueprint $t) { $t->id(); $t->string('code'); $t->string('name'); $t->softDeletes(); });
+        Schema::create('users', function (Blueprint $t) { $t->string('id_user')->primary(); $t->string('code')->nullable(); $t->string('name'); $t->softDeletes(); });
+        // Comme en production, l'administrateur n'a pas de code : l'auteur est retrouvé par son id_user.
+        DB::table('users')->insert(['id_user' => 'agent', 'name' => 'Agent Stock']);
+        // Motif enregistré avant la correction, avec l'identifiant technique de l'affectation.
+        $ancienne = \App\Models\EquipementAffectation::where('equipement_id', 'e')->whereNotNull('chambre_id')->value('id');
+        DB::table('equipement_mouvement')->where('reason', 'like', 'Affectation : Cité A · Bât. 1%')->update(['reason' => 'Affectation au parc '.$ancienne]);
 
         $historique = function (array $query) {
             $request = Request::create('/admin/gestion-hebergement/equipements/e/mouvement', 'GET', $query);
@@ -186,6 +240,22 @@ class EquipementsAffectationsPageTest extends TestCase
         $this->assertSame(2, $data['stats']['exit']);
         $this->assertSame(4, $data['mouvements']['total']);
         $this->assertSame('Matelas', $data['equipement']['name']);
+        $mouvements = collect($data['mouvements']['data']);
+        $this->assertSame(['Agent Stock'], $mouvements->pluck('auteur')->unique()->values()->all());
+        $this->assertEqualsCanonicalizing([
+            'Reprise du stock initial',
+            'Affectation : Cité A · Bât. 1 · Chambre 12',
+            'Affectation : Cité A',
+            'Retour en stock depuis : Cité A',
+        ], $mouvements->pluck('motif')->all());
+        // Sans droit d'affectation, la fenêtre de mouvement ne propose que l'entrée de stock.
+        $this->assertFalse($data['canAllocate']);
+        $this->assertSame([], $data['chambres']);
+
+        $this->actingAs(new \App\Models\User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
+        $admin = $historique([]);
+        $this->assertTrue($admin['canAllocate']);
+        $this->assertSame([['value' => 'r', 'label' => 'Cité A · Bât. 1 · Chambre 12']], $admin['chambres']);
 
         $sorties = $historique(['type' => 'exit']);
         $this->assertSame(2, $sorties['mouvements']['total']);

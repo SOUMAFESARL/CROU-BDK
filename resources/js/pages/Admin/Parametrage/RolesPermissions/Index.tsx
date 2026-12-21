@@ -10,6 +10,7 @@ import { ACTION_COLORS, collectPermissions, moduleIcon, type ModuleNode, Permiss
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -111,10 +112,8 @@ export default function RolesPermissionsIndex(props: RolesPermissionsProps) {
     return (
         <AdminLayout title="Rôles et permissions">
             <div className="mb-6 flex flex-col gap-4">
-                <div className="flex flex-col gap-1">
-                    <h1 className="page-title text-xl font-medium text-gray-900">Rôles et permissions</h1>
-                    <p className="text-sm text-muted">Choisissez un rôle, puis définissez ses accès par module et sous-module.</p>
-                </div>
+                <h1 className="page-title text-xl font-medium text-gray-900">Rôles et permissions</h1>
+                <Separator />
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <StatCard tone="blue" label="Rôles" value={roles.length} />
                     <StatCard tone="green" label="Permissions" value={permissionsCount} />

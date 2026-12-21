@@ -154,7 +154,6 @@ export default function Modules({ modules, actions, stats, urls }: Props) {
         <AdminLayout title="Gestion des modules">
             <PageHeader
                 title="Gestion des modules"
-                description="Arborescence fonctionnelle de l’application : chaque action cochée sur un module génère la permission correspondante."
                 actions={
                     <div className="flex flex-wrap gap-2">
                         {urls.roles && (

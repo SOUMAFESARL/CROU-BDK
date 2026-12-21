@@ -162,7 +162,6 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
         <AdminLayout title="Réaffectations et permutations">
             <PageHeader
                 title="Réaffectations et permutations"
-                separator
                 // Sur la ligne du titre, séparateur conservé sous l'en-tête.
                 aside={
                     urls.store && (

@@ -32,7 +32,6 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
         <AdminLayout title="Bâtiments par campagne">
             <PageHeader
                 title="Bâtiments par campagne"
-                description="Résidences ouvertes aux demandes de la campagne, avec leurs bâtiments et leurs places."
                 actions={
                     (urls.parc || urls.editCampagne) && (
                         <>

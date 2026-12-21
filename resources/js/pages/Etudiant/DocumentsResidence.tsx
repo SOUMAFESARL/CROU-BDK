@@ -35,7 +35,6 @@ export default function DocumentsResidence({ documents }: { documents: DocumentR
         <EtudiantLayout title="Documents de la résidence">
             <header className="mb-5">
                 <h1 className="page-title text-xl font-medium text-gray-900">Documents de la résidence</h1>
-                <p className="mt-1 text-sm text-muted">Règlements et documents officiels validés par l’administration.</p>
             </header>
             <Separator className="mb-5" />
 

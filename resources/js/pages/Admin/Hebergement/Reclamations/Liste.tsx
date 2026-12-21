@@ -135,7 +135,6 @@ export default function ReclamationsListe({ reclamations, compteurs, filters, ca
         <AdminLayout title="Liste des réclamations">
             <PageHeader
                 title="Liste des réclamations"
-                description="Réclamations déposées par les étudiants sur leur demande d’hébergement."
                 actions={
                     <Link href={urls.accueil} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
                         <ArrowLeft {...ICON} aria-hidden /> Retour aux réclamations

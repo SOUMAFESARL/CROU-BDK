@@ -1,37 +1,24 @@
 import type { ReactNode } from 'react';
 import { Separator } from '@/components/ui/separator';
-import { cn } from '@/lib/utils';
 
 type PageHeaderProps = {
     title: string;
-    description?: ReactNode;
-    /** Boutons d'action, alignés à droite sous un séparateur (masqués s'il n'y en a aucun). */
+    /** Boutons d'action, alignés à droite sous le séparateur (masqués s'il n'y en a aucun). */
     actions?: ReactNode;
-    /** Élément affiché en haut, à l'opposé du titre (ex. choix de la campagne). */
+    /** Élément affiché sur la ligne du titre, à l'opposé (ex. choix de la campagne, statut). */
     aside?: ReactNode;
-    /** Séparateur sous l'en-tête même sans actions (ex. bouton placé sur la ligne du titre). */
-    separator?: boolean;
 };
 
-/** En-tête commun des pages admin : titre (barre orange), description, séparateur puis actions. */
-export function PageHeader({ title, description, actions, aside, separator = false }: PageHeaderProps) {
+/** En-tête commun des pages : titre (barre orange) puis séparateur, sans description, puis actions éventuelles. */
+export function PageHeader({ title, actions, aside }: PageHeaderProps) {
     return (
         <div className="mb-6 flex flex-col gap-4">
-            {/* Sans description, l'élément de droite est centré sur la ligne du titre. */}
-            <div className={cn('flex flex-col gap-3 sm:flex-row sm:justify-between', description ? 'sm:items-start' : 'sm:items-center')}>
-                <div className="flex flex-col gap-1">
-                    <h1 className="page-title text-xl font-medium text-gray-900">{title}</h1>
-                    {description && <div className="text-sm text-muted">{description}</div>}
-                </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <h1 className="page-title text-xl font-medium text-gray-900">{title}</h1>
                 {aside && <div className="shrink-0">{aside}</div>}
             </div>
-            {separator && !actions && <Separator />}
-            {actions && (
-                <>
-                    <Separator />
-                    <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
-                </>
-            )}
+            <Separator />
+            {actions && <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>}
         </div>
     );
 }

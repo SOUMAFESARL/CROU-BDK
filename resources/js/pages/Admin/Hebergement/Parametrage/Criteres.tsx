@@ -94,7 +94,6 @@ export default function Criteres({
         <AdminLayout title="Critères de la campagne">
             <PageHeader
                 title="Critères de la campagne"
-                description="Paramétrage général de la campagne, puis critères d’admission et/ou de réadmission : critères de rejet, puis critères de classement de la liste provisoire."
                 actions={
                     urls.editCampagne && (
                         <a

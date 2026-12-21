@@ -1,13 +1,12 @@
-import { BedDouble, Building, Building2, ChevronRight, Gauge, X, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { BedDouble, Building, Building2, Gauge, X, type LucideIcon } from 'lucide-react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { Categories, Occupation, Section } from './details-sheet';
+import { Categories, Occupation, Section, TITRE_CATEGORIES } from './details-sheet';
 import { nombre, pluriel, StatutBadge } from './labels';
-import { OccupationBar, tauxOccupation } from './occupation-bar';
-import type { DetailsIndicateurs, Indicateur, ParcProps, Resume } from './types';
+import { Ligne, Liste, Vide } from './liste-occupation';
+import type { DetailsIndicateurs, Indicateur, ParcProps } from './types';
 
 type IndicateursSheetProps = {
     indicateur: Indicateur | null;
@@ -103,8 +102,16 @@ function DetailBatiments({ details, aller }: { details: DetailsIndicateurs; alle
     // Bâtiments regroupés par cité, dans l'ordre des cités ; ceux sans cité connue à la fin.
     const idsCites = new Set(details.cites.map((cite) => cite.id));
     const groupes = [
-        ...details.cites.map((cite) => ({ cle: cite.id, nom: cite.name, batiments: details.batiments.filter((b) => b.cite_id === cite.id) })),
-        { cle: 'sans-cite', nom: 'Sans cité', batiments: details.batiments.filter((b) => !b.cite_id || !idsCites.has(b.cite_id)) },
+        ...details.cites.map((cite) => ({
+            cle: cite.id,
+            nom: cite.name,
+            batiments: details.batiments.filter((b) => b.cite_id === cite.id),
+        })),
+        {
+            cle: 'sans-cite',
+            nom: 'Sans cité',
+            batiments: details.batiments.filter((b) => !b.cite_id || !idsCites.has(b.cite_id)),
+        },
     ].filter((groupe) => groupe.batiments.length > 0);
 
     return (
@@ -141,15 +148,18 @@ function DetailChambres({ details, stats, aller }: { details: DetailsIndicateurs
         { label: 'Disponibles', n: stats.disponibles, dot: 'bg-secondary/45' },
         { label: 'Occupées', n: stats.occupees, dot: 'bg-primary' },
         { label: 'Réservées', n: stats.reservees, dot: 'bg-accent' },
-        { label: 'Maintenance / hors service', n: stats.maintenance, dot: 'bg-red-400' },
+        {
+            label: 'Maintenance / hors service',
+            n: stats.maintenance,
+            dot: 'bg-red-400',
+        },
     ];
     const pourcentage = (n: number) => (stats.chambres > 0 ? Math.round((n / stats.chambres) * 100) : 0);
 
     return (
         <>
             <Section titre={`Par état (${pluriel(stats.chambres, 'chambre')})`}>
-                <div className="space-y-3 rounded-brand border p-4">
-                    <OccupationBar resume={{ ...stats, categories: {} }} />
+                <div className="rounded-brand border px-4 py-2">
                     <ul className="divide-y">
                         {etats.map((etat) => (
                             <li key={etat.label} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -163,6 +173,15 @@ function DetailChambres({ details, stats, aller }: { details: DetailsIndicateurs
                             </li>
                         ))}
                     </ul>
+                    <p className="flex items-center justify-between gap-3 border-t py-2 text-sm">
+                        <span className="text-gray-900">
+                            Dont à moitié occupées
+                            <span className="block text-xs text-muted">au moins un occupant, places encore libres</span>
+                        </span>
+                        <span className="font-medium text-gray-900 tabular-nums">
+                            {nombre.format(details.partielles)} <span className="font-normal text-muted">· {pourcentage(details.partielles)} %</span>
+                        </span>
+                    </p>
                 </div>
             </Section>
 
@@ -206,8 +225,8 @@ function DetailChambres({ details, stats, aller }: { details: DetailsIndicateurs
 function DetailOccupation({ details, stats, aller }: { details: DetailsIndicateurs; stats: ParcProps['stats']; aller: Aller }) {
     return (
         <>
-            <Occupation resume={{ ...stats, categories: details.categories }} />
-            <Section titre="Étudiants par catégorie">
+            <Occupation resume={{ ...stats, categories: details.categories, partielles: details.partielles }} />
+            <Section titre={TITRE_CATEGORIES}>
                 <Categories categories={details.categories} />
             </Section>
             <Section titre="Par cité">
@@ -244,42 +263,6 @@ function ParStatut({ statuts }: { statuts: string[] }) {
             ))}
         </ul>
     );
-}
-
-function Liste({ vide, children }: { vide: string; children: ReactNode[] }) {
-    if (children.length === 0) return <Vide>{vide}</Vide>;
-
-    return <ul className="divide-y rounded-brand border">{children}</ul>;
-}
-
-/** Ligne cliquable : ouvre la cité ou le bâtiment dans le parc. */
-function Ligne({ titre, sousTitre, statut, resume, onClick }: { titre: string; sousTitre: string; statut?: string; resume: Resume; onClick: () => void }) {
-    return (
-        <li>
-            <button
-                type="button"
-                onClick={onClick}
-                className="group flex w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-soft focus-visible:bg-soft focus-visible:outline-none"
-            >
-                <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-medium text-gray-900 group-hover:text-primary">{titre}</span>
-                        {statut && <StatutBadge statut={statut} />}
-                    </div>
-                    <p className="truncate text-xs text-muted">{sousTitre}</p>
-                    <div className="flex items-center gap-2">
-                        <OccupationBar resume={resume} className="flex-1" />
-                        <span className="w-10 shrink-0 text-right text-xs font-medium text-gray-900 tabular-nums">{tauxOccupation(resume)} %</span>
-                    </div>
-                </div>
-                <ChevronRight size={16} strokeWidth={1.25} className="shrink-0 text-gray-400 group-hover:text-primary" aria-hidden />
-            </button>
-        </li>
-    );
-}
-
-function Vide({ children }: { children: ReactNode }) {
-    return <p className="rounded-brand border border-dashed px-4 py-6 text-center text-sm text-muted">{children}</p>;
 }
 
 function Chargement() {

@@ -66,7 +66,6 @@ export default function Documents({ documents, stats, filters, urls }: Props) {
         <AdminLayout title="Documents à fournir">
             <PageHeader
                 title="Documents à fournir"
-                description="Pièces que les étudiants déposent dans leur dossier ; chaque campagne choisit celles qu’elle exige."
                 actions={
                     urls.store && (
                         <Button size="sm" className="h-10" onClick={() => setEdition('nouveau')}>

@@ -21,7 +21,7 @@ const ICONES: Record<string, LucideIcon> = {
 export default function ParametrageHebergementIndex({ sections }: { sections: Rubrique[] }) {
     return (
         <AdminLayout title="Paramétrage">
-            <PageHeader title="Paramétrage du module hébergement" description="Référentiels du parc, règles des campagnes, documents et parcours d’entrée des résidents." />
+            <PageHeader title="Paramétrage du module hébergement" />
 
             <RubriquesModules sections={sections} icones={ICONES} vide="Aucun paramétrage n’est accessible avec vos droits." />
         </AdminLayout>

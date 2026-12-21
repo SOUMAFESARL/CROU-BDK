@@ -68,11 +68,8 @@ export default function ParcImmobilierForm(props: FormProps) {
     return (
         <AdminLayout title={titre} breadcrumbs={breadcrumbs}>
             <div className="mb-6 flex flex-col gap-4">
-                <div className="flex flex-col gap-1">
-                    <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
-                    <p className="text-sm text-muted">{type ? TITRES[type].sousTitre : 'Choisissez ce que vous souhaitez ajouter.'}</p>
-                </div>
-                {type && mode === 'create' && <Separator />}
+                <h1 className="page-title text-xl font-medium text-gray-900">{titre}</h1>
+                <Separator />
                 {type && mode === 'create' && (
                     // Passer d'un formulaire à l'autre sans revenir à la liste.
                     <nav aria-label="Type d’élément" className="inline-flex shrink-0 self-end rounded-brand border bg-white p-1">

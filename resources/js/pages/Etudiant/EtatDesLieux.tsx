@@ -107,7 +107,6 @@ export default function EtatDesLieux({ etudiant, chambre, equipements, entree, s
     const elements = entree?.pieces.flatMap((p) => p.elements) ?? [];
     const aSurveiller = elements.filter((e) => e.etat === "moyen" || e.etat === "mauvais").length;
     const modifiable = !!chambre && (!entree || !entree.signatureCrou);
-    const lieu = chambre ? [chambre.numero && `Chambre ${chambre.numero}`, chambre.batiment, chambre.cite].filter(Boolean).join(" · ") : null;
     const selection = vue.type === "detail" ? historique.find((c) => c.id === vue.id) ?? null : null;
     const retour = () => setVue({ type: "liste" });
 
@@ -115,11 +114,6 @@ export default function EtatDesLieux({ etudiant, chambre, equipements, entree, s
         <EtudiantLayout title="État des lieux">
             <header className="mb-5 min-w-0">
                 <h1 className="page-title text-xl font-medium text-gray-900">État des lieux</h1>
-                <p className="mt-1 text-sm text-muted">
-                    {lieu
-                        ? `Constats de votre logement (${lieu}), annexés à votre contrat de location.`
-                        : "Constats de votre logement à l’entrée et à la sortie, annexés à votre contrat de location."}
-                </p>
             </header>
             <Separator className="mb-5" />
 

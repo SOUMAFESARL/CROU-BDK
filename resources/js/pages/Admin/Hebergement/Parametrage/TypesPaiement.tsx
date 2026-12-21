@@ -40,7 +40,6 @@ export default function TypesPaiement({ types, stats, filters, urls }: Props) {
     return (
         <ReferentielPage
             titre="Types de paiement"
-            description="Natures de paiement proposées dans le formulaire « Nouveau paiement ». Un type utilisé par des paiements ne peut pas être supprimé."
             singulier="type de paiement"
             un="un type de paiement"
             champs={CHAMPS}

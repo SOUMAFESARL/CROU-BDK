@@ -76,7 +76,7 @@ export function StatCard({ label, value, tone, extra, highlight = false, childre
                 )}
             </small>
             <div className="flex items-center gap-2">
-                <strong className={cn('tabular-nums', compact ? 'text-sm leading-5 font-medium' : 'text-lg leading-5 font-bold')}>{value}</strong>
+                <strong className={cn('shrink-0 whitespace-nowrap tabular-nums', compact ? 'text-sm leading-5 font-medium' : 'text-lg leading-5 font-bold')}>{value}</strong>
                 {extra && (
                     <span
                         className={cn(
