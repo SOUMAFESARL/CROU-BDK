@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -14,7 +16,7 @@ class Batiment extends Model
     {
         return $this->hasMany(EquipementAffectation::class, 'batiment_id', 'id_batiment');
     }
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, LimiteAuxCitesAutorisees;
 
     protected $primaryKey = 'id_batiment';
     protected $guarded    = [];

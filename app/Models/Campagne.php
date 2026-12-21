@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -10,6 +12,7 @@ use Carbon\Carbon;
 
 class Campagne extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use HasFactory, SoftDeletes;
 
     protected $primaryKey = 'id_campagne';

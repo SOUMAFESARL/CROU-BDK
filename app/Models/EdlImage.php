@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class EdlImage extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table      = 'edl_image';
     protected $primaryKey = 'edl_image_id';
     public    $incrementing = false;

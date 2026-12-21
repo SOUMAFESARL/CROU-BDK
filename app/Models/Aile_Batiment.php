@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Aile_Batiment extends Model{
 
-    use HasFactory;
+    use HasFactory, LimiteAuxCitesAutorisees;
 
     protected $primaryKey = 'id_aile_batiment';
     protected  $guarded= [];

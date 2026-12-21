@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Caution extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'cautions';
     protected $primaryKey = 'id_caution';
     public $incrementing = false;

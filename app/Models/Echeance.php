@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Echeance extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'echeances';
     protected $primaryKey = 'id_echeance';
     public $incrementing = false;

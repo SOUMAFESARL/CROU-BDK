@@ -4,15 +4,21 @@ namespace App\Services;
 
 use App\Models\{Chambre, Cite, User};
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class HousingDashboardScope
 {
     public function residences(User $user): ?array
     {
+        $cites = $user->accesCitesConfigure();
+        if ($cites !== null) return $cites === [] ? null : $cites;
+
         $persona = config('housing_personas.personas.'.$user->role?->housing_persona);
         if (($persona['scope'] ?? 'global') !== 'residence') return null;
         return array_values(array_unique(array_merge(
-            DB::table('housing_user_residences')->where('user_id', $user->getKey())->pluck('cite_id')->all(),
+            Schema::hasTable('housing_user_residences')
+                ? DB::table('housing_user_residences')->where('user_id', $user->getKey())->pluck('cite_id')->all()
+                : [],
             Cite::where('responsable_id', $user->getKey())->pluck('id_cite')->all()
         )));
     }

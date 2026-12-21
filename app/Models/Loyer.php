@@ -3,6 +3,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -10,6 +12,7 @@ use Illuminate\Support\Str;
 
 class Loyer extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use SoftDeletes, HasUuids;
 
     protected $table = 'loyers';

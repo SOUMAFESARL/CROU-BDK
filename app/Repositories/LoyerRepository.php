@@ -614,7 +614,7 @@ public function getStatistiquesLoyers(?string $annee = null, ?string $mois = nul
             ->get();
 
         // 2. Récupérer les paiements validés par cité
-        $statsPaiements = DB::table('paiements')
+        $statsPaiements = app(\App\Services\AccesCitesAdministrateur::class)->table('paiements')
             ->select(
                 'cite_id',
                 DB::raw('SUM(montant) as total_encaisse_paiements'),

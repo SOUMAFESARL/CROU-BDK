@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,6 +16,7 @@ use Illuminate\Support\Str;
  */
 class Reaffectation extends Model
 {
+    use LimiteAuxCitesAutorisees;
     public const REAFFECTATION = 'reaffectation';
 
     public const PERMUTATION = 'permutation';

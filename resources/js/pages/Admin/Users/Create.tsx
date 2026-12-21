@@ -5,6 +5,7 @@ import { UserForm, type Option, type PasswordPolicy } from '@/components/users/u
 type UsersCreateProps = {
     genres: Option[];
     roles: Option[];
+    cites: Option[];
     canAssignRole: boolean;
     telephonePrefixes: string[];
     passwordPolicy: PasswordPolicy;

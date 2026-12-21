@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class SanctionHistory extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'sanction_histories';
     protected $primaryKey = 'id_historique';
     protected $keyType = 'string';

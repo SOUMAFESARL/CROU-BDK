@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class EdlPiece extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table      = 'edl_piece';
     protected $primaryKey = 'edl_piece_id';
     public    $incrementing = false;

@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 
 class EquipementAffectation extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use HasUuids;
     protected $table = 'equipement_affectations';
     protected $guarded = [];

@@ -20,11 +20,25 @@ class User extends Authenticatable
     protected $guarded = [];
     protected $hidden = ['password', 'remember_token'];
 
+    public function accesCitesConfigure(): ?array
+    {
+        if ($this->cites_autorisees !== null) {
+            return $this->cites_autorisees;
+        }
+
+        return match ($this->acces_cites) {
+            null => null,
+            'all' => [],
+            default => [$this->acces_cites],
+        };
+    }
+
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'cites_autorisees' => 'array',
         ];
     }
 

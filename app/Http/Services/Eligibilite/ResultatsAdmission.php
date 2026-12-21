@@ -144,7 +144,7 @@ class ResultatsAdmission
         abort_unless($this->disponible(), 404);
 
         return DB::transaction(function () use ($resultatId) {
-            $resultat = DB::table(self::TABLE)->where('id', $resultatId)->lockForUpdate()->first();
+            $resultat = app(\App\Services\AccesCitesAdministrateur::class)->table(self::TABLE)->where('id', $resultatId)->lockForUpdate()->first();
             abort_unless($resultat !== null, 404);
             $refuser = fn (string $message) => throw ValidationException::withMessages(['admission' => $message]);
             if ($resultat->resultat !== self::RECEVABLE_NON_ADMIS) {

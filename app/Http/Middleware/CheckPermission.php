@@ -16,6 +16,7 @@ class CheckPermission
 
         abort_unless($user->hasPermission($permission), 403, 'Vous ne disposez pas de cette permission.');
 
+        app(\App\Services\AccesCitesAdministrateur::class)->verifierModification($request);
         return $next($request);
     }
 }

@@ -39,6 +39,7 @@ class UserService
     {
         $payload = $this->buildPayload($data);
 
+        $payload['cites_autorisees'] = $data['acces_cites'] ?? [];
         $payload['password']        = Hash::make($data['password']);
         $payload['date_inscription'] = now();
         $payload['statut']           = 'active';
@@ -58,6 +59,10 @@ class UserService
     {
         $user    = $this->userRepository->findById($id);
         $payload = $this->buildPayload($data);
+
+        if (array_key_exists('acces_cites', $data)) {
+            $payload['cites_autorisees'] = $data['acces_cites'];
+        }
 
         // Mise à jour mot de passe si fourni
         if (!empty($data['password'])) {

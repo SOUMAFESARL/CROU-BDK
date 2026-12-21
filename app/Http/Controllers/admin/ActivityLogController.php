@@ -164,10 +164,10 @@ class ActivityLogController extends Controller
         abort_unless($user, 401);
 
         $roleName = mb_strtolower((string) $user->role?->name);
-        $canViewAll = (int) $user->role_id === 1
+        $canViewAll = !$user->accesCitesConfigure() && ((int) $user->role_id === 1
             || in_array($roleName, ['super administrateur', 'super admin', 'administrateur'], true)
             || str_contains($roleName, 'chef')
-            || $user->hasPermission('activity.view');
+            || $user->hasPermission('activity.view'));
 
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:150'],

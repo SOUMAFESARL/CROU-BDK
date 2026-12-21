@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
@@ -11,6 +13,7 @@ use Illuminate\Support\Str;
  */
 class CampagneRegles extends Model
 {
+    use LimiteAuxCitesAutorisees;
     public const BROUILLON = 'brouillon';
 
     public const EN_VIGUEUR = 'en_vigueur';

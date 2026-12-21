@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class EtatDesLieux extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table      = 'etat_des_lieux';
     protected $primaryKey = 'etat_des_lieux_id';
     public    $incrementing = false;

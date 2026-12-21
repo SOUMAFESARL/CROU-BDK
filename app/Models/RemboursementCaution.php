@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
@@ -12,6 +14,7 @@ use Illuminate\Support\Str;
  */
 class RemboursementCaution extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'remboursements_caution';
 
     protected $primaryKey = 'id_remboursement';

@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class DisciplinaryReport extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $primaryKey = 'id_rapport';
     protected $keyType = 'string';
     public $incrementing = false;

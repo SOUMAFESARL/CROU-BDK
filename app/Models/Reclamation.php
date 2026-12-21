@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use App\Http\Services\Eligibilite\ResultatsAdmission;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +13,7 @@ use Illuminate\Support\Str;
 /** Réclamation d'un étudiant sur sa demande d'hébergement (formulaire public ouvert pendant une `ReclamationPeriode`). */
 class Reclamation extends Model
 {
+    use LimiteAuxCitesAutorisees;
     public const EN_ATTENTE = 'en_attente';
 
     public const ACCEPTEE = 'acceptee';

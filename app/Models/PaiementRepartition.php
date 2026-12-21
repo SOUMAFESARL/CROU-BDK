@@ -3,12 +3,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Support\Str;
 
 class PaiementRepartition extends Model
 {
+    use LimiteAuxCitesAutorisees;
     use HasUuids;
 
     /**

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 class AssignationChambre extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'assignation_chambres';
     protected $primaryKey = 'id_assignation';
     public $incrementing = false;

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -27,6 +28,7 @@ export type UserFormValues = {
     telephone_principal: string;
     email: string;
     role_id: string;
+    acces_cites: string[];
     password: string;
 };
 
@@ -35,6 +37,7 @@ type UserFormProps = {
     mode: 'create' | 'edit';
     genres: Option[];
     roles: Option[];
+    cites?: Option[];
     canAssignRole: boolean;
     telephonePrefixes: string[];
     passwordPolicy: PasswordPolicy;
@@ -43,7 +46,7 @@ type UserFormProps = {
     initialValues?: Partial<UserFormValues>;
 };
 
-const FIELDS = ['genre_id', 'name', 'telephone_principal', 'email', 'role_id', 'password'] as const;
+const FIELDS = ['genre_id', 'name', 'telephone_principal', 'email', 'role_id', 'acces_cites', 'password'] as const;
 
 const passwordRules = (policy: PasswordPolicy) =>
     z
@@ -72,6 +75,7 @@ const buildSchema = (prefixes: string[], policy: PasswordPolicy, passwordRequire
             ),
         email: z.string().trim().min(1, "L'adresse email est obligatoire.").pipe(z.email("L'adresse email n'est pas valide.")),
         role_id: z.string().min(1, 'Le rôle est obligatoire.'),
+        acces_cites: z.array(z.string()),
         password: passwordRequired
             ? z.string().min(1, 'Le mot de passe est obligatoire.').pipe(passwordRules(policy))
             : z.union([z.literal(''), passwordRules(policy)]),
@@ -80,7 +84,7 @@ const buildSchema = (prefixes: string[], policy: PasswordPolicy, passwordRequire
 type FormInput = z.input<ReturnType<typeof buildSchema>>;
 type FormOutput = z.output<ReturnType<typeof buildSchema>>;
 
-const DEFAULTS: FormInput = { genre_id: '', name: '', telephone_principal: '', email: '', role_id: '', password: '' };
+const DEFAULTS: FormInput = { genre_id: '', name: '', telephone_principal: '', email: '', role_id: '', acces_cites: [], password: '' };
 
 function passwordHint(policy: PasswordPolicy, optional: boolean) {
     const rules = [`${policy.min} caractères minimum`];
@@ -91,7 +95,7 @@ function passwordHint(policy: PasswordPolicy, optional: boolean) {
     return optional ? `Laissez vide pour conserver le mot de passe actuel. Sinon : ${hint}` : hint;
 }
 
-export function UserForm({ mode, genres, roles, canAssignRole, telephonePrefixes, passwordPolicy, submitUrl, cancelUrl, initialValues }: UserFormProps) {
+export function UserForm({ mode, genres, roles, cites = [], canAssignRole, telephonePrefixes, passwordPolicy, submitUrl, cancelUrl, initialValues }: UserFormProps) {
     const { errors: serverErrors } = usePage<SharedProps>().props;
     const [showPassword, setShowPassword] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -134,7 +138,11 @@ export function UserForm({ mode, genres, roles, canAssignRole, telephonePrefixes
             onFinish: () => setSubmitting(false),
         };
         if (isEdit) {
-            router.put(submitUrl, values, options);
+            const { acces_cites, ...profile } = values;
+            const unchanged = acces_cites.length === defaultValues.acces_cites.length
+                && acces_cites.every((id) => defaultValues.acces_cites.includes(id));
+            const unavailable = acces_cites.some((id) => !cites.some((cite) => cite.id === id));
+            router.put(submitUrl, unchanged && unavailable ? profile : values, options);
         } else {
             router.post(submitUrl, values, options);
         }
@@ -143,7 +151,14 @@ export function UserForm({ mode, genres, roles, canAssignRole, telephonePrefixes
     const describedBy = (field: (typeof FIELDS)[number], withHint = false) =>
         errors[field] ? `${field}-error` : withHint ? `${field}-hint` : undefined;
 
-    const unknownErrors = Object.entries(serverErrors).filter(([key]) => !(FIELDS as readonly string[]).includes(key));
+    const citeError = errors.acces_cites?.message ?? Object.entries(serverErrors).find(([key]) => key.startsWith('acces_cites.'))?.[1];
+    const unknownErrors = Object.entries(serverErrors).filter(([key]) => !(FIELDS as readonly string[]).includes(key) && !key.startsWith('acces_cites.'));
+    const citeOptions = [
+        ...cites,
+        ...(initialValues?.acces_cites ?? [])
+            .filter((id) => !cites.some((cite) => cite.id === id))
+            .map((id) => ({ id, name: 'Cité indisponible' })),
+    ];
     // Création : attribuer un rôle est obligatoire. Édition : le rôle actuel peut être conservé sans ce droit.
     const blocked = !canAssignRole && !isEdit;
 
@@ -264,6 +279,43 @@ export function UserForm({ mode, genres, roles, canAssignRole, telephonePrefixes
                             )}
                         />
                     </Field>
+
+                    <fieldset className="space-y-2" aria-describedby={citeError ? 'acces-cites-error' : undefined}>
+                        <legend className="text-sm font-medium">Accès aux cités</legend>
+                        <Controller
+                            control={control}
+                            name="acces_cites"
+                            render={({ field }) => (
+                                <div className="space-y-2 rounded-brand border p-3">
+                                    <label className="flex items-center gap-2 text-sm">
+                                        <Checkbox
+                                            checked={field.value.length === 0}
+                                            onCheckedChange={() => field.onChange([])}
+                                            disabled={submitting}
+                                        />
+                                        Toutes les cités
+                                    </label>
+                                    <div className="max-h-52 space-y-2 overflow-y-auto">
+                                        {citeOptions.map((cite) => (
+                                            <label key={cite.id} className="flex items-center gap-2 text-sm">
+                                                <Checkbox
+                                                    checked={field.value.includes(cite.id)}
+                                                    onCheckedChange={(checked) => field.onChange(
+                                                        checked === true
+                                                            ? [...field.value, cite.id]
+                                                            : field.value.filter((id) => id !== cite.id),
+                                                    )}
+                                                    disabled={submitting}
+                                                />
+                                                {cite.name}
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        />
+                        {citeError && <p id="acces-cites-error" className="text-sm text-red-600">{citeError}</p>}
+                    </fieldset>
 
                     <Field
                         id="password"

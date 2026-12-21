@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -22,7 +24,7 @@ class Chambre extends Model
         'fermee' => 'Fermée',
     ];
 
-    use HasFactory , SoftDeletes;
+    use HasFactory , SoftDeletes, LimiteAuxCitesAutorisees;
     protected $primaryKey = 'id_chambre';
     protected  $guarded= [];
     public $incrementing = false;

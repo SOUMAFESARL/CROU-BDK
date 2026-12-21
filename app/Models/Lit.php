@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LimiteAuxCitesAutorisees;
+
 use Illuminate\Database\Eloquent\Model;
 
 class Lit extends Model
 {
+    use LimiteAuxCitesAutorisees;
     protected $table = 'lits';
     protected $guarded = [];
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\admin\users;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\UserRequest;
+use App\Models\Cite;
 use App\Models\Genre;
 use App\Models\Role;
 use App\Http\Services\UserService;
@@ -154,6 +155,7 @@ class usersController extends Controller
                 'telephone_principal' => (string) $user->telephone_principal,
                 'email' => (string) $user->email,
                 'role_id' => $user->role_id !== null ? (string) $user->role_id : '',
+                'acces_cites' => $user->accesCitesConfigure() ?? [],
             ],
             'updateUrl' => route('admin.users.update', $user->id_user),
             'cancelUrl' => $access->allows($actor, 'admin.users.show')
@@ -222,6 +224,8 @@ class usersController extends Controller
                 ->values(),
             // Sans ce droit, UserRequest refuse tout changement de rôle (et donc toute création).
             'canAssignRole' => $actor->hasPermission('parametrage.roles.assign'),
+            'cites' => Cite::orderBy('name')->orderBy('id_cite')->get(['id_cite', 'name'])
+                ->map(fn (Cite $cite) => ['id' => $cite->getKey(), 'name' => $cite->name]),
             'telephonePrefixes' => UserRequest::PREFIXES_TELEPHONE_CI,
             'passwordPolicy' => [
                 'min' => (int) systemConfig('password_min_length', 8),

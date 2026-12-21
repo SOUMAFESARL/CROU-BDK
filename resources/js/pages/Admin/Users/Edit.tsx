@@ -6,6 +6,7 @@ type UsersEditProps = {
     user: Omit<UserFormValues, 'password'> & { id: string };
     genres: Option[];
     roles: Option[];
+    cites: Option[];
     canAssignRole: boolean;
     telephonePrefixes: string[];
     passwordPolicy: PasswordPolicy;
