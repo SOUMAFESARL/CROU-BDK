@@ -24,7 +24,7 @@ class VieEtudianteTest extends TestCase
         DB::purge('sqlite');
 
         foreach ([
-            'etudiants' => ['id_etudiant', 'name', 'nom', 'prenoms', 'matricule', 'telephone1', 'statut_inscription'],
+            'etudiants' => ['id_etudiant', 'name', 'nom', 'prenoms', 'matricule', 'telephone1', 'statut_inscription', 'statut', 'updated_by'],
             'demande' => ['id_demande', 'etudiant_id', 'campagne_id', 'numero_demande', 'num_table_bac', 'etat_dossier', 'annee_academique_actuel', 'filiere_code',
                 'moyenne', 'type_bac', 'credit_valider', 'boursier', 'commentaires', 'niveau_etude_precedent_code', 'niveau_etude_actuel_code'],
             'campagne' => ['id_campagne', 'annee_campagne', 'type_campagne', 'date_debut', 'date_fin'],
@@ -149,7 +149,7 @@ class VieEtudianteTest extends TestCase
 
         // Étudiant jamais logé : identifié par son numéro de table au bac, retrouvé par ce numéro.
         $ligne = $this->page($agent, null, ['situation' => 'jamais_loge', 'recherche' => 'T-77'])['etudiants']['data'][0];
-        $this->assertSame(['refuse', 'T-77', 1, '2026-09-02'], [$ligne['id'], $ligne['identifiant'], $ligne['nombre_demandes'], $ligne['premiere_demande']]);
+        $this->assertSame(['refuse', 'T-77', 1, 1], [$ligne['id'], $ligne['identifiant'], $ligne['nombre_demandes'], $ligne['numero']]);
         $this->assertSame('Irrecevable', $ligne['derniere_demande']['statut']['libelle']);
     }
 
@@ -218,6 +218,76 @@ class VieEtudianteTest extends TestCase
         // « export » n'est pas pris pour un identifiant d'étudiant.
         $route = app('router')->getRoutes()->match(Request::create(route('admin.hebergement.vie_residentielle.etudiants.export', 'pdf')));
         $this->assertSame('admin.hebergement.vie_residentielle.etudiants.export', $route->getName());
+    }
+
+    public function test_rows_are_numbered_across_pages(): void
+    {
+        foreach (range(1, 9) as $i) {
+            DB::table('etudiants')->insert(['id_etudiant' => 'e'.$i, 'name' => 'ETU '.$i, 'created_at' => '2020-01-0'.$i.' 08:00:00']);
+        }
+        $agent = $this->agent(['hebergement.residents.view']);
+
+        $this->assertSame(range(1, 10), array_column($this->page($agent)['etudiants']['data'], 'numero'));
+        $this->assertSame([11, 12], array_column($this->page($agent, null, ['page' => 2])['etudiants']['data'], 'numero'));
+    }
+
+    public function test_conduct_column_requires_the_discipline_right(): void
+    {
+        DB::table('sanctions')->insert([
+            ['id_sanction' => 's1', 'numero_sanction' => 'SAN-1', 'scope_type' => 'etudiant', 'etudiant_id' => 'resident', 'type' => 'avertissement', 'points_retires' => 4, 'statut' => 'active', 'motif' => 'Bruit', 'date_decision' => '2026-11-01'],
+            ['id_sanction' => 's2', 'numero_sanction' => 'SAN-2', 'scope_type' => 'etudiant', 'etudiant_id' => 'resident', 'type' => 'avertissement', 'points_retires' => 3, 'statut' => 'annulee', 'motif' => 'Erreur', 'date_decision' => '2026-11-02'],
+        ]);
+        $initiale = app(\App\Http\Services\CatalogueSanctions::class)->noteInitiale();
+
+        $props = $this->page($this->agent(['hebergement.residents.view']));
+        $this->assertFalse($props['conduite']);
+        $this->assertSame([null, null, null], array_column($props['etudiants']['data'], 'conduite'));
+
+        $props = $this->page($this->agent(['hebergement.residents.view', 'hebergement.discipline.view']), null, ['situation' => 'resident']);
+        $this->assertTrue($props['conduite']);
+        // Une sanction annulée restitue ses points.
+        $this->assertSame(\App\Http\Services\CatalogueSanctions::formatPoints($initiale - 4).'/'.\App\Http\Services\CatalogueSanctions::formatPoints($initiale),
+            $props['etudiants']['data'][0]['conduite']['libelle']);
+        $this->assertSame(app(\App\Http\Services\NoteConduite::class)->note('resident'), app(\App\Http\Services\NoteConduite::class)->notes(['resident'])['resident']);
+    }
+
+    public function test_account_suspension_blocks_the_student_login(): void
+    {
+        DB::table('etudiants')->update(['statut' => 1]);
+        $access = app(AdminAccess::class);
+        $route = 'admin.hebergement.vie_residentielle.etudiants.compte';
+        $this->assertFalse($access->allows($this->agent(['hebergement.residents.view', 'hebergement.residents.update']), $route));
+        $this->assertNull($this->page($this->agent(['hebergement.residents.view']))['etudiants']['data'][0]['compte_url']);
+
+        $agent = $this->agent(['hebergement.residents.view', 'hebergement.residents.suspendre']);
+        $this->assertTrue($access->allows($agent, $route));
+        $basculer = function (bool $suspendu) use ($agent) {
+            $request = Request::create('/', 'PATCH', ['suspendu' => $suspendu]);
+            $request->setUserResolver(fn () => $agent);
+            $this->app->instance('request', $request);
+
+            return app(VieEtudianteController::class)->compte($request, 'resident');
+        };
+
+        $basculer(true);
+        $this->assertSame('0', (string) DB::table('etudiants')->where('id_etudiant', 'resident')->value('statut'));
+        $ligne = collect($this->page($agent)['etudiants']['data'])->firstWhere('id', 'resident');
+        $this->assertTrue($ligne['compte_suspendu']);
+        $this->assertStringEndsWith('/vie-etudiante/resident/compte', $ligne['compte_url']);
+        $this->assertSame('Le compte de KONE Awa est déjà suspendu.', $basculer(true)->getSession()?->get('error') ?? session('error'));
+
+        // Session ouverte : fermée à la requête suivante de l'espace étudiant.
+        $etudiant = \App\Models\Etudiant::findOrFail('resident');
+        $this->actingAs($etudiant, 'etudiant');
+        $reponse = (new \App\Http\Middleware\RedirectIfNotEtudiant)->handle(tap(Request::create('/etudiant/dashboard'))->setLaravelSession(app('session.store')), fn () => response('ok'));
+        $this->assertSame(302, $reponse->getStatusCode());
+        $this->assertFalse(\Illuminate\Support\Facades\Auth::guard('etudiant')->check());
+
+        $basculer(false);
+        $this->assertSame('1', (string) DB::table('etudiants')->where('id_etudiant', 'resident')->value('statut'));
+        $this->actingAs(\App\Models\Etudiant::findOrFail('resident'), 'etudiant');
+        $reponse = (new \App\Http\Middleware\RedirectIfNotEtudiant)->handle(tap(Request::create('/etudiant/dashboard'))->setLaravelSession(app('session.store')), fn () => response('ok'));
+        $this->assertSame('ok', $reponse->getContent());
     }
 
     public function test_search_ignores_fields_the_agent_cannot_consult(): void

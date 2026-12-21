@@ -432,6 +432,8 @@ Route::middleware(['admin'])->group(function () {
             Route::get('/export/{format}', 'export')->whereIn('format', ['excel', 'pdf'])->name('export');
             Route::get('/{etudiant}', 'show')->name('show');
             Route::get('/{etudiant}/pdf', 'pdf')->name('pdf');
+            // Suspension ou réactivation du compte de connexion de l'étudiant.
+            Route::patch('/{etudiant}/compte', 'compte')->middleware('throttle:30,1')->name('compte');
         });
 
     Route::prefix('gestion-hebergement/vie-residentielle/annonce')

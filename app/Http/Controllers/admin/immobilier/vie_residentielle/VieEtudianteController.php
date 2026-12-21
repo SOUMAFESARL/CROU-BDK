@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\admin\immobilier\vie_residentielle;
 
 use App\Http\Controllers\Controller;
+use App\Http\Services\CatalogueSanctions;
 use App\Http\Services\DossierWorkflow;
+use App\Http\Services\NoteConduite;
 use App\Models\Etudiant;
 use App\Models\User;
 use App\Services\AdminAccess;
@@ -14,14 +16,15 @@ use App\Support\SimpleXlsx;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as Etudiants;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 
 /**
  * Vie résidentielle › Vie étudiante (docs/notes/vie-etudiante.md) : recherche d'un étudiant, puis son dossier complet
- * depuis sa première demande. Consultation seule.
+ * depuis sa première demande. Seule action : suspendre (ou réactiver) le compte de connexion de l'étudiant.
  */
 class VieEtudianteController extends Controller
 {
@@ -32,13 +35,14 @@ class VieEtudianteController extends Controller
 
     private const MEMOIRE_PDF = '512M';
 
-    public function __construct(private AdminViewAccess $vues, private AdminAccess $access) {}
+    public function __construct(private AdminViewAccess $vues, private AdminAccess $access, private NoteConduite $notes) {}
 
     /** Tous les étudiants connus du système, logés ou non, quelle que soit la suite donnée à leur demande. */
     public function index(Request $request)
     {
         $admin = $request->user('admin');
         $historique = $this->vues->allows($admin, 'admissions.history');
+        $conduite = $this->conduiteVisible($admin);
         $filtres = $this->filtres($request, $historique);
         $etudiants = $this->requete($filtres, $admin);
         // Indicateurs : mêmes recherche et statut que la liste ; chacun est un filtre de situation.
@@ -50,13 +54,17 @@ class VieEtudianteController extends Controller
         $total = $page->total();
 
         return Inertia::render('Admin/Hebergement/VieEtudiante/Index', [
-            'etudiants' => $page->setCollection($this->lignes($page->getCollection(), $historique)),
+            // N° de ligne continu d'une page à l'autre.
+            'etudiants' => $page->setCollection($this->lignes($page->getCollection(), $historique, $conduite, $this->access->allows($admin, self::ROUTE.'compte'))
+                ->values()->map(fn (array $ligne, int $i) => ['numero' => ($page->firstItem() ?? 1) + $i] + $ligne)),
             'compteurs' => ['' => $compter('')] + collect(DossierEtudiant::SITUATIONS)->map(fn ($badge, $cle) => $compter($cle))->all(),
             'filters' => $filtres,
             // Statuts proposés pour la dernière demande ; vide sans le droit de consulter l'historique des admissions.
             'statuts' => $historique ? collect(DossierEtudiant::STATUTS_DEMANDE)->map(fn ($badge, $cle) => ['value' => $cle, 'label' => $badge[0]])->values() : [],
             // Colonnes des demandes : droit de consulter l'historique des admissions.
             'historique' => $historique,
+            // Colonne « Conduite » : droit de consulter la discipline.
+            'conduite' => $conduite,
             // Liste à télécharger, filtres en cours appliqués ; null sans étudiant ou sans le droit, `pdf` null au-delà de la limite.
             'exports' => $total > 0 && $this->access->allows($admin, self::ROUTE.'export') ? [
                 'excel' => route(self::ROUTE.'export', ['format' => 'excel', ...array_filter($filtres)]),
@@ -77,6 +85,7 @@ class VieEtudianteController extends Controller
     {
         $admin = $request->user('admin');
         $historique = $this->vues->allows($admin, 'admissions.history');
+        $conduite = $this->conduiteVisible($admin);
         $filtres = $this->filtres($request, $historique);
         $requete = DossierEtudiant::filtrerSituation($this->requete($filtres, $admin), $filtres['situation'])->orderBy('name')->orderBy('id_etudiant');
         $nombre = (clone $requete)->count();
@@ -89,15 +98,15 @@ class VieEtudianteController extends Controller
             return redirect()->route(self::ROUTE.'index', array_filter($filtres))->with('error', $erreur);
         }
 
-        $date = fn (?string $jour) => $jour ? Carbon::parse($jour)->format('d/m/Y') : '';
         $lignes = [];
-        $requete->chunk(500, function (Etudiants $etudiants) use (&$lignes, $historique, $date) {
-            foreach ($this->lignes($etudiants, $historique) as $e) {
+        $requete->chunk(500, function (Etudiants $etudiants) use (&$lignes, $historique, $conduite) {
+            foreach ($this->lignes($etudiants, $historique, $conduite) as $e) {
                 $derniere = $e['derniere_demande'];
                 $lignes[] = [
                     count($lignes) + 1, (string) $e['nom'], (string) $e['prenoms'], (string) $e['identifiant'],
+                    ...($conduite ? [$e['conduite']['libelle']] : []),
                     ...($historique ? [
-                        $date($e['premiere_demande']), $e['nombre_demandes'], (string) ($derniere['campagne'] ?? ''),
+                        $e['nombre_demandes'], (string) ($derniere['campagne'] ?? ''),
                         match (true) {
                             $derniere === null => 'Aucune demande',
                             $derniere['statut'] !== null => $derniere['statut']['libelle'],
@@ -109,8 +118,8 @@ class VieEtudianteController extends Controller
                 ];
             }
         });
-        $entetes = ['N°', 'Nom', 'Prénoms', $historique ? 'Matricule ou n° de table au bac' : 'Matricule',
-            ...($historique ? ['Première demande', 'Demandes', 'Campagne de la dernière demande', 'Statut de la dernière demande'] : []), 'Situation'];
+        $entetes = ['N°', 'Nom', 'Prénoms', $historique ? 'Matricule ou n° de table au bac' : 'Matricule', ...($conduite ? ['Conduite'] : []),
+            ...($historique ? ['Demandes', 'Campagne de la dernière demande', 'Statut de la dernière demande'] : []), 'Situation'];
 
         $fichier = 'vie-etudiante-'.now()->format('Ymd');
         if ($format === 'excel') {
@@ -132,7 +141,12 @@ class VieEtudianteController extends Controller
             'entetes' => $entetes,
             'lignes' => $lignes,
             'par_page' => 25,
-            'largeurs' => $historique ? [4, 13, 20, 13, 9, 7, 11, 13, 10] : [5, 25, 35, 18, 17],
+            'largeurs' => match (true) {
+                $historique && $conduite => [4, 13, 20, 13, 8, 7, 11, 13, 11],
+                $historique => [4, 14, 22, 14, 8, 12, 14, 12],
+                $conduite => [5, 23, 32, 17, 9, 14],
+                default => [5, 25, 35, 18, 17],
+            },
             'resume' => 'étudiant(s)',
             'vide' => 'Aucun étudiant dans cette liste.',
             'pied' => 'Document confidentiel à usage interne.',
@@ -176,8 +190,17 @@ class VieEtudianteController extends Controller
         return DossierEtudiant::filtrerStatutDemande($etudiants, $filtres['statut']);
     }
 
-    /** Lignes de la liste, à l'écran et dans les exports ; les demandes ne sont lues qu'avec le droit `$historique`. */
-    private function lignes(Etudiants $etudiants, bool $historique): Collection
+    /** La note de conduite se lit avec le droit de consulter la discipline (et le module des sanctions installé). */
+    private function conduiteVisible(?User $admin): bool
+    {
+        return $this->vues->allows($admin, 'housing.discipline') && Schema::hasTable('sanctions');
+    }
+
+    /**
+     * Lignes de la liste, à l'écran et dans les exports ; les demandes ne sont lues qu'avec le droit `$historique`,
+     * la note de conduite qu'avec `$conduite`, et le lien de suspension n'est donné qu'avec `$suspension`.
+     */
+    private function lignes(Etudiants $etudiants, bool $historique, bool $conduite = false, bool $suspension = false): Collection
     {
         if ($historique) {
             $etudiants->load('demandes.campagne');
@@ -187,8 +210,10 @@ class VieEtudianteController extends Controller
             ? $etudiant->demandes->sortBy([['created_at', 'desc'], ['id_demande', 'desc']])->values() : collect()]);
         $statuts = DossierEtudiant::statutsDemandes($demandes->map(fn ($liste) => $liste->first()?->getKey())->filter()->values()->all());
         $situations = DossierEtudiant::situations($etudiants->modelKeys());
+        $notes = $conduite ? $this->notes->notes(array_map('strval', $etudiants->modelKeys())) : [];
+        $initiale = $conduite ? app(CatalogueSanctions::class)->noteInitiale() : 0.0;
 
-        return $etudiants->map(function (Etudiant $etudiant) use ($historique, $demandes, $statuts, $situations) {
+        return $etudiants->map(function (Etudiant $etudiant) use ($historique, $demandes, $statuts, $situations, $notes, $initiale, $suspension) {
             $liste = $demandes[(string) $etudiant->getKey()];
             $derniere = $liste->first();
             [$libelle, $ton] = DossierEtudiant::SITUATIONS[$situations[$etudiant->getKey()]];
@@ -199,8 +224,10 @@ class VieEtudianteController extends Controller
                 // Nouveau bachelier sans matricule : numéro de table au bac.
                 'identifiant' => $etudiant->matricule ?: ($historique ? $etudiant->numeroTableBac() : null),
                 'situation' => ['libelle' => $libelle, 'ton' => $ton],
+                'conduite' => isset($notes[(string) $etudiant->getKey()]) ? $this->conduite($notes[(string) $etudiant->getKey()], $initiale) : null,
+                // Compte suspendu (statut 0) : connexion refusée sur le web et sur l’application mobile.
+                'compte_suspendu' => $etudiant->statut !== null && (int) $etudiant->statut !== 1,
                 'nombre_demandes' => $liste->count(),
-                'premiere_demande' => $liste->last()?->created_at?->toDateString(),
                 'derniere_demande' => $derniere ? [
                     'campagne' => $derniere->campagne?->annee_campagne ?? $derniere->annee_academique_actuel,
                     'etat' => $derniere->etat_dossier,
@@ -208,8 +235,42 @@ class VieEtudianteController extends Controller
                     'statut' => $statuts[$derniere->getKey()] ?? null,
                 ] : null,
                 'url' => route(self::ROUTE.'show', $etudiant->getKey()),
+                'compte_url' => $suspension ? route(self::ROUTE.'compte', $etudiant->getKey()) : null,
             ];
         })->toBase();
+    }
+
+    /** Badge de la note de conduite : au moins 75 % de la note initiale, au moins la moitié, en dessous (comme l'espace étudiant). */
+    private function conduite(float $note, float $initiale): array
+    {
+        $part = $initiale > 0 ? $note / $initiale : 1;
+
+        return [
+            'libelle' => CatalogueSanctions::formatPoints($note).'/'.CatalogueSanctions::formatPoints($initiale),
+            'ton' => $part >= 0.75 ? 'success' : ($part >= 0.5 ? 'warning' : 'danger'),
+        ];
+    }
+
+    /**
+     * Suspension (ou réactivation) du compte de l'étudiant : un compte suspendu (`etudiants.statut` ≠ 1) ne peut plus se
+     * connecter, ni à l'espace étudiant (sa session en cours est fermée à la requête suivante) ni à l'application mobile.
+     */
+    public function compte(Request $request, string $etudiant): RedirectResponse
+    {
+        $suspendre = $request->validate(['suspendu' => 'required|boolean'], [], ['suspendu' => 'action'])['suspendu'];
+        $etudiant = Etudiant::findOrFail($etudiant);
+        $nom = $etudiant->nomPrenoms();
+        $nom = trim(($nom['nom'] ?? '').' '.($nom['prenoms'] ?? '')) ?: (string) $etudiant->name;
+
+        if (($etudiant->statut !== null && (int) $etudiant->statut !== 1) === (bool) $suspendre) {
+            return back()->with('error', $suspendre ? "Le compte de {$nom} est déjà suspendu." : "Le compte de {$nom} est déjà actif.");
+        }
+
+        $etudiant->forceFill(['statut' => $suspendre ? 0 : 1, 'updated_by' => $request->user('admin')?->getKey()])->save();
+
+        return back()->with('success', $suspendre
+            ? "Compte de {$nom} suspendu : l’étudiant ne peut plus se connecter."
+            : "Compte de {$nom} réactivé : l’étudiant peut de nouveau se connecter.");
     }
 
     public function show(Request $request, string $etudiant, DossierEtudiant $dossier)

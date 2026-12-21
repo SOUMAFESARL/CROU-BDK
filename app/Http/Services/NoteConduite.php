@@ -50,6 +50,29 @@ class NoteConduite
         ];
     }
 
+    /**
+     * Notes de conduite de plusieurs étudiants en une requête (listes) : mêmes règles que `bilan`.
+     *
+     * @param  list<string>  $etudiants
+     * @return array<string, float> note par identifiant d'étudiant
+     */
+    public function notes(array $etudiants): array
+    {
+        $initiale = $this->catalogue->noteInitiale();
+        $retires = array_fill_keys($etudiants, 0.0);
+        if ($etudiants !== []) {
+            Sanction::query()
+                ->where('scope_type', 'etudiant')->whereIn('etudiant_id', $etudiants)
+                ->where(fn ($q) => $q->whereNull('statut')->orWhere('statut', '!=', 'annulee'))
+                ->get(['etudiant_id', 'type', 'points_retires'])
+                ->each(function (Sanction $sanction) use (&$retires) {
+                    $retires[(string) $sanction->etudiant_id] += $this->pointsRetires($sanction);
+                });
+        }
+
+        return array_map(fn (float $points) => max(0.0, round($initiale - round($points, 2), 2)), $retires);
+    }
+
     /** Points retirés par une sanction : figés à sa création, sinon barème actuel de son type. */
     public function pointsRetires(Sanction $sanction): float
     {

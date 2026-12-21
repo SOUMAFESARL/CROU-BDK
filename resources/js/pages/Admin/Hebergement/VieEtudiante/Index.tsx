@@ -1,11 +1,13 @@
 import { Link, router } from '@inertiajs/react';
-import { ChevronDown, Download, FileSpreadsheet, Printer, Search, X } from 'lucide-react';
+import { ChevronDown, Download, EllipsisVertical, FileSpreadsheet, FolderOpen, Printer, Search, UserCheck, UserX, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { EtatDossierBadge } from '@/components/dossier/etat-dossier-badge';
 import { colonnesNomPrenoms, nomComplet, type NomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
+import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -14,18 +16,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { BadgeStatut } from '@/components/vie-etudiante/elements';
 import type { Statut } from '@/components/vie-etudiante/types';
-import { dateFr, nombre } from '@/lib/text';
+import { envoyer } from '@/lib/inertia-form';
+import { nombre } from '@/lib/text';
 import type { Paginated } from '@/types/global';
 
 type Etudiant = NomPrenoms & {
     id: string;
+    /** N° de ligne, continu d'une page à l'autre. */
+    numero: number;
     /** Matricule, ou n° de table au bac d'un nouveau bachelier. */
     identifiant: string | null;
     situation: Statut;
+    /** Note de conduite (« 18/20 ») ; null sans le droit de consulter la discipline. */
+    conduite: Statut | null;
+    /** Le compte ne peut plus se connecter (web et mobile). */
+    compte_suspendu: boolean;
     nombre_demandes: number;
-    premiere_demande: string | null;
     derniere_demande: { campagne: string | null; etat: string | null; statut: Statut | null } | null;
     url: string;
+    /** Suspension / réactivation du compte ; null sans le droit. */
+    compte_url: string | null;
 };
 
 type Filtres = { recherche: string; situation: string; statut: string };
@@ -39,6 +49,8 @@ type Props = {
     statuts: { value: string; label: string }[];
     /** L'agent peut consulter l'historique des demandes. */
     historique: boolean;
+    /** L'agent peut consulter la note de conduite (discipline). */
+    conduite: boolean;
     /** Liste à télécharger, filtres en cours appliqués (null : rien à exporter) ; `pdf` null au-delà de `limite_pdf` étudiants. */
     exports: { excel: string; pdf: string | null; limite_pdf: number } | null;
     urls: { index: string };
@@ -54,11 +66,14 @@ const SITUATIONS: { cle: string; libelle: string; ton: KpiTone }[] = [
     { cle: 'jamais_loge', libelle: 'Jamais logés', ton: 'plum' },
 ];
 
-const colonnes = (historique: boolean): DataTableColumn<Etudiant>[] => [
+type Options = { historique: boolean; conduite: boolean; suspendre: (e: Etudiant) => void };
+
+const colonnes = ({ historique, conduite, suspendre }: Options): DataTableColumn<Etudiant>[] => [
+    { key: 'numero', header: 'N°', className: 'w-12 text-muted tabular-nums', cell: (e) => e.numero },
     ...colonnesNomPrenoms<Etudiant>((e) => e, { sous: (e) => e.identifiant ?? 'Sans matricule' }),
+    ...(conduite ? ([{ key: 'conduite', header: 'Conduite', cell: (e) => (e.conduite ? <BadgeStatut statut={e.conduite} /> : '—') }] as DataTableColumn<Etudiant>[]) : []),
     ...(historique
         ? ([
-              { key: 'premiere', header: 'Première demande', cell: (e) => dateFr(e.premiere_demande) },
               { key: 'nombre', header: 'Demandes', cell: (e) => nombre(e.nombre_demandes) },
               {
                   key: 'derniere',
@@ -76,22 +91,86 @@ const colonnes = (historique: boolean): DataTableColumn<Etudiant>[] => [
               },
           ] as DataTableColumn<Etudiant>[])
         : []),
-    { key: 'situation', header: 'Situation', cell: (e) => <BadgeStatut statut={e.situation} /> },
     {
-        key: 'dossier',
-        header: '',
-        className: 'text-right',
+        key: 'situation',
+        header: 'Situation',
         cell: (e) => (
-            <Link href={e.url} aria-label={`Ouvrir le dossier de ${nomComplet(e)}`} className="text-sm font-medium whitespace-nowrap text-primary hover:underline">
-                Ouvrir le dossier
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+                <BadgeStatut statut={e.situation} />
+                {e.compte_suspendu && <Badge variant="danger">Compte suspendu</Badge>}
+            </div>
+        ),
+    },
+    {
+        key: 'actions',
+        header: '',
+        className: 'w-12 text-right',
+        cell: (e) => (
+            // Non modal : la fenêtre de confirmation s'ouvre dès la fermeture du menu.
+            <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label={`Actions pour ${nomComplet(e)}`} title="Actions">
+                        <EllipsisVertical {...ICON} aria-hidden />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuItem asChild className="cursor-pointer">
+                        <Link href={e.url}>
+                            <FolderOpen {...ICON} aria-hidden className="text-primary" /> Ouvrir le dossier
+                        </Link>
+                    </DropdownMenuItem>
+                    {e.compte_url &&
+                        (e.compte_suspendu ? (
+                            <DropdownMenuItem className="cursor-pointer" onSelect={() => suspendre(e)}>
+                                <UserCheck {...ICON} aria-hidden className="text-primary" /> Réactiver le compte
+                            </DropdownMenuItem>
+                        ) : (
+                            <DropdownMenuItem variant="destructive" className="cursor-pointer" onSelect={() => suspendre(e)}>
+                                <UserX {...ICON} aria-hidden /> Suspendre le compte
+                            </DropdownMenuItem>
+                        ))}
+                </DropdownMenuContent>
+            </DropdownMenu>
         ),
     },
 ];
 
+/** Confirmation de la suspension (ou de la réactivation) du compte de connexion d'un étudiant. */
+function CompteDialog({ etudiant, onClose }: { etudiant: Etudiant | null; onClose: () => void }) {
+    const [envoi, setEnvoi] = useState(false);
+    const suspendre = !etudiant?.compte_suspendu;
+    const nom = etudiant ? nomComplet(etudiant) : '';
+
+    const confirmer = async () => {
+        if (!etudiant?.compte_url) return;
+        setEnvoi(true);
+        await envoyer(etudiant.compte_url, { suspendu: suspendre }, { method: 'patch', onSuccess: onClose });
+        setEnvoi(false);
+    };
+
+    return (
+        <ConfirmDialog
+            open={etudiant !== null}
+            onOpenChange={(ouvert) => !ouvert && onClose()}
+            title={suspendre ? 'Suspendre le compte de cet étudiant ?' : 'Réactiver le compte de cet étudiant ?'}
+            description={
+                suspendre
+                    ? `${nom} ne pourra plus se connecter, ni à l’espace étudiant ni à l’application mobile ; sa session en cours sera fermée. Son dossier, ses demandes et son logement ne changent pas.`
+                    : `${nom} pourra de nouveau se connecter à l’espace étudiant et à l’application mobile.`
+            }
+            confirmLabel={suspendre ? 'Suspendre le compte' : 'Réactiver le compte'}
+            confirmIcon={suspendre ? <UserX className="size-4" aria-hidden /> : <UserCheck className="size-4" aria-hidden />}
+            onConfirm={() => void confirmer()}
+            processing={envoi}
+            danger={suspendre}
+        />
+    );
+}
+
 /** Vie résidentielle › Vie étudiante : retrouver un étudiant, logé ou non, pour ouvrir son dossier complet. */
-export default function VieEtudianteIndex({ etudiants, compteurs, filters, statuts, historique, exports, urls }: Props) {
+export default function VieEtudianteIndex({ etudiants, compteurs, filters, statuts, historique, conduite, exports, urls }: Props) {
     const [recherche, setRecherche] = useState(filters.recherche);
+    const [compte, setCompte] = useState<Etudiant | null>(null);
     const minuterie = useRef<number | undefined>(undefined);
     /** Derniers filtres demandés : une saisie et un choix de situation rapprochés ne s'annulent pas. */
     const demandes = useRef(filters);
@@ -142,7 +221,7 @@ export default function VieEtudianteIndex({ etudiants, compteurs, filters, statu
                     <span className="text-sm text-muted">{nombre(etudiants.total)} étudiant(s)</span>
                 </div>
                 <DataTable
-                    columns={colonnes(historique)}
+                    columns={colonnes({ historique, conduite, suspendre: setCompte })}
                     data={etudiants}
                     rowKey={(e) => e.id}
                     rowHref={(e) => e.url}
@@ -230,6 +309,8 @@ export default function VieEtudianteIndex({ etudiants, compteurs, filters, statu
                     emptyMessage={filtreActif ? 'Aucun étudiant ne correspond à ces critères.' : 'Aucun étudiant enregistré.'}
                 />
             </section>
+
+            <CompteDialog etudiant={compte} onClose={() => setCompte(null)} />
         </AdminLayout>
     );
 }
