@@ -867,13 +867,79 @@ const HALF_CARDS = [
  */
 function cardSpan(key: string) {
     if (WIDE_CARDS.includes(key)) {
-        return { size: 4, className: "lg:col-span-2 xl:col-span-4" };
+        return { size: 4, wide: true };
     }
     if (HALF_CARDS.includes(key)) {
-        return { size: 3, className: "xl:col-span-3" };
+        return { size: 3, wide: false };
     }
 
-    return { size: 2, className: "xl:col-span-2" };
+    return { size: 2, wide: false };
+}
+
+/** Colonnes d’une ligne sur écran large. */
+const ROW_COLUMNS = 6;
+
+/** Classes Tailwind écrites en entier (elles doivent figurer telles quelles dans le source). */
+const XL_SPAN: Record<number, string> = {
+    2: "xl:col-span-2",
+    3: "xl:col-span-3",
+    4: "xl:col-span-4",
+    6: "xl:col-span-6",
+};
+
+/**
+ * Range les cartes d’une page en lignes de six colonnes (une carte plus petite comble la place laissée libre),
+ * puis élargit les cartes d’une ligne incomplète pour qu’il ne reste pas de vide à droite : une carte seule
+ * prend toute la ligne, deux cartes se la partagent à 50 % / 50 %. Sur deux colonnes, une carte seule sur sa
+ * ligne (dernière carte, ou carte suivie d’une carte large) prend aussi toute la largeur.
+ */
+function layoutPage(cards: DashboardCard[]) {
+    const rows: DashboardCard[][] = [];
+    let rest = cards;
+    while (rest.length > 0) {
+        const row: DashboardCard[] = [];
+        const left: DashboardCard[] = [];
+        let free = ROW_COLUMNS;
+        for (const card of rest) {
+            const { size } = cardSpan(card.key);
+            if (size <= free) {
+                row.push(card);
+                free -= size;
+            } else {
+                left.push(card);
+            }
+        }
+        if (row.length === 0) {
+            row.push(left.shift()!);
+        }
+        rows.push(row);
+        rest = left;
+    }
+
+    const placed = rows.flatMap((row) => {
+        const used = row.reduce((total, card) => total + cardSpan(card.key).size, 0);
+        const shared = used < ROW_COLUMNS ? XL_SPAN[ROW_COLUMNS / row.length] : undefined;
+
+        return row.map((card) => ({
+            card,
+            xl: shared ?? XL_SPAN[cardSpan(card.key).size],
+        }));
+    });
+
+    // Deux colonnes (lg) : une carte normale en début de ligne reste seule si la suivante est large ou absente.
+    let column = 0;
+
+    return placed.map(({ card, xl }, index) => {
+        const { wide } = cardSpan(card.key);
+        let full = wide;
+        if (!wide) {
+            const next = placed[index + 1];
+            full = column === 0 && (!next || cardSpan(next.card.key).wide);
+            column = full ? 0 : 1 - column;
+        }
+
+        return { card, className: cn(full && "lg:col-span-2", xl) };
+    });
 }
 
 /** Colonnes d’une page : deux lignes de six colonnes sur écran large. */
@@ -974,14 +1040,14 @@ function ModulesRecap({
 
     return (
         <div ref={top} className="flex scroll-mt-40 flex-col gap-4">
-            {/* `dense` : une carte suivante comble la place laissée libre par une carte plus large. */}
-            <div className="grid gap-4 lg:grid-flow-row-dense lg:grid-cols-2 xl:grid-cols-6">
-                {visible.map((card) => (
+            {/* Lignes calculées par `layoutPage` : pas de vide en fin de ligne. */}
+            <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-6">
+                {layoutPage(visible).map(({ card, className }) => (
                     <div
                         key={card.key}
                         className={cn(
                             "flex min-w-0 flex-col *:flex-1",
-                            cardSpan(card.key).className,
+                            className,
                         )}
                     >
                         {card.node}
