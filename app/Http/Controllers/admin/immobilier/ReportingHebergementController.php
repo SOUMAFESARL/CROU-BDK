@@ -8,6 +8,7 @@ use App\Models\Cite;
 use App\Services\AdmissionReportingService;
 use App\Services\HousingReportingService;
 use App\Services\ParkReportingService;
+use App\Services\ResidentReportingService;
 use App\Support\SimpleXlsx;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -48,10 +49,12 @@ class ReportingHebergementController extends Controller
         $parc = $module === 'parc-immobilier' ? app(ParkReportingService::class) : null;
         // Campagnes et admissions : choix « Campagne affichée » (`?campagne=<id>` ou `toutes`) ; par défaut (ou identifiant
         // inconnu), la campagne active, sinon la plus récente.
-        $campagnes = $module === 'campagnes'
+        // Même choix pour Résidents et contrats (résidents de la campagne affichée).
+        $parCampagne = in_array($module, ['campagnes', 'residents'], true);
+        $campagnes = $parCampagne
             ? Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'libelle', 'annee_campagne', 'statut'])
             : collect();
-        $campagne = $module === 'campagnes' ? $this->campagneChoisie((string) $request->query('campagne', ''), $campagnes) : null;
+        $campagne = $parCampagne ? $this->campagneChoisie((string) $request->query('campagne', ''), $campagnes) : null;
 
         return Inertia::render('Admin/Hebergement/Reporting/Index', [
             // The entry page lets users choose a module without loading every report.
@@ -90,6 +93,26 @@ class ReportingHebergementController extends Controller
                     'exports' => [
                         'excel' => route('admin.hebergement.reporting.demandes.excel', $parametres),
                         'pdf' => route('admin.hebergement.reporting.demandes.pdf', $parametres),
+                    ],
+                ];
+            },
+            // Onglet « Détail des résidents » : liste paginée et filtrée, rechargée seule (`only`).
+            'residents' => function () use ($module, $campagne, $request) {
+                if ($module !== 'residents' || $campagne === null) {
+                    return null;
+                }
+                $service = app(ResidentReportingService::class);
+                ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions($request->query(), $campagne);
+                $parametres = array_filter($filtres) + ['campagne' => $campagne];
+
+                return [
+                    'liste' => $service->liste($campagne, $filtres, max(1, $request->integer('page', 1))),
+                    'filtres' => $filtres,
+                    'options' => $options,
+                    'toutes' => $campagne === HousingReportingService::TOUTES_CAMPAGNES,
+                    'exports' => [
+                        'excel' => route('admin.hebergement.reporting.residents.excel', $parametres),
+                        'pdf' => route('admin.hebergement.reporting.residents.pdf', $parametres),
                     ],
                 ];
             },
@@ -184,6 +207,67 @@ class ReportingHebergementController extends Controller
             'largeurs' => $toutes ? [4, 11, 10, 17, 9, 6, 8, 7, 8, 12, 8] : [4, 11, 20, 10, 7, 9, 8, 8, 13, 10],
             'vide' => 'Aucune demande pour les filtres sélectionnés.',
             'pied' => 'Demandes déposées (hors brouillons) ; état du dossier à la date d’édition.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
+    }
+
+    public function residentsExcel(Request $request, HousingReportingService $service, ResidentReportingService $residents)
+    {
+        return $this->exporterResidents($request, $service, $residents, 'excel');
+    }
+
+    public function residentsPdf(Request $request, HousingReportingService $service, ResidentReportingService $residents)
+    {
+        return $this->exporterResidents($request, $service, $residents, 'pdf');
+    }
+
+    /**
+     * Liste de l'onglet « Détail des résidents » avec les mêmes filtres et la même campagne : classeur Excel téléchargé,
+     * ou PDF à imprimer ouvert dans le navigateur (vue `pdf.liste-provisoire`, A4 paysage).
+     */
+    private function exporterResidents(Request $request, HousingReportingService $service, ResidentReportingService $residents, string $format)
+    {
+        $user = $request->user('admin');
+        abort_unless(isset($service->visibleModules($user)['residents']), 403);
+        $campagnes = Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'libelle', 'annee_campagne', 'statut']);
+        $campagne = $this->campagneChoisie((string) $request->query('campagne', ''), $campagnes);
+        ['filtres' => $filtres, 'options' => $options] = $residents->filtresEtOptions($request->query(), $campagne);
+        ['entetes' => $entetes, 'lignes' => $lignes] = $residents->export($campagne, $filtres);
+        $fichier = 'residents-'.now()->format('Y-m-d');
+
+        if ($format === 'excel') {
+            $classeur = SimpleXlsx::download($fichier.'.xlsx', 'Résidents', $entetes, $lignes);
+            $classeur->headers->set('Cache-Control', 'private, no-store');
+
+            return $classeur;
+        }
+
+        $nom = fn (string $liste, string $id) => collect($options[$liste])->firstWhere('id', $id)['name'] ?? null;
+        $choisie = $campagnes->first(fn (Campagne $item) => (string) $item->id_campagne === $campagne);
+        $toutes = $campagne === HousingReportingService::TOUTES_CAMPAGNES;
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des résidents',
+            'campagne' => $choisie ? ($choisie->libelle ?: $choisie->annee_campagne) : null,
+            'resume' => 'résident(s)',
+            'precisions' => implode(' · ', array_filter([
+                $toutes ? 'Toutes les campagnes' : null,
+                $filtres['residence'] ? $nom('cites', $filtres['residence']) : null,
+                $filtres['batiment'] ? $nom('batiments', $filtres['batiment']) : null,
+                $filtres['type'] ? 'Type de chambre : '.$nom('types', $filtres['type']) : null,
+                $filtres['genre'] ? 'Genre : '.$nom('genres', $filtres['genre']) : null,
+                $filtres['volet'] ? 'Type de demande : '.$nom('volets', $filtres['volet']) : null,
+                $filtres['niveau'] ? 'Niveau : '.$nom('niveaux', $filtres['niveau']) : null,
+                $filtres['filiere'] ? 'Filière : '.$nom('filieres', $filtres['filiere']) : null,
+                $filtres['boursier'] ? $nom('bourses', $filtres['boursier']) : null,
+                $filtres['contrat'] ? $nom('contrats', $filtres['contrat']) : null,
+                $filtres['recherche'] !== '' ? 'Recherche « '.$filtres['recherche'].' »' : null,
+            ])),
+            'entetes' => ['N°', ...$entetes],
+            'lignes' => array_map(fn (array $ligne, int $index) => [$index + 1, ...$ligne], $lignes, array_keys($lignes)),
+            'par_page' => 25,
+            'largeurs' => $toutes ? [4, 8, 12, 8, 5, 8, 6, 8, 8, 8, 7, 7, 11] : [4, 14, 9, 6, 9, 7, 9, 9, 9, 7, 7, 10],
+            'vide' => 'Aucun résident pour les filtres sélectionnés.',
+            'pied' => 'Étudiants résidents ; logement et contrat de l’affectation en cours à la date d’édition.',
         ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
     }
 

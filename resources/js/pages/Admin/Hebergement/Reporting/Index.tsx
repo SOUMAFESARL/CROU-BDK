@@ -24,6 +24,7 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { DISPOSITIONS, KpiGroupes, type Disposition } from '@/components/reporting/kpi-groupes';
 import { ListeChambres, type ChambresProps } from '@/components/reporting/liste-chambres';
 import { ListeDemandes, type DemandesProps } from '@/components/reporting/liste-demandes';
+import { ListeResidents, type ResidentsProps } from '@/components/reporting/liste-residents';
 import { ChoixCampagne, type CampagneOption } from '@/components/paiements/shared';
 import { nombre, ReportChartCard, type ReportTable } from '@/components/reporting/report-charts';
 import { PageHeader } from '@/components/ui/page-header';
@@ -48,9 +49,9 @@ type ReportingProps = {
     module: string;
     modules: { key: string; label: string; href: string }[];
     reports: { title: string; sections: Section[] }[];
-    /** `campagne` : campagne affichée (module campagnes) — identifiant ou `toutes` ; null pour les autres modules. */
+    /** `campagne` : campagne affichée (campagnes, résidents) — identifiant ou `toutes` ; null pour les autres modules. */
     filters: { periode: Periode; debut: string; fin: string; cite: string | null; campagne: string | null };
-    /** Choix « Campagne affichée » du module campagnes (vide pour les autres). */
+    /** Choix « Campagne affichée » des modules campagnes et résidents (vide pour les autres). */
     campagnes: CampagneOption[];
     cites: { id: string; name: string }[];
     synthese: string;
@@ -58,6 +59,8 @@ type ReportingProps = {
     chambres: ChambresProps | null;
     /** Onglet « Détail des demandes » des campagnes et admissions (null pour les autres modules). */
     demandes: DemandesProps | null;
+    /** Onglet « Détail des résidents » des résidents et contrats (null pour les autres modules). */
+    residents: ResidentsProps | null;
     canExport: boolean;
     generatedAt: string;
 };
@@ -73,7 +76,7 @@ const MODULES: Record<string, { icon: LucideIcon; description: string }> = {
     'parc-immobilier': { icon: Building2, description: 'Capacité, occupation, places libres et comparatif des cités.' },
     equipements: { icon: Package, description: 'Stock central, seuils d’alerte, entrées et sorties.' },
     campagnes: { icon: ClipboardList, description: 'Dossiers déposés, parcours, niveaux et taux de satisfaction.' },
-    residents: { icon: Users, description: 'Résidents actifs, nouvelles affectations et contrats approuvés.' },
+    residents: { icon: Users, description: 'Résidents logés, hommes et femmes, logements et contrats approuvés.' },
     'entree-logement': { icon: KeyRound, description: 'Notifications envoyées et rendez-vous d’entrée.' },
     'vie-cite': { icon: BedDouble, description: 'Maintenance, discipline et annonces.' },
     departs: { icon: DoorOpen, description: 'Demandes de sortie, états des lieux et décomptes.' },
@@ -100,7 +103,7 @@ function ongletInitial(onglets: string[]) {
     return demande && onglets.includes(demande) ? demande : 'overview';
 }
 
-export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, generatedAt }: ReportingProps) {
+export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, residents, generatedAt }: ReportingProps) {
     const { errors } = usePage<SharedProps>().props;
     const courant = modules.find((item) => item.key === module);
     const titre = courant?.label ?? 'Statistiques par module';
@@ -116,8 +119,8 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                 <PageHeader
                     title={titre}
                     aside={
-                        // Campagnes et admissions : campagne affichée, à l’opposé du titre (même choix que les pages de paiements).
-                        module === 'campagnes' && campagnes.length > 0 && filters.campagne ? (
+                        // Campagnes et admissions, résidents et contrats : campagne affichée, à l’opposé du titre (même choix que les pages de paiements).
+                        (module === 'campagnes' || module === 'residents') && campagnes.length > 0 && filters.campagne ? (
                             <ChoixCampagne
                                 campagnes={campagnes}
                                 valeur={filters.campagne}
@@ -161,6 +164,8 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                                                 <ListeChambres chambres={chambres} />
                                             ) : section.tab === 'demandes' && demandes && filters.campagne ? (
                                                 <ListeDemandes demandes={demandes} campagne={filters.campagne} />
+                                            ) : section.tab === 'residents' && residents && filters.campagne ? (
+                                                <ListeResidents residents={residents} campagne={filters.campagne} />
                                             ) : (
                                                 <SectionRapport section={section} detail />
                                             )}
@@ -175,7 +180,9 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
 
                             <p className="text-xs text-muted">
                                 Rapport généré le {generatedAt}.{' '}
-                                {filters.campagne
+                                {module === 'residents'
+                                    ? 'Étudiants résidents de la campagne affichée ; logement et contrat de l’affectation en cours, à la date du jour.'
+                                    : filters.campagne
                                     ? 'Dossiers de la campagne affichée (hors brouillons) ; états à la date du jour.'
                                     : `Mouvements du ${dateFr(filters.debut)} au ${dateFr(filters.fin)} ; états et soldes à la date du jour.`}
                             </p>

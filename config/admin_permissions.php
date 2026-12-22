@@ -245,6 +245,9 @@ return [
         // Exports de la liste des demandes : mêmes droits que la page (le contrôleur vérifie l'accès au module campagnes).
         'admin.hebergement.reporting.demandes.excel' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.demandes.pdf' => 'hebergement.reporting.view',
+        // Exports de la liste des résidents : mêmes droits que la page (le contrôleur vérifie l'accès au module résidents).
+        'admin.hebergement.reporting.residents.excel' => 'hebergement.reporting.view',
+        'admin.hebergement.reporting.residents.pdf' => 'hebergement.reporting.view',
         'admin.hebergement.residents_contrat.admission' => 'hebergement.residents.view',
         'admin.hebergement.residents_contrat.commission_pv_pdf' => AdmissionPermissions::slug('commission', 'view'),
         'admin.hebergement.residents_contrat.attribution' => 'hebergement.residents.attribuer',

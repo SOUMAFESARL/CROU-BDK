@@ -138,8 +138,23 @@ const TRIGGER_PERIODE =
 const BOUTON_NAV =
     'inline-flex size-10 shrink-0 items-center justify-center rounded-brand border border-primary bg-white text-primary hover:bg-soft disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-300 disabled:hover:bg-white';
 
-/** Période de dépôt : type puis canevas précis, avec navigation précédent / suivant (modèle du tableau de bord). */
-function PeriodeDepot({ depot, repere, reperes, onChange }: { depot: string; repere: string; reperes: { value: string; label: string }[]; onChange: (depot: string, repere?: string) => void }) {
+/**
+ * Période de dépôt (ou d'entrée, liste des résidents) : type puis canevas précis, avec navigation précédent / suivant
+ * (modèle du tableau de bord).
+ */
+export function PeriodeDepot({
+    depot,
+    repere,
+    reperes,
+    onChange,
+    libelle = 'Période de dépôt',
+}: {
+    depot: string;
+    repere: string;
+    reperes: { value: string; label: string }[];
+    onChange: (depot: string, repere?: string) => void;
+    libelle?: string;
+}) {
     const index = reperes.findIndex((option) => option.value === repere);
     // La liste va du plus récent au plus ancien : « précédent » descend dans la liste.
     const precedent = index >= 0 ? reperes[index + 1] : undefined;
@@ -148,7 +163,7 @@ function PeriodeDepot({ depot, repere, reperes, onChange }: { depot: string; rep
     return (
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <Select value={depot || 'toutes'} onValueChange={(value) => onChange(value === 'toutes' ? '' : value)}>
-                <SelectTrigger aria-label="Période de dépôt" className={TRIGGER_PERIODE}>
+                <SelectTrigger aria-label={libelle} className={TRIGGER_PERIODE}>
                     <span className="flex items-center gap-2">
                         <CalendarDays {...ICON} className="text-primary" />
                         <SelectValue />

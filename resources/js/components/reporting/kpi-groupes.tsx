@@ -1,4 +1,4 @@
-import { Building, Building2, DoorOpen, FilePlus2, FileText, RotateCcw, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Building, Building2, DoorOpen, FilePlus2, FileText, RotateCcw, ShieldCheck, UserPlus, Users, type LucideIcon } from 'lucide-react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { nombre } from '@/components/reporting/report-charts';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
@@ -195,6 +195,55 @@ export const DISPOSITIONS: Record<string, Disposition> = {
                         valeur: 'Délai moyen de réponse (j)',
                         tone: 'blue',
                         detail: () => 'En moyenne, du dépôt au traitement',
+                    },
+                ],
+            },
+        ],
+    },
+    // Même modèle que les campagnes, sur les seuls étudiants résidents (voir HousingReportingService::residents).
+    residents: {
+        titreContexte: 'Résidents logés',
+        contexte: [
+            { cle: 'Résidents', icon: Users },
+            { cle: 'Nouveaux résidents', icon: UserPlus },
+            { cle: 'Résidents réadmis', icon: RotateCcw },
+            { cle: 'Chambres occupées', icon: DoorOpen },
+        ],
+        groupes: [
+            {
+                // Une carte par catégorie (HousingReportingService::CATEGORIES_RESIDENTS), hommes et femmes côte à côte.
+                titre: 'Hommes et femmes',
+                cartes: (
+                    [
+                        ['Résidents', 'green'],
+                        ['Nouveaux résidents', 'blue'],
+                        ['Résidents réadmis', 'plum'],
+                        ['Résidents boursiers', 'amber'],
+                    ] as [string, KpiTone][]
+                ).map(([cle, tone]) => ({ label: cle, valeur: cle, tone, genre: true })),
+            },
+            {
+                titre: 'Contrats de logement',
+                cartes: [
+                    {
+                        label: 'Contrats approuvés',
+                        valeur: 'Contrats approuvés',
+                        tone: 'green',
+                        pastille: { cle: 'Contrats approuvés (%)', suffixe: 'des résidents' },
+                        detail: () => 'Approuvés par le résident',
+                    },
+                    {
+                        label: 'Contrats à approuver',
+                        valeur: 'Contrats à approuver',
+                        tone: 'amber',
+                        pastille: { cle: 'Contrats à approuver (%)', suffixe: 'des résidents' },
+                        detail: () => 'Pas encore approuvés par le résident',
+                    },
+                    {
+                        label: 'Délai d’approbation',
+                        valeur: 'Délai moyen d’approbation (j)',
+                        tone: 'blue',
+                        detail: () => 'En moyenne, de l’entrée à l’approbation',
                     },
                 ],
             },

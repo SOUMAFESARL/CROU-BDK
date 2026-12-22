@@ -479,7 +479,7 @@ function StackedChart({ table }: { table: ReportTable }) {
     );
 }
 
-/** Rythme des dépôts (jour, semaine ou mois selon l'étendue) : barres, avec le total et le pic en tête. */
+/** Rythme des dépôts ou des entrées (jour, semaine ou mois selon l'étendue) : barres, avec le total et le pic en tête. */
 function TimelineChart({ table }: { table: ReportTable }) {
     const pas = table.headers[0] === 'Mois' ? 'mois' : table.headers[0] === 'Jour' ? 'jour' : 'semaine';
     const config = { total: { label: table.headers[1] ?? 'Nombre', color: SERIES[0] } } satisfies ChartConfig;
@@ -495,7 +495,8 @@ function TimelineChart({ table }: { table: ReportTable }) {
     return (
         <div className="flex flex-1 flex-col gap-2">
             <p className="text-xs text-muted">
-                <strong className="text-gray-900 tabular-nums">{nombre.format(total)}</strong> dépôts
+                {/* Unité : 2e en-tête du serveur (« Dépôts », « Entrées »). */}
+                <strong className="text-gray-900 tabular-nums">{nombre.format(total)}</strong> {(table.headers[1] ?? 'éléments').toLowerCase()}
                 {pic && pic.total > 0 && (
                     <>
                         {' '}

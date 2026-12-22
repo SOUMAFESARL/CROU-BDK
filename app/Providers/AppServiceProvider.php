@@ -72,6 +72,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(\App\Http\Services\CatalogueSanctions::class);
         // Classement de recevabilité du reporting des campagnes, calculé une fois par requête (cartes, graphique, liste).
         $this->app->scoped(\App\Services\AdmissionReportingService::class);
+        // Résidents du reporting « Résidents et contrats », lus une fois par requête (cartes, graphiques, liste).
+        $this->app->scoped(\App\Services\ResidentReportingService::class);
 
         // Enregistrement du service
         $this->app->singleton(LoyerService::class, function ($app) {

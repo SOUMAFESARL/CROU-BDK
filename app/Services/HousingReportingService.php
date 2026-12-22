@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Http\Services\DossierWorkflow;
-use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OnlinePayment, OrdreTravail, Paiement, Sanction, StudentContractApproval, TypeChambre, TypeCite, TypeEquipement, Annonce};
+use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OnlinePayment, OrdreTravail, Paiement, Sanction, TypeChambre, TypeCite, TypeEquipement, Annonce};
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use App\Models\User;
@@ -321,16 +321,21 @@ class HousingReportingService
      */
     private function rythmeDepots($query): array
     {
-        $dates = (clone $query)->selectRaw('COALESCE(date_demande, created_at) as depot')->toBase()->pluck('depot')->filter()
-            ->map(fn ($date) => Carbon::parse($date)->startOfDay())->sort()->values();
+        return $this->rythme((clone $query)->selectRaw('COALESCE(date_demande, created_at) as depot')->toBase()->pluck('depot'), 'Dépôts');
+    }
+
+    /** Rythme d'une suite de dates (`kind` timeline) : « <quoi> par jour / semaine / mois » selon l'étendue. */
+    private function rythme(\Illuminate\Support\Collection $dates, string $quoi): array
+    {
+        $dates = $dates->filter()->map(fn ($date) => Carbon::parse($date)->startOfDay())->sort()->values();
         if ($dates->isEmpty()) {
-            return ['kind' => 'timeline', 'title' => 'Dépôts par jour', 'headers' => ['Jour', 'Dépôts'], 'rows' => []];
+            return ['kind' => 'timeline', 'title' => "$quoi par jour", 'headers' => ['Jour', $quoi], 'rows' => []];
         }
         $etendue = $dates->first()->diffInDays($dates->last());
         [$pas, $titre, $entete] = match (true) {
-            $etendue <= 45 => ['day', 'Dépôts par jour', 'Jour'],
-            $etendue <= 210 => ['week', 'Dépôts par semaine', 'Semaine du'],
-            default => ['month', 'Dépôts par mois', 'Mois'],
+            $etendue <= 45 => ['day', "$quoi par jour", 'Jour'],
+            $etendue <= 210 => ['week', "$quoi par semaine", 'Semaine du'],
+            default => ['month', "$quoi par mois", 'Mois'],
         };
         $debut = fn (Carbon $date) => match ($pas) {
             'week' => $date->copy()->startOfWeek(Carbon::MONDAY),
@@ -348,7 +353,102 @@ class HousingReportingService
             $rows[] = [$cle($curseur), (int) ($totaux[$cle($curseur)] ?? 0)];
         }
 
-        return ['kind' => 'timeline', 'title' => $titre, 'headers' => [$entete, 'Dépôts'], 'rows' => $rows];
+        return ['kind' => 'timeline', 'title' => $titre, 'headers' => [$entete, $quoi], 'rows' => $rows];
+    }
+
+    /** Catégories de la carte « Hommes et femmes » des résidents : clé de métrique => résidents retenus. */
+    private const CATEGORIES_RESIDENTS = [
+        'Résidents' => null,
+        'Nouveaux résidents' => 'admission',
+        'Résidents réadmis' => 'readmission',
+        'Résidents boursiers' => 'boursier',
+    ];
+
+    /**
+     * Résidents et contrats, sur le modèle des campagnes : uniquement les étudiants résidents (ResidentReportingService)
+     * de la campagne affichée, sans limite de période. Indicateurs groupés côté React (DISPOSITIONS['residents']), puis
+     * quatre graphiques sur deux colonnes : « Résidents par cité » | « Niveaux d’étude », puis « Résidents par type de
+     * chambre » | « Entrées par jour / semaine / mois ». Onglet « Détail des résidents » (liste, filtres, exports).
+     */
+    private function residents(?string $cite, ?string $campagne): array
+    {
+        $campagne ??= self::TOUTES_CAMPAGNES;
+        $models = [\App\Models\Etudiant::class, AssignationChambre::class, Chambre::class];
+        $note = 'Étudiants résidents de la campagne affichée ; logement et contrat de leur affectation en cours.';
+
+        $section = $this->section('Vue générale', $note, $models, function () use ($cite, $campagne) {
+            $residents = app(ResidentReportingService::class)->residents($campagne)
+                ->when($cite, fn ($lignes) => $lignes->where('cite_id', $cite))->values();
+            $total = $residents->count();
+            $metrics = ['Chambres occupées' => $residents->pluck('chambre_id')->filter()->unique()->count()];
+            foreach (self::CATEGORIES_RESIDENTS as $libelle => $critere) {
+                $lot = match ($critere) {
+                    null => $residents,
+                    'boursier' => $residents->where('boursier', true),
+                    default => $residents->where('volet', $critere),
+                };
+                $metrics[$libelle] = $lot->count();
+                $metrics[$libelle.' · Hommes'] = $lot->where('sexe', 'm')->count();
+                $metrics[$libelle.' · Femmes'] = $lot->where('sexe', 'f')->count();
+                if ($inconnus = $lot->whereNull('sexe')->count()) {
+                    $metrics[$libelle.' · Non renseigné'] = $inconnus;
+                }
+            }
+            // Contrat de l'affectation en cours : approuvé par le résident (espace étudiant ou application), ou pas encore.
+            $approuves = $residents->where('contrat', 'approuve');
+            $metrics += [
+                'Contrats approuvés' => $approuves->count(), 'Contrats approuvés (%)' => $this->percent($approuves->count(), $total),
+                'Contrats à approuver' => $total - $approuves->count(), 'Contrats à approuver (%)' => $this->percent($total - $approuves->count(), $total),
+            ];
+            $delais = $approuves->filter(fn ($ligne) => $ligne['entree'] && $ligne['approbation']->gte($ligne['entree']))
+                ->map(fn ($ligne) => $ligne['entree']->copy()->startOfDay()->diffInDays($ligne['approbation']->copy()->startOfDay()));
+            $metrics['Délai moyen d’approbation (j)'] = $delais->isEmpty() ? null : round($delais->avg(), 1);
+
+            return ['metrics' => array_filter($metrics, fn ($value) => $value !== null), 'tables' => [
+                $this->parGenre($residents, 'Résidents par cité', 'Cité', fn ($ligne) => $ligne['cite'] === '—' ? 'Sans logement' : $ligne['cite']),
+                $this->parGenre($residents->sortBy(fn ($ligne) => [$ligne['niveau_ordre'] ?? PHP_INT_MAX, $ligne['niveau'] === '—' ? 1 : 0]), 'Niveaux d’étude', 'Niveau',
+                    fn ($ligne) => $ligne['niveau'] === '—' ? 'Non renseigné' : $ligne['niveau'], false),
+                $this->table('breakdown', 'Résidents par type de chambre', ['Type de chambre', 'Résidents'], $residents
+                    ->countBy(fn ($ligne) => $ligne['type'] === '—' ? 'Non renseigné' : $ligne['type'])->sortDesc()
+                    ->map(fn ($nombre, $type) => [$type, $nombre])->values()->all()),
+                $this->rythme($residents->pluck('entree'), 'Entrées'),
+            ]];
+        });
+
+        return [
+            ['tab' => 'overview'] + $section,
+            ['tab' => 'residents'] + $this->section('Détail des résidents', 'Étudiants résidents de la campagne affichée.', [], fn () => ['metrics' => [], 'tables' => []]),
+        ];
+    }
+
+    /**
+     * Barres empilées par genre (`kind` stacked) : lignes [catégorie, hommes, femmes, non renseigné], dans l'ordre des
+     * résidents reçus (ou par ordre alphabétique avec `$trier`), « Non renseigné » / « Sans logement » à la fin.
+     */
+    private function parGenre(\Illuminate\Support\Collection $residents, string $titre, string $entete, callable $categorie, bool $trier = true): array
+    {
+        $lignes = [];
+        foreach ($residents as $resident) {
+            $cle = $categorie($resident);
+            $lignes[$cle] ??= [$cle, 0, 0, 0];
+            $lignes[$cle][match ($resident['sexe']) {
+                'm' => 1,
+                'f' => 2,
+                default => 3,
+            }]++;
+        }
+        if ($trier) {
+            uksort($lignes, fn ($a, $b) => strcasecmp($a, $b));
+        }
+        foreach (['Non renseigné', 'Sans logement'] as $fin) {
+            if (isset($lignes[$fin])) {
+                $ligne = $lignes[$fin];
+                unset($lignes[$fin]);
+                $lignes[$fin] = $ligne;
+            }
+        }
+
+        return ['kind' => 'stacked', 'title' => $titre, 'headers' => [$entete, 'Hommes', 'Femmes', 'Non renseigné'], 'rows' => array_values($lignes)];
     }
 
     /** Demandes irrecevables (`RecevabiliteDemandes::classer`, liste `rejetees`) de la campagne, ou de toutes les campagnes. */
@@ -575,17 +675,7 @@ class HousingReportingService
             case 'campagnes':
                 return $this->admissions($period, $cite, $user, $campagne);
             case 'residents':
-                return [
-                    $this->section('Résidents et affectations', 'Résidents actuellement logés ; nouvelles affectations confirmées dont la date de début est dans la période.', [AssignationChambre::class, Chambre::class], function () use ($period, $cite) {
-                        $q = $this->assignments($cite);
-                        $entries = (clone $q)->where('statut', 'confirmee')->whereBetween('date_assignation', $period);
-                        return ['metrics' => ['Résidents actifs distincts' => (clone $q)->actives()->distinct()->count('etudiant_id'), 'Affectations actives' => (clone $q)->actives()->count(), 'Nouvelles affectations confirmées' => (clone $entries)->count()], 'tables' => [$this->monthly($entries, 'date_assignation', 'Entrées par mois')]];
-                    }),
-                    $this->section('Approbations des contrats', 'Approbations enregistrées dans la période. La cité est celle de l’affectation liée au contrat.', [StudentContractApproval::class, AssignationChambre::class, Chambre::class], function () use ($period, $cite) {
-                        $q = StudentContractApproval::query()->whereBetween('approved_at', $period)->when($cite, fn ($q) => $q->whereIn('assignment_id', $this->assignments($cite)->select('id_assignation')));
-                        return ['metrics' => ['Contrats approuvés' => $q->count()], 'tables' => [$this->monthly($q, 'approved_at', 'Approbations par mois')]];
-                    }),
-                ];
+                return $this->residents($cite, $campagne);
             case 'entree-logement':
                 return [
                     $this->section('Notifications', 'Messages créés dans la période, état actuel de distribution. La cité est celle de l’affectation liée au message.', [HousingEntryMessage::class, AssignationChambre::class, Chambre::class], function () use ($period, $cite) {
