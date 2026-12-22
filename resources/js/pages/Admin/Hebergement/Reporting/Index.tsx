@@ -27,6 +27,7 @@ import { ListeDemandes, type DemandesProps } from '@/components/reporting/liste-
 import { ListeResidents, type ResidentsProps } from '@/components/reporting/liste-residents';
 import { ChoixCampagne, type CampagneOption } from '@/components/paiements/shared';
 import { nombre, ReportChartCard, type ReportTable } from '@/components/reporting/report-charts';
+import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { PageHeader } from '@/components/ui/page-header';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -62,6 +63,7 @@ type ReportingProps = {
     /** Onglet « Détail des résidents » des résidents et contrats (null pour les autres modules). */
     residents: ResidentsProps | null;
     canExport: boolean;
+    exportsEquipements: ExportsListe | null;
     generatedAt: string;
 };
 
@@ -103,7 +105,7 @@ function ongletInitial(onglets: string[]) {
     return demande && onglets.includes(demande) ? demande : 'overview';
 }
 
-export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, residents, generatedAt }: ReportingProps) {
+export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, residents, exportsEquipements, generatedAt }: ReportingProps) {
     const { errors } = usePage<SharedProps>().props;
     const courant = modules.find((item) => item.key === module);
     const titre = courant?.label ?? 'Statistiques par module';
@@ -160,7 +162,16 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                                     </TabsContent>
                                     {details.map((section) => (
                                         <TabsContent key={section.title} value={section.tab ?? section.title}>
-                                            {section.tab === 'chambres' && chambres ? (
+                                            {section.tab === 'equipements' && !section.unavailable && section.tables[0] ? (
+                                                <div id="rapport-equipements" className="flex min-w-0 flex-col gap-6">
+                                                    <div className="hidden print:block">
+                                                        <h1 className="text-xl font-bold">Détail des équipements</h1>
+                                                        <p>Rapport généré le {generatedAt}. Mouvements du {dateFr(filters.debut)} au {dateFr(filters.fin)}.</p>
+                                                    </div>
+                                                    {section.tables[1] && <AffectationsParCite exports={exportsEquipements} table={section.tables[1]} />}
+                                                    <ListeEquipements exports={exportsEquipements} table={section.tables[0]} />
+                                                </div>
+                                            ) : section.tab === 'chambres' && chambres ? (
                                                 <ListeChambres chambres={chambres} />
                                             ) : section.tab === 'demandes' && demandes && filters.campagne ? (
                                                 <ListeDemandes demandes={demandes} campagne={filters.campagne} />
@@ -362,13 +373,107 @@ function SectionRapport({ section, detail = false, disposition }: { section: Sec
                     {section.tables.length > 0 && (
                         // Avec des répartitions (anneau et tableau), deux colonnes seulement, dans l'ordre du serveur : pour le parc,
                         // « Chambres par type » et « Comparatif des cités », puis « Occupation et disponibilité par cité » et « Chambres par genre ».
-                        <div className={cn('grid gap-4', !pleine && 'lg:grid-cols-2', !pleine && !repartitions && '2xl:grid-cols-3')}>
+                        <div className={cn('grid gap-4', !pleine && 'lg:grid-cols-2', section.tables.length >= 3 && !repartitions && '2xl:grid-cols-3')}>
                             {section.tables.map((table) => (
                                 <ReportChartCard key={table.title} table={detail ? { ...table, kind: 'detail' } : table} className="bg-white" />
                             ))}
                         </div>
                     )}
                 </>
+            )}
+        </section>
+    );
+}
+
+type TableauEquipementsProps = { table: ReportTable; exports: ExportsListe | null };
+
+function ExportEquipements({ liens, filtres, vide }: { liens: ExportsListe | null; filtres: Record<string, string>; vide: boolean }) {
+    if (!liens) return null;
+    const urls: ExportsListe = {};
+    for (const format of ['excel', 'pdf'] as const) {
+        const lien = liens[format];
+        if (!lien) continue;
+        const url = new URL(lien);
+        for (const [cle, valeur] of Object.entries(filtres)) {
+            if (valeur) url.searchParams.set(cle, valeur);
+        }
+        urls[format] = url.href;
+    }
+    return <div className="sm:ml-auto"><MenuExport exports={urls} vide={vide} /></div>;
+}
+
+function AffectationsParCite({ table, exports }: TableauEquipementsProps) {
+    const [cite, setCite] = useState('');
+    const [equipement, setEquipement] = useState('');
+    const options = (index: number) => [...new Set(table.rows.map((row) => String(row[index])))].sort((a, b) => a.localeCompare(b, 'fr'));
+    const lignes = table.rows.filter(([lieu, nom]) => (!cite || lieu === cite) && (!equipement || nom === equipement));
+    const totaux = table.headers.slice(2).map((_, i) => lignes.reduce((somme, row) => somme + Number(row[i + 2]), 0));
+    const champ = 'h-10 rounded-md border bg-white px-3 text-sm';
+    return (
+        <section className="min-w-0 space-y-3">
+            <h3 className="text-base font-semibold">Répartition par cité</h3>
+            <p className="text-sm text-muted-foreground">
+                Les envois et retours sont cumulés depuis le début des affectations. Les états concernent uniquement les équipements encore sur place.
+            </p>
+            <div className="flex flex-wrap gap-3 print:hidden">
+                <select aria-label="Cité" className={champ} value={cite} onChange={(e) => setCite(e.target.value)}>
+                    <option value="">Toutes les cités</option>
+                    {options(0).map((nom) => <option key={nom}>{nom}</option>)}
+                </select>
+                <select aria-label="Équipement affecté" className={champ} value={equipement} onChange={(e) => setEquipement(e.target.value)}>
+                    <option value="">Tous les équipements</option>
+                    {options(1).map((nom) => <option key={nom}>{nom}</option>)}
+                </select>
+                <ExportEquipements liens={exports} filtres={{ liste: 'affectations', residence: cite, equipement }} vide={lignes.length === 0} />
+            </div>
+            <p className="hidden print:block">{cite || 'Toutes les cités'} · {equipement || 'Tous les équipements'}</p>
+            <ReportChartCard table={{ ...table, rows: lignes.length > 1 ? [...lignes, ['Total', '', ...totaux]] : lignes }} />
+        </section>
+    );
+}
+
+function ListeEquipements({ table, exports }: TableauEquipementsProps) {
+    const [recherche, setRecherche] = useState('');
+    const [type, setType] = useState('');
+    const [etat, setEtat] = useState('');
+    const [page, setPage] = useState(1);
+    const terme = sansAccents(recherche.trim());
+    const types = [...new Set(table.rows.map((row) => String(row[1])))].sort((a, b) => a.localeCompare(b, 'fr'));
+    const lignes = table.rows.filter(([nom, categorie, , , , , , statut]) =>
+        (!type || categorie === type) && (!etat || statut === etat) && sansAccents(String(nom)).includes(terme),
+    );
+    const pages = Math.max(1, Math.ceil(lignes.length / 15));
+    const actuelle = Math.min(page, pages);
+    const champ = 'h-10 rounded-md border bg-white px-3 text-sm';
+    return (
+        <section className="space-y-4">
+            <p className="text-sm text-muted-foreground">Stock central actuel. Les entrées et sorties concernent la période du rapport.</p>
+            <div className="flex flex-wrap gap-3 print:hidden">
+                <input type="search" aria-label="Rechercher un équipement" placeholder="Rechercher un équipement" className={cn(champ, 'flex-1')}
+                    value={recherche} onChange={(e) => { setRecherche(e.target.value); setPage(1); }} />
+                <select className={champ} aria-label="Type d’équipement" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
+                    <option value="">Tous les types</option>
+                    {types.map((nom) => <option key={nom}>{nom}</option>)}
+                </select>
+                <select className={champ} aria-label="État du stock" value={etat} onChange={(e) => { setEtat(e.target.value); setPage(1); }}>
+                    <option value="">Tous les états</option>
+                    <option>Disponible</option>
+                    <option>Stock faible</option>
+                    <option>Rupture</option>
+                </select>
+                <ExportEquipements liens={exports} filtres={{ liste: 'inventaire', recherche: recherche.trim(), type, etat }} vide={lignes.length === 0} />
+            </div>
+            <ReportChartCard className="bg-white print:hidden" table={{ ...table, title: table.title + ' (' + lignes.length + ')', rows: lignes.slice((actuelle - 1) * 15, actuelle * 15) }} />
+            <div className="hidden print:block">
+                <p>{[type || 'Tous les types', etat || 'Tous les états', recherche.trim() && 'Recherche « ' + recherche.trim() + ' »'].filter(Boolean).join(' · ')}</p>
+                <ReportChartCard table={{ ...table, rows: lignes }} />
+            </div>
+            {pages > 1 && (
+                <nav aria-label="Pages des équipements" className="flex items-center justify-end gap-4 text-sm print:hidden">
+                    <button className="disabled:opacity-50" disabled={actuelle === 1} onClick={() => setPage(actuelle - 1)}>Précédent</button>
+                    <span>Page {actuelle} sur {pages}</span>
+                    <button className="disabled:opacity-50" disabled={actuelle === pages} onClick={() => setPage(actuelle + 1)}>Suivant</button>
+                </nav>
             )}
         </section>
     );

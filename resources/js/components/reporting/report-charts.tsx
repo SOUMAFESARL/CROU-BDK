@@ -11,7 +11,7 @@ export type ReportTable = {
      * `stacked` : barres empilées par genre, lignes [catégorie, hommes, femmes, non renseigné].
      * `timeline` : rythme dans le temps, lignes [`aaaa-mm-jj` ou `aaaa-mm`, nombre], périodes vides comprises.
      */
-    kind?: 'distribution' | 'breakdown' | 'monthly' | 'comparison' | 'detail' | 'pipeline' | 'stacked' | 'timeline';
+    kind?: 'pie' | 'distribution' | 'breakdown' | 'monthly' | 'comparison' | 'detail' | 'pipeline' | 'stacked' | 'timeline';
     title: string;
     headers: string[];
     rows: (string | number)[][];
@@ -149,6 +149,7 @@ function DataTable({ table }: { table: ReportTable }) {
 }
 
 function Chart({ table }: { table: ReportTable }) {
+    if (table.kind === 'pie') return <DonutChart table={table} />;
     if (table.kind === 'monthly') return <MonthlyChart table={table} />;
     if (table.kind === 'comparison') return <ComparisonChart table={table} />;
     if (table.kind === 'pipeline') return <PipelineChart table={table} />;
@@ -214,7 +215,7 @@ function MonthlyChart({ table }: { table: ReportTable }) {
 /** Répartition en anneau (≤ 6 parts) avec total au centre et légende chiffrée. */
 function DonutChart({ table }: { table: ReportTable }) {
     const total = table.rows.reduce((sum, row) => sum + Number(row[1]), 0);
-    const data = table.rows.map(([name, value], index) => ({ name: libelle(name), value: Number(value), fill: SERIES[index] }));
+    const data = table.rows.map(([name, value], index) => ({ name: libelle(name), value: Number(value), fill: SERIES[index] ?? `hsl(${(index * 137.508) % 360} 60% 44%)` }));
 
     return (
         <div className="flex flex-1 flex-col items-center gap-4 sm:flex-row">
@@ -223,17 +224,17 @@ function DonutChart({ table }: { table: ReportTable }) {
                 <ChartContainer config={{}} className="aspect-square h-full">
                     <PieChart>
                         <ChartTooltip content={<ChartTooltipContent hideLabel nameKey="name" />} />
-                        <Pie data={data} dataKey="value" nameKey="name" innerRadius="66%" outerRadius="96%" paddingAngle={data.length > 1 ? 2 : 0} cornerRadius={4} stroke="#fff" strokeWidth={2}>
+                        <Pie data={data} dataKey="value" nameKey="name" innerRadius={table.kind === 'pie' ? 0 : '66%'} outerRadius="96%" paddingAngle={data.length > 1 ? 2 : 0} cornerRadius={4} stroke="#fff" strokeWidth={2}>
                             {data.map((entry) => (
                                 <Cell key={entry.name} fill={entry.fill} />
                             ))}
                         </Pie>
                     </PieChart>
                 </ChartContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                {table.kind !== 'pie' && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                     <strong className="text-xl leading-6 font-bold text-gray-900 tabular-nums">{nombre.format(total)}</strong>
                     <small className="text-xs text-muted">au total</small>
-                </div>
+                </div>}
             </div>
             <ul className="w-full min-w-0 flex-1 space-y-2 text-sm">
                 {data.map((entry) => (

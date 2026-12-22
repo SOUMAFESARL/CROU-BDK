@@ -579,6 +579,8 @@ Route::middleware(['admin'])->group(function () {
     Route::get('/gestion-hebergement/reporting', [ReportingHebergementController::class, 'index'])
         ->name('hebergement.reporting.index');
     // Exports de l'onglet « Chambres » du parc immobilier (déclarés avant `{module}`).
+    Route::get('/gestion-hebergement/reporting/equipements/export/{format}', [ReportingHebergementController::class, 'exporterEquipements'])
+        ->whereIn('format', ['excel', 'pdf'])->name('hebergement.reporting.equipements.export');
     Route::get('/gestion-hebergement/reporting/parc-immobilier/chambres/excel', [ReportingHebergementController::class, 'chambresExcel'])
         ->name('hebergement.reporting.chambres.excel');
     Route::get('/gestion-hebergement/reporting/parc-immobilier/chambres/pdf', [ReportingHebergementController::class, 'chambresPdf'])

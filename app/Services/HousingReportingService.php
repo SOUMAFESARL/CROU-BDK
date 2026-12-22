@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Http\Services\DossierWorkflow;
-use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OnlinePayment, OrdreTravail, Paiement, Sanction, TypeChambre, TypeCite, TypeEquipement, Annonce};
+use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementAffectation, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OnlinePayment, OrdreTravail, Paiement, Sanction, TypeChambre, TypeCite, TypeEquipement, Annonce};
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use App\Models\User;
@@ -650,6 +650,32 @@ class HousingReportingService
         return $sections;
     }
 
+    private function affectationsParCite(?string $cite): array
+    {
+        $rows = EquipementAffectation::query()
+            ->when($cite, fn ($query) => $query->where('cite_id', $cite))
+            ->select(['cite_id', 'equipement_id'])
+            ->selectRaw('SUM(quantite) as envois')
+            ->selectRaw('SUM(CASE WHEN returned_at IS NOT NULL THEN quantite ELSE 0 END) as retours')
+            ->selectRaw("SUM(CASE WHEN returned_at IS NULL AND etat = 'bon' THEN quantite ELSE 0 END) as bon")
+            ->selectRaw("SUM(CASE WHEN returned_at IS NULL AND etat = 'moyen' THEN quantite ELSE 0 END) as moyen")
+            ->selectRaw("SUM(CASE WHEN returned_at IS NULL AND etat = 'defectueux' THEN quantite ELSE 0 END) as defectueux")
+            ->groupBy('cite_id', 'equipement_id')
+            ->with(['cite:id_cite,name', 'equipement:equipement_id,name'])
+            ->get()->map(function ($lot) {
+                $surPlace = (int) $lot->envois - (int) $lot->retours;
+                return [
+                    $lot->cite?->name ?? $lot->cite_id, $lot->equipement?->name ?? $lot->equipement_id,
+                    (int) $lot->envois, (int) $lot->retours, $surPlace,
+                    (int) $lot->bon, (int) $lot->moyen, (int) $lot->defectueux,
+                    $surPlace - $lot->bon - $lot->moyen - $lot->defectueux,
+                ];
+            })->sort()->values()->all();
+
+        return $this->table('detail', 'Équipements par cité',
+            ['Cité', 'Équipement', 'Envoyés', 'Retournés', 'Sur place', 'Bon état', 'État moyen', 'Défectueux', 'Autre état'], $rows);
+    }
+
     private function sections(string $module, Carbon $start, Carbon $end, ?string $cite, User $user, ?string $campagne = null): array
     {
         $period = [$start->toDateString(), $end->toDateTimeString()];
@@ -663,15 +689,56 @@ class HousingReportingService
             case 'maintenance':
                 return $this->maintenance($period, $cite, true);
             case 'equipements':
-                return [$this->section('Stock et mouvements', 'Stock central global, sans rattachement à une cité. Stock actuel ; mouvements enregistrés dans la période.', [Equipement::class, EquipementMouvement::class], function () use ($period) {
+                $overview = $this->section('Stock et mouvements', 'Stock central global, sans rattachement à une cité. Stock actuel et mouvements de la période.', [Equipement::class, EquipementMouvement::class], function () use ($period) {
                     $movements = EquipementMouvement::query();
-                    $balances = (clone $movements)->select('equipement_id')->selectRaw("SUM(CASE WHEN type = 'entry' THEN quantity WHEN type = 'exit' THEN -quantity ELSE 0 END) as balance")->groupBy('equipement_id')->pluck('balance', 'equipement_id');
-                    // Query builder deliberately avoids the stock accessor which writes to the DB.
-                    $stock = Equipement::query()->whereNull('deleted_at')->toBase()->get(['equipement_id', 'stock_initial', 'stock_actuel', 'threshold']);
-                    $quantity = fn ($row) => $row->stock_actuel ?? ($balances[$row->equipement_id] ?? $row->stock_initial ?? 0);
+                    $totals = (clone $movements)->select('equipement_id')
+                        ->selectRaw("SUM(CASE WHEN type = 'entry' THEN quantity WHEN type = 'exit' THEN -quantity ELSE 0 END) as balance")
+                        ->selectRaw("SUM(CASE WHEN type = 'entry' AND created_at BETWEEN ? AND ? THEN quantity ELSE 0 END) as entries", $period)
+                        ->selectRaw("SUM(CASE WHEN type = 'exit' AND created_at BETWEEN ? AND ? THEN quantity ELSE 0 END) as exits", $period)
+                        ->groupBy('equipement_id')->toBase()->get()->keyBy('equipement_id');
+                    $types = Schema::hasTable((new TypeEquipement)->getTable())
+                        ? TypeEquipement::query()->pluck('name', 'id_type_equipement') : collect();
+                    $stock = Equipement::query()->whereNull('deleted_at')->toBase()->get();
+                    $quantity = fn ($row) => $row->stock_actuel ?? ($totals[$row->equipement_id]->balance ?? $row->stock_initial ?? 0);
+                    $rows = $stock->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->map(function ($row) use ($quantity, $types, $totals) {
+                        $current = (float) $quantity($row);
+                        $movement = $totals->get($row->equipement_id);
+                        return [
+                            $row->name ?? $row->equipement_id, $types->get($row->type_equipement_id ?? '', 'Non renseigné'),
+                            (float) $row->stock_initial, (float) ($movement->entries ?? 0), (float) ($movement->exits ?? 0),
+                            $current, (float) $row->threshold,
+                            $current <= 0 ? 'Rupture' : ($current <= $row->threshold ? 'Stock faible' : 'Disponible'),
+                        ];
+                    })->values()->all();
                     $movements->whereBetween('created_at', $period);
-                    return ['metrics' => ['Références' => $stock->count(), 'Unités en stock' => $stock->sum($quantity), 'Références au seuil d’alerte' => $stock->filter(fn ($row) => $quantity($row) <= $row->threshold)->count(), 'Unités entrées' => (float) (clone $movements)->where('type', 'entry')->sum('quantity'), 'Unités sorties' => (float) (clone $movements)->where('type', 'exit')->sum('quantity')], 'tables' => [$this->distribution($movements, 'type', 'Mouvements de la période', ['entry' => 'Entrée', 'exit' => 'Sortie'])]];
-                })];
+                    return ['rows' => $rows, 'metrics' => ['Références' => $stock->count(), 'Unités en stock' => $stock->sum($quantity), 'Références au seuil d’alerte' => $stock->filter(fn ($row) => $quantity($row) <= $row->threshold)->count(), 'Unités entrées' => (float) (clone $movements)->where('type', 'entry')->sum('quantity'), 'Unités sorties' => (float) (clone $movements)->where('type', 'exit')->sum('quantity')], 'tables' => [$this->distribution($movements, 'type', 'Mouvements de la période', ['entry' => 'Entrée', 'exit' => 'Sortie'])]];
+                });
+                $detail = [
+                    'tab' => 'equipements', 'title' => 'Détail des équipements',
+                    'note' => 'Stock central actuel. Les entrées et sorties concernent la période sélectionnée.',
+                    'unavailable' => $overview['unavailable'], 'metrics' => [],
+                    'tables' => [$this->table('detail', 'Inventaire des équipements',
+                        ['Équipement', 'Type', 'Stock initial', 'Entrées', 'Sorties', 'Stock actuel', 'Seuil', 'État'], $overview['rows'] ?? [])],
+                ];
+                if (!$overview['unavailable']) {
+                    $overview['tables'][] = $this->table('detail', 'Disponibilités en stock central',
+                        ['Équipement', 'Type', 'Quantité disponible'],
+                        array_map(fn ($row) => [$row[0], $row[1], $row[5]], $overview['rows']));
+                    if (Schema::hasTable('equipement_affectations')) {
+                        $affectations = $this->affectationsParCite($cite);
+                        $detail['tables'][] = $affectations;
+                        // La colonne « Sur place » déduit déjà les retours de chaque équipement.
+                        $parCite = collect($affectations['rows'])->groupBy(fn ($row) => $row[0])
+                            ->map(fn ($lots) => $lots->sum(fn ($row) => $row[4]))
+                            ->filter(fn ($total) => $total > 0)
+                            ->sortDesc()
+                            ->map(fn ($total, $nom) => [(string) $nom, $total])->values()->all();
+                        $overview['tables'][] = $this->table('pie', 'Stock sur place par cité',
+                            ['Cité', 'Équipements sur place'], $parCite);
+                    }
+                }
+                unset($overview['rows']);
+                return [['tab' => 'overview'] + $overview, $detail];
             case 'campagnes':
                 return $this->admissions($period, $cite, $user, $campagne);
             case 'residents':

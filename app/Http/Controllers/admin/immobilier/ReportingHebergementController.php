@@ -59,6 +59,11 @@ class ReportingHebergementController extends Controller
         return Inertia::render('Admin/Hebergement/Reporting/Index', [
             // The entry page lets users choose a module without loading every report.
             'reports' => fn () => $module === 'synthese' ? [] : array_values($service->reports($module, $debut, $fin, $citeId, $user, $campagne)),
+            'exportsEquipements' => $module === 'equipements' ? collect(['excel', 'pdf'])->mapWithKeys(fn ($format) => [
+                $format => route('admin.hebergement.reporting.equipements.export', [
+                    'format' => $format, 'debut' => $debut->toDateString(), 'fin' => $fin->toDateString(), 'cite' => $citeId,
+                ]),
+            ]) : null,
             'chambres' => function () use ($parc, $user, $request) {
                 if (!$parc) {
                     return null;
@@ -117,7 +122,7 @@ class ReportingHebergementController extends Controller
                 ];
             },
             'module' => $module,
-            'modules' => collect($modules)->map(fn ($label, $key) => [
+            'modules' => collect($modules)->except($module === 'synthese' ? ['audit', 'parametrage-herb', 'entree-logement'] : [])->map(fn ($label, $key) => [
                 'key' => $key,
                 'label' => $label,
                 'href' => route('admin.hebergement.reporting.module', ['module' => $key] + $query),
@@ -134,6 +139,64 @@ class ReportingHebergementController extends Controller
             'canExport' => (bool) $user?->hasPermission('hebergement.reporting.export'),
             'generatedAt' => now()->format('d/m/Y à H:i'),
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function exporterEquipements(Request $request, HousingReportingService $service, string $format)
+    {
+        $user = $request->user('admin');
+        abort_unless(isset($service->visibleModules($user)['equipements']), 403);
+        $filtres = $request->validate([
+            'liste' => ['required', Rule::in(['inventaire', 'affectations'])],
+            'debut' => ['required', 'date_format:Y-m-d'],
+            'fin' => ['required', 'date_format:Y-m-d', 'after_or_equal:debut'],
+            'cite' => ['nullable', 'string'],
+            'residence' => ['nullable', 'string'],
+            'equipement' => ['nullable', 'string'],
+            'recherche' => ['nullable', 'string'],
+            'type' => ['nullable', 'string'],
+            'etat' => ['nullable', 'string'],
+        ]);
+        $debut = Carbon::parse($filtres['debut'])->startOfDay();
+        $fin = Carbon::parse($filtres['fin'])->endOfDay();
+        $rapport = $service->reports('equipements', $debut, $fin, $filtres['cite'] ?? null, $user);
+        $affectations = $filtres['liste'] === 'affectations';
+        $table = $rapport['equipements']['sections'][1]['tables'][$affectations ? 1 : 0] ?? null;
+        abort_if(!$table, 404);
+
+        $colonnes = $affectations ? ['residence' => 0, 'equipement' => 1] : ['type' => 1, 'etat' => 7];
+        $normaliser = fn ($texte) => mb_strtolower(\Illuminate\Support\Str::ascii($texte));
+        $recherche = $affectations ? '' : ($filtres['recherche'] ?? '');
+        $lignes = collect($table['rows'])->filter(function ($ligne) use ($colonnes, $filtres, $normaliser, $recherche) {
+            foreach ($colonnes as $cle => $index) {
+                if (isset($filtres[$cle]) && $ligne[$index] !== $filtres[$cle]) {
+                    return false;
+                }
+            }
+            return $recherche === '' || str_contains($normaliser($ligne[0]), $normaliser($recherche));
+        })->values()->all();
+        $fichier = 'equipements-'.$filtres['liste'].'-'.now()->format('Y-m-d');
+        if ($format === 'excel') {
+            $classeur = SimpleXlsx::download($fichier.'.xlsx', 'Équipements', $table['headers'], $lignes);
+            $classeur->headers->set('Cache-Control', 'private, no-store');
+            return $classeur;
+        }
+
+        $precisions = array_intersect_key($filtres, $colonnes);
+        if ($recherche !== '') {
+            $precisions[] = 'Recherche « '.$recherche.' »';
+        }
+        if ($affectations && count($lignes) > 1) {
+            $lignes[] = ['Total', '', ...array_map(fn ($i) => array_sum(array_column($lignes, $i)), range(2, 8))];
+        }
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => $table['title'], 'campagne' => null, 'resume' => 'ligne(s)',
+            'precisions' => implode(' · ', array_filter($precisions)),
+            'entetes' => $table['headers'], 'lignes' => $lignes, 'par_page' => 25,
+            'largeurs' => $affectations ? [17, 20, 8, 9, 8, 9, 9, 11, 9] : [22, 16, 10, 9, 9, 10, 8, 16],
+            'vide' => 'Aucun équipement pour les filtres sélectionnés.',
+            'pied' => $affectations ? 'Envois et retours cumulés. Les états concernent les équipements sur place.'
+                : 'Stock central actuel. Mouvements du '.$debut->format('d/m/Y').' au '.$fin->format('d/m/Y').'.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
     }
 
     /** Identifiant de la campagne affichée, ou `toutes` (aussi quand il n'existe aucune campagne). */

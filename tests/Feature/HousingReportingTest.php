@@ -393,7 +393,7 @@ class HousingReportingTest extends TestCase
     public function test_stock_reporting_neither_writes_nor_double_counts_initial_stock(): void
     {
         Schema::create('equipement', function (Blueprint $t) {
-            $t->string('equipement_id'); $t->integer('stock_initial'); $t->integer('stock_actuel')->nullable(); $t->integer('threshold'); $t->softDeletes();
+            $t->string('equipement_id'); $t->string('name')->default('Lit'); $t->integer('stock_initial'); $t->integer('stock_actuel')->nullable(); $t->integer('threshold'); $t->softDeletes();
         });
         Schema::create('equipement_mouvement', function (Blueprint $t) {
             $t->string('equipement_id'); $t->string('type'); $t->integer('quantity'); $t->timestamps();
@@ -403,14 +403,43 @@ class HousingReportingTest extends TestCase
             ['equipement_id' => 'e1', 'type' => 'entry', 'quantity' => 10, 'created_at' => '2026-08-01'],
             ['equipement_id' => 'e1', 'type' => 'exit', 'quantity' => 3, 'created_at' => '2026-09-02'],
         ]);
+        Schema::create('equipement_affectations', function (Blueprint $t) {
+            $t->string('cite_id'); $t->string('equipement_id'); $t->integer('quantite');
+            $t->string('etat'); $t->timestamp('returned_at')->nullable();
+        });
+        foreach ([['A', 3, 'bon', null], ['A', 2, 'moyen', null], ['A', 1, 'defectueux', null],
+                  ['A', 4, 'bon', now()], ['B', 5, 'bon', null]] as [$cite, $qte, $etat, $retour]) {
+            DB::table('equipement_affectations')->insert(['cite_id' => $cite, 'equipement_id' => 'e1',
+                'quantite' => $qte, 'etat' => $etat, 'returned_at' => $retour]);
+        }
         DB::enableQueryLog();
-        $metrics = $this->report('equipements')[0]['metrics'];
+        [$overview, $detail] = $this->report('equipements');
+        $this->assertSame('overview', $overview['tab']);
+        $this->assertSame('equipements', $detail['tab']);
+        $this->assertEquals(['Lit', 'Non renseigné', 10, 0, 3, 7, 8, 'Stock faible'], $detail['tables'][0]['rows'][0]);
+        $this->assertEquals([['Lit', 'Non renseigné', 7]], $overview['tables'][1]['rows']);
+        $this->assertSame([['Cité A', 'Lit', 10, 4, 6, 3, 2, 1, 0]], $detail['tables'][1]['rows']);
+        $this->assertSame('pie', $overview['tables'][2]['kind']);
+        $this->assertSame([['Cité A', 6]], $overview['tables'][2]['rows']);
+        $global = (new HousingReportingService)->reports('equipements', now()->startOfMonth(), now(), null);
+        $this->assertSame([['Cité A', 6], ['Cité B', 5]], $global['equipements']['sections'][0]['tables'][2]['rows']);
+        $metrics = $overview['metrics'];
         $queries = DB::getQueryLog();
         $this->assertEquals(7, $metrics['Unités en stock']);
         $this->assertSame(1, $metrics['Références au seuil d’alerte']);
         $this->assertSame(3.0, $metrics['Unités sorties']);
         $this->assertNull(DB::table('equipement')->value('stock_actuel'));
         foreach ($queries as $query) $this->assertDoesNotMatchRegularExpression('/^\s*(insert|update|delete)\b/i', $query['query']);
+
+        $params = ['debut' => '2026-09-01', 'fin' => '2026-09-25'];
+        $route = 'admin.hebergement.reporting.equipements.export';
+        $excel = $this->get(route($route, $params + ['format' => 'excel', 'liste' => 'affectations', 'residence' => 'Cité B']))->assertOk();
+        $lignes = \App\Support\SimpleXlsx::read(new \Illuminate\Http\UploadedFile($excel->baseResponse->getFile()->getPathname(), 'stock.xlsx', null, null, true));
+        $this->assertSame(['Cité B'], array_column($lignes, 'Cité'));
+        foreach (['affectations', 'inventaire'] as $liste) {
+            $pdf = $this->get(route($route, $params + ['format' => 'pdf', 'liste' => $liste]))->assertOk();
+            $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        }
     }
 
     public function test_admissions_only_count_assignments_linked_to_the_selected_cohort(): void

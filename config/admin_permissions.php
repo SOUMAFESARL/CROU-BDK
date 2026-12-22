@@ -240,6 +240,7 @@ return [
         'admin.hebergement.reporting.index' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.module' => 'hebergement.reporting.view',
         // Exports de la liste des chambres : mêmes droits que la page (le contrôleur vérifie aussi l'accès au module parc).
+        'admin.hebergement.reporting.equipements.export' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.chambres.excel' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.chambres.pdf' => 'hebergement.reporting.view',
         // Exports de la liste des demandes : mêmes droits que la page (le contrôleur vérifie l'accès au module campagnes).
