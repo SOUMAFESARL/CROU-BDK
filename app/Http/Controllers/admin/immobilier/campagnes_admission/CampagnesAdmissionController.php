@@ -200,12 +200,20 @@ class CampagnesAdmissionController extends Controller
         };
         // « Toutes les demandes » garde toutes les demandes de la campagne, même après la publication des listes.
         $historiqueCampagne = $etat === 'toutes' && $campagne !== null ? (string) $campagne->getKey() : null;
-        // Filtres par sexe, filière et niveau : seulement sur l'historique d'une campagne, valeurs connues.
-        $optionsCriteres = $historiqueCampagne !== null ? $repository->filieresEtNiveauxCampagne($historiqueCampagne) : null;
+        // Filtres par sexe, filière et niveau : seulement sur l'historique d'une campagne, valeurs présentes dans ses
+        // demandes. En cascade (comme le détail des chambres du rapport Parc immobilier) : le niveau ne propose que les
+        // niveaux de la filière choisie, et un niveau d'une autre filière est abandonné ; le statut ne propose que les
+        // états des demandes de la campagne, plus celui déjà choisi (liste vide plutôt que filtre perdu).
         $genres = $historiqueCampagne !== null ? \App\Models\Genre::query()->orderBy('id')->pluck('name', 'id') : collect();
+        $optionsCriteres = null;
+        if ($historiqueCampagne !== null) {
+            $filieres = $repository->filieresEtNiveauxCampagne($historiqueCampagne)['filieres'];
+            $filtresProfil['filiere'] = in_array($filtresProfil['filiere'], array_column($filieres, 'value'), true) ? $filtresProfil['filiere'] : '';
+            $optionsCriteres = $repository->filieresEtNiveauxCampagne($historiqueCampagne, $filtresProfil['filiere']);
+        }
         $filtresProfil = [
             'genre' => $genres->has($filtresProfil['genre']) ? $filtresProfil['genre'] : '',
-            'filiere' => in_array($filtresProfil['filiere'], array_column($optionsCriteres['filieres'] ?? [], 'value'), true) ? $filtresProfil['filiere'] : '',
+            'filiere' => $filtresProfil['filiere'],
             'niveau' => in_array($filtresProfil['niveau'], array_column($optionsCriteres['niveaux'] ?? [], 'value'), true) ? $filtresProfil['niveau'] : '',
         ];
         if ($typeDemande !== '') {
@@ -311,9 +319,13 @@ class CampagnesAdmissionController extends Controller
 
                     return $genres->map(fn ($nom, $id) => ['value' => (string) $id, 'label' => (string) $nom, 'nombre' => $nombres[(string) $id] ?? 0])->values()->all();
                 })(),
-                ...$optionsCriteres,
+                'filieres' => $optionsCriteres['filieres'],
+                'niveaux' => $optionsCriteres['niveaux'],
             ] : null,
-            'etatsDossier' => collect(DossierWorkflow::LABELS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
+            // États proposés par le filtre « Statut » : sur l'historique d'une campagne, seulement ceux de ses demandes.
+            'etatsDossier' => collect(DossierWorkflow::LABELS)
+                ->when($optionsCriteres !== null, fn ($etats) => $etats->only([...$optionsCriteres['etats'], $etatDossier]))
+                ->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
             'colonnes' => ['historique' => $historique],
             // Liste des demandes : campagnes proposées dans le bandeau (libellé et année), la plus récente d'abord.
             'campagnes' => $campagnes?->map(fn (Campagne $option) => [

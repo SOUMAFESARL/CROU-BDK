@@ -1,12 +1,17 @@
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, CircleCheck, CircleX, Hourglass, type LucideIcon } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, XAxis, YAxis } from 'recharts';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
 import { cn } from '@/lib/utils';
 
 export type ReportTable = {
-    /** `breakdown` : anneau et tableau (modèle « Campagnes & admission » du tableau de bord), sur une grille de deux colonnes. */
-    kind?: 'distribution' | 'breakdown' | 'monthly' | 'comparison' | 'detail';
+    /**
+     * `breakdown` : anneau et tableau (modèle « Campagnes & admission » du tableau de bord), sur une grille de deux colonnes.
+     * `pipeline` : états d'un parcours, lignes [libellé, nombre, étape] (`instruction`, `retenus`, `ecartes`).
+     * `stacked` : barres empilées par genre, lignes [catégorie, hommes, femmes, non renseigné].
+     * `timeline` : rythme dans le temps, lignes [`aaaa-mm-jj` ou `aaaa-mm`, nombre], périodes vides comprises.
+     */
+    kind?: 'distribution' | 'breakdown' | 'monthly' | 'comparison' | 'detail' | 'pipeline' | 'stacked' | 'timeline';
     title: string;
     headers: string[];
     rows: (string | number)[][];
@@ -31,6 +36,34 @@ export function libelle(value: string | number): string {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const jourCourt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+const jourLong = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const jourSemaine = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** `aaaa-mm-jj` (ou `aaaa-mm`) → date locale, ou null si le format est inattendu. */
+function jour(value: string): Date | null {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : mois(value);
+}
+
+/**
+ * Étapes du parcours d'un dossier. Couleurs d'état (validées : daltonisme ΔE ≥ 8), toujours accompagnées d'une icône et
+ * d'un libellé : orange en instruction, vert retenus, rouge écartés.
+ */
+type Etape = 'instruction' | 'retenus' | 'ecartes';
+const ETAPES: Record<Etape, { label: string; color: string; icon: LucideIcon }> = {
+    instruction: { label: 'En instruction', color: '#E39A00', icon: Hourglass },
+    retenus: { label: 'Retenus', color: '#006400', icon: CircleCheck },
+    ecartes: { label: 'Écartés', color: '#E5484D', icon: CircleX },
+};
+
+/** Genres des barres empilées : mêmes teintes que les cartes « Hommes et femmes » (orange foncé, lisible sur blanc). */
+const GENRES = [
+    { key: 'hommes', color: '#006400' },
+    { key: 'femmes', color: '#E39A00' },
+    { key: 'non_renseigne', color: OTHER },
+] as const;
+
 /** `aaaa-mm` → date du 1er du mois, ou null si le format est inattendu. */
 function mois(value: string): Date | null {
     const match = /^(\d{4})-(\d{2})$/.exec(value);
@@ -39,6 +72,11 @@ function mois(value: string): Date | null {
 
 const cellule = (value: string | number, index: number, kind?: ReportTable['kind']) => {
     if (typeof value === 'number') return nombre.format(value);
+    if (kind === 'pipeline' && index === 2) return ETAPES[value as Etape]?.label ?? value;
+    if (kind === 'timeline' && index === 0) {
+        const date = jour(value);
+        return date ? jourLong.format(date) : value;
+    }
     if (kind === 'monthly' && index === 0) {
         const date = mois(value);
         return date ? libelle(moisLong.format(date)) : value;
@@ -113,6 +151,9 @@ function DataTable({ table }: { table: ReportTable }) {
 function Chart({ table }: { table: ReportTable }) {
     if (table.kind === 'monthly') return <MonthlyChart table={table} />;
     if (table.kind === 'comparison') return <ComparisonChart table={table} />;
+    if (table.kind === 'pipeline') return <PipelineChart table={table} />;
+    if (table.kind === 'stacked') return <StackedChart table={table} />;
+    if (table.kind === 'timeline') return <TimelineChart table={table} />;
     return table.rows.length <= SERIES.length ? <DonutChart table={table} /> : <RankingChart table={table} />;
 }
 
@@ -344,5 +385,133 @@ function ComparisonChart({ table }: { table: ReportTable }) {
                 <Bar dataKey="libres" fill="var(--color-libres)" radius={[4, 4, 0, 0]} maxBarSize={36} />
             </BarChart>
         </ChartContainer>
+    );
+}
+
+/**
+ * Parcours des dossiers : barre de synthèse des trois étapes (part de chacune), puis les états de chaque étape en barres
+ * horizontales dans l'ordre du parcours, à la même échelle (le plus grand état fait toute la largeur).
+ */
+function PipelineChart({ table }: { table: ReportTable }) {
+    const rows = table.rows.map(([name, value, etape]) => ({ name: String(name), value: Number(value), etape: (String(etape) in ETAPES ? etape : 'instruction') as Etape }));
+    const total = rows.reduce((sum, row) => sum + row.value, 0);
+    const max = Math.max(1, ...rows.map((row) => row.value));
+    const part = (value: number) => (total ? `${nombre.format(Math.round((1000 * value) / total) / 10)} %` : '—');
+    const etapes = (Object.keys(ETAPES) as Etape[])
+        .map((etape) => ({ etape, ...ETAPES[etape], rows: rows.filter((row) => row.etape === etape) }))
+        .map((groupe) => ({ ...groupe, total: groupe.rows.reduce((sum, row) => sum + row.value, 0) }))
+        .filter((groupe) => groupe.rows.length > 0);
+
+    return (
+        <div className="flex flex-1 flex-col gap-4">
+            <div>
+                <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-[4px] bg-[#F8F8F8]" role="img" aria-label={etapes.map((g) => `${g.label} : ${g.total}`).join(', ')}>
+                    {etapes.map((groupe) => (
+                        <span key={groupe.etape} className="h-full" style={{ width: `${(100 * groupe.total) / Math.max(1, total)}%`, background: groupe.color }} title={`${groupe.label} : ${nombre.format(groupe.total)} (${part(groupe.total)})`} />
+                    ))}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                    <span>
+                        <strong className="text-gray-900 tabular-nums">{nombre.format(total)}</strong> dossiers
+                    </span>
+                    {etapes.map((groupe) => (
+                        <span key={groupe.etape} className="flex items-center gap-1.5">
+                            <span className="size-2.5 rounded-sm" style={{ background: groupe.color }} />
+                            {groupe.label} <strong className="text-gray-900 tabular-nums">{nombre.format(groupe.total)}</strong> · {part(groupe.total)}
+                        </span>
+                    ))}
+                </div>
+            </div>
+            {etapes.map(({ etape, label, color, icon: Icone, rows: lignes }) => (
+                <div key={etape} className="space-y-1">
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-gray-700">
+                        <Icone size={16} strokeWidth={1.25} style={{ color }} aria-hidden />
+                        {label}
+                    </p>
+                    <ul className="space-y-0.5">
+                        {lignes.map((row) => (
+                            <li key={row.name} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] items-center gap-3 rounded-[4px] px-1 py-1 text-sm hover:bg-[#F8F8F8]" title={`${row.name} : ${nombre.format(row.value)} dossier${row.value > 1 ? 's' : ''} (${part(row.value)})`}>
+                                <span className="truncate text-gray-700">{row.name}</span>
+                                <span className="h-2.5 rounded-[4px] bg-[#F8F8F8]">
+                                    <span className="block h-full rounded-[4px]" style={{ width: `${Math.max(2, (100 * row.value) / max)}%`, background: color }} />
+                                </span>
+                                <span className="w-20 text-right tabular-nums">
+                                    <strong className="font-medium text-gray-900">{nombre.format(row.value)}</strong> <span className="text-xs text-muted">{part(row.value)}</span>
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+/** Barres horizontales empilées par genre (catégories dans l'ordre du serveur), total au bout de chaque barre. */
+function StackedChart({ table }: { table: ReportTable }) {
+    const series = GENRES.map((genre, index) => ({ ...genre, label: table.headers[index + 1] ?? genre.key }))
+        .filter((serie) => table.rows.some((row) => Number(row[GENRES.findIndex((g) => g.key === serie.key) + 1]) > 0));
+    const config = Object.fromEntries(series.map((serie) => [serie.key, { label: serie.label, color: serie.color }])) satisfies ChartConfig;
+    const data = table.rows.map(([name, hommes, femmes, non]) => ({
+        name: libelle(name),
+        hommes: Number(hommes),
+        femmes: Number(femmes),
+        non_renseigne: Number(non ?? 0),
+        total: Number(hommes) + Number(femmes) + Number(non ?? 0),
+    }));
+    const derniere = series.at(-1)?.key;
+
+    return (
+        <ChartContainer config={config} className="aspect-auto w-full" style={{ height: Math.max(180, data.length * 40 + 48) }}>
+            <BarChart data={data} layout="vertical" margin={{ left: 0, right: 40, top: 0, bottom: 0 }} barCategoryGap={8}>
+                <CartesianGrid horizontal={false} strokeDasharray="3 3" />
+                <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(value: number) => compact.format(value)} />
+                <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={120} tickFormatter={(value: string) => (value.length > 16 ? `${value.slice(0, 15)}…` : value)} />
+                <ChartTooltip cursor={{ fill: '#F8F8F8' }} content={<ChartTooltipContent indicator="dot" />} />
+                {series.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
+                {series.map((serie) => (
+                    <Bar key={serie.key} dataKey={serie.key} stackId="genre" fill={`var(--color-${serie.key})`} stroke="#fff" strokeWidth={1} radius={serie.key === derniere ? [0, 4, 4, 0] : 0} maxBarSize={22}>
+                        {serie.key === derniere && <LabelList dataKey="total" position="right" className="fill-gray-700 text-xs" formatter={(value) => nombre.format(Number(value))} />}
+                    </Bar>
+                ))}
+            </BarChart>
+        </ChartContainer>
+    );
+}
+
+/** Rythme des dépôts (jour, semaine ou mois selon l'étendue) : barres, avec le total et le pic en tête. */
+function TimelineChart({ table }: { table: ReportTable }) {
+    const pas = table.headers[0] === 'Mois' ? 'mois' : table.headers[0] === 'Jour' ? 'jour' : 'semaine';
+    const config = { total: { label: table.headers[1] ?? 'Nombre', color: SERIES[0] } } satisfies ChartConfig;
+    const data = table.rows.map(([periode, total]) => {
+        const date = jour(String(periode));
+        const court = date ? (pas === 'mois' ? libelle(moisCourt.format(date)) : jourCourt.format(date)) : String(periode);
+        const long = date ? (pas === 'mois' ? libelle(moisLong.format(date)) : pas === 'jour' ? libelle(jourLong.format(date)) : `Semaine du ${jourSemaine.format(date)}`) : String(periode);
+        return { periode: court, detail: long, total: Number(total) };
+    });
+    const total = data.reduce((sum, row) => sum + row.total, 0);
+    const pic = data.reduce((best, row) => (row.total > best.total ? row : best), data[0]);
+
+    return (
+        <div className="flex flex-1 flex-col gap-2">
+            <p className="text-xs text-muted">
+                <strong className="text-gray-900 tabular-nums">{nombre.format(total)}</strong> dépôts
+                {pic && pic.total > 0 && (
+                    <>
+                        {' '}
+                        · pic : <strong className="font-medium text-gray-900">{pic.detail}</strong> ({nombre.format(pic.total)})
+                    </>
+                )}
+            </p>
+            <ChartContainer config={config} className="aspect-auto h-60 w-full">
+                <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }} barCategoryGap={data.length > 20 ? 1 : 4}>
+                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                    <XAxis dataKey="periode" tickLine={false} axisLine={false} tickMargin={8} minTickGap={12} />
+                    <YAxis tickLine={false} axisLine={false} width={36} allowDecimals={false} tickFormatter={(value: number) => compact.format(value)} />
+                    <ChartTooltip cursor={{ fill: '#F8F8F8' }} content={<ChartTooltipContent hideIndicator labelFormatter={(_, payload) => payload?.[0]?.payload?.detail} />} />
+                    <Bar dataKey="total" fill="var(--color-total)" radius={[4, 4, 0, 0]} maxBarSize={32} />
+                </BarChart>
+            </ChartContainer>
+        </div>
     );
 }

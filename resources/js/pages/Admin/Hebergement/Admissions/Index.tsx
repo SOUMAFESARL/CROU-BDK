@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { CalendarClock, CircleCheck, CirclePlay, ListChecks, Download, Eye, FilePlus2, FileSpreadsheet, FolderOpen, GraduationCap, Info, Link2, MapPin, Printer, Search, Send, X } from 'lucide-react';
+import { BookOpen, CalendarClock, CircleCheck, CircleDot, CirclePlay, ListChecks, Download, Eye, FilePlus2, FileSpreadsheet, FileText, FolderOpen, GraduationCap, Info, Link2, MapPin, Printer, Search, Send, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DemandeDerogationDialog, LiensDerogationDialog, type ContexteDerogation } from '@/components/campagnes/demande-derogation-dialog';
 import { PvCommissionDialog } from '@/components/campagnes/pv-commission-dialog';
@@ -7,6 +7,7 @@ import { OngletsCampagnesAdmissions } from '@/components/campagnes/onglets-campa
 import { OngletsRecevables, SuiteRecevableBadge, TableauClassement, type Classement, type SuiteRecevable } from '@/components/campagnes/liste-provisoire';
 import { Badge } from '@/components/ui/badge';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
+import { BoutonFiltres, ChoixFiltre, TiroirFiltres } from '@/components/data-table/tiroir-filtres';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
@@ -156,6 +157,8 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
     /** Onglet « Liste provisoire » ouvert (admission ou réadmission), décision de la commission ou listes définitives : le classement remplace la liste des demandes. */
     const listeProvisoire = classement !== null && classement.liste !== 'demandes';
     const [recherche, setRecherche] = useState(filters.q);
+    /** Tiroir des filtres de la liste des demandes (statut, type, sexe, filière, niveau). */
+    const [tiroir, setTiroir] = useState(false);
     /** Onglet choisi (mis à jour dès le clic) ; il diffère de `classement.liste` le temps du chargement. */
     const [ongletVise, setOngletVise] = useState(classement?.liste ?? 'demandes');
     const changement = classement !== null && ongletVise !== classement.liste;
@@ -261,6 +264,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
     }, [recherche]);
 
     const filtre = filters.q !== '' || filters.etat_dossier !== '' || filters.type !== '' || filters.derogation || filters.sexe !== '' || filters.filiere !== '' || filters.niveau !== '';
+    const nombreFiltres = [filters.etat_dossier, filters.type, filters.sexe, filters.filiere, filters.niveau].filter((valeur) => valeur !== '').length;
     const vide = (valeur: string | null | undefined) => valeur || <span className="text-muted">—</span>;
 
     const colonnesTableau: DataTableColumn<Dossier>[] = [
@@ -619,82 +623,7 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                                     className="h-10"
                                 />
                             </div>
-                            <Select
-                                value={filters.etat_dossier || 'tous'}
-                                onValueChange={(valeur) => appliquer({ ...filtresCourants, etat_dossier: valeur === 'tous' ? '' : valeur })}
-                            >
-                                <SelectTrigger aria-label="Filtrer par statut de la demande" className="h-10 w-full sm:w-56">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="tous">Tous les statuts</SelectItem>
-                                    {etatsDossier.map((option) => (
-                                        <SelectItem key={option.value} value={option.value}>
-                                            {option.label}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <Select
-                                value={filters.type || 'tous'}
-                                onValueChange={(valeur) => appliquer({ ...filtresCourants, type: valeur === 'tous' ? '' : valeur })}
-                            >
-                                <SelectTrigger aria-label="Filtrer par type de demande" className="h-10 w-full sm:w-48">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="tous">Tous les types</SelectItem>
-                                    {TYPES_DEMANDE.map((option) => (
-                                        <SelectItem key={option.value} value={option.value}>
-                                            {option.label}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            {criteres && (
-                                <>
-                                    {/* Sexe : nombre de demandes de chaque sexe selon les autres filtres. */}
-                                    <Select value={filters.sexe || 'tous'} onValueChange={(valeur) => appliquer({ ...filtresCourants, sexe: valeur === 'tous' ? '' : valeur })}>
-                                        <SelectTrigger aria-label="Filtrer par sexe" className="h-10 w-full sm:w-48">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="tous">Tous les sexes ({nombre(criteres.sexes.reduce((total, option) => total + option.nombre, 0))})</SelectItem>
-                                            {criteres.sexes.map((option) => (
-                                                <SelectItem key={option.value} value={option.value}>
-                                                    {option.label} ({nombre(option.nombre)})
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <Select disabled={criteres.filieres.length === 0} value={filters.filiere || 'toutes'} onValueChange={(valeur) => appliquer({ ...filtresCourants, filiere: valeur === 'toutes' ? '' : valeur })}>
-                                        <SelectTrigger aria-label="Filtrer par filière" className="h-10 w-full sm:w-52">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="toutes">Toutes les filières</SelectItem>
-                                            {criteres.filieres.map((option) => (
-                                                <SelectItem key={option.value} value={option.value}>
-                                                    {option.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <Select disabled={criteres.niveaux.length === 0} value={filters.niveau || 'tous'} onValueChange={(valeur) => appliquer({ ...filtresCourants, niveau: valeur === 'tous' ? '' : valeur })}>
-                                        <SelectTrigger aria-label="Filtrer par niveau" className="h-10 w-full sm:w-44">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="tous">Tous les niveaux</SelectItem>
-                                            {criteres.niveaux.map((option) => (
-                                                <SelectItem key={option.value} value={option.value}>
-                                                    {option.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </>
-                            )}
+                            <BoutonFiltres actifs={nombreFiltres} onClick={() => setTiroir(true)} />
                             {filtre && (
                                 <Button
                                     variant="ghost"
@@ -738,6 +667,71 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                 )}
                 </div>
             </section>
+
+            {!listeProvisoire && (
+                <TiroirFiltres
+                    ouvert={tiroir}
+                    onOpenChange={setTiroir}
+                    sujet="Liste des demandes"
+                    actifs={nombreFiltres}
+                    onEffacer={() => appliquer({ q: recherche, etat_dossier: '' })}
+                    voir={`Voir ${nombre(dossiers.total)} demande${dossiers.total > 1 ? 's' : ''}`}
+                >
+                    <ChoixFiltre
+                        id="filtre-statut"
+                        valeur={filters.etat_dossier}
+                        onChange={(valeur) => appliquer({ ...filtresCourants, etat_dossier: valeur })}
+                        label="Statut de la demande"
+                        tous="Tous les statuts"
+                        options={etatsDossier.map((option) => ({ id: option.value, name: option.label }))}
+                        icone={CircleDot}
+                    />
+                    <ChoixFiltre
+                        id="filtre-type"
+                        valeur={filters.type}
+                        onChange={(valeur) => appliquer({ ...filtresCourants, type: valeur })}
+                        label="Type de demande"
+                        tous="Tous les types"
+                        options={TYPES_DEMANDE.map((option) => ({ id: option.value, name: option.label }))}
+                        icone={FileText}
+                    />
+                    {criteres && (
+                        <>
+                            {/* Sexe : nombre de demandes de chaque sexe selon les autres filtres. */}
+                            <ChoixFiltre
+                                id="filtre-sexe"
+                                valeur={filters.sexe}
+                                onChange={(valeur) => appliquer({ ...filtresCourants, sexe: valeur })}
+                                label="Sexe"
+                                tous={`Tous les sexes (${nombre(criteres.sexes.reduce((total, option) => total + option.nombre, 0))})`}
+                                options={criteres.sexes.map((option) => ({ id: option.value, name: `${option.label} (${nombre(option.nombre)})` }))}
+                                icone={Users}
+                            />
+                            <ChoixFiltre
+                                id="filtre-filiere"
+                                valeur={filters.filiere}
+                                onChange={(valeur) => appliquer({ ...filtresCourants, filiere: valeur })}
+                                label="Filière"
+                                tous="Toutes les filières"
+                                options={criteres.filieres.map((option) => ({ id: option.value, name: option.label }))}
+                                icone={BookOpen}
+                                disabled={criteres.filieres.length === 0}
+                            />
+                            {/* Niveau : en cascade, seulement les niveaux des demandes de la filière choisie. */}
+                            <ChoixFiltre
+                                id="filtre-niveau"
+                                valeur={filters.niveau}
+                                onChange={(valeur) => appliquer({ ...filtresCourants, niveau: valeur })}
+                                label="Niveau d’étude"
+                                tous="Tous les niveaux"
+                                options={criteres.niveaux.map((option) => ({ id: option.value, name: option.label }))}
+                                icone={GraduationCap}
+                                disabled={criteres.niveaux.length === 0}
+                            />
+                        </>
+                    )}
+                </TiroirFiltres>
+            )}
 
             {derogation && (
                 <>

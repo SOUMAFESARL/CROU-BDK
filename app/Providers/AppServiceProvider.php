@@ -70,6 +70,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Paramétrage des sanctions lu une fois par requête (ou par tâche de file d'attente).
         $this->app->scoped(\App\Http\Services\CatalogueSanctions::class);
+        // Classement de recevabilité du reporting des campagnes, calculé une fois par requête (cartes, graphique, liste).
+        $this->app->scoped(\App\Services\AdmissionReportingService::class);
 
         // Enregistrement du service
         $this->app->singleton(LoyerService::class, function ($app) {

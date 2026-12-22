@@ -183,6 +183,20 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame(2, $inconnu['dossiers']['total']);
         // Autres listes : pas de filtres par sexe, filière ou niveau.
         $this->assertNull($this->page('liste', ['etat' => 'rejetees'])['props']['criteres']);
+
+        // Cascade : avec une filière, seuls ses niveaux sont proposés ; un niveau d'une autre filière est abandonné.
+        $informatique = $page(['filiere' => '1', 'niveau' => 'L2']);
+        $this->assertSame(['L1'], array_column($informatique['criteres']['niveaux'], 'value'));
+        $this->assertSame(['1', ''], [$informatique['filters']['filiere'], $informatique['filters']['niveau']]);
+        $this->assertSame(1, $informatique['dossiers']['total']);
+        // Statut : seulement les états présents dans les demandes de la campagne, plus celui déjà choisi.
+        $etats = array_column($props['etatsDossier'], 'value');
+        $this->assertSame(DB::table('demande')->distinct()->pluck('etat_dossier')->sort()->values()->all(), collect($etats)->sort()->values()->all());
+        $absent = collect(array_keys(\App\Http\Services\DossierWorkflow::LABELS))->diff($etats)->first();
+        $choisi = $page(['etat_dossier' => $absent]);
+        $this->assertSame($absent, $choisi['filters']['etat_dossier']);
+        $this->assertContains($absent, array_column($choisi['etatsDossier'], 'value'));
+        $this->assertSame(0, $choisi['dossiers']['total']);
     }
 
     public function test_liste_des_demandes_selon_la_campagne_choisie(): void

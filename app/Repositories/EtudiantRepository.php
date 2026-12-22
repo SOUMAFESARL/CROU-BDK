@@ -308,19 +308,24 @@ class EtudiantRepository implements EtudiantRepositoryInterface
     }
 
     /**
-     * Filières et niveaux actuels saisis dans les demandes de la campagne (filtres « Filière » et « Niveau »), par nom.
+     * Valeurs présentes dans les demandes de la campagne, proposées par les filtres de « Toutes les demandes » :
+     * états du dossier (`etats`), filières et niveaux actuels saisis (par nom). En cascade : avec `$filiere`, seuls les
+     * niveaux des demandes de cette filière sont proposés.
      *
-     * @return array{filieres: list<array{value: string, label: string}>, niveaux: list<array{value: string, label: string}>}
+     * @return array{etats: list<string>, filieres: list<array{value: string, label: string}>, niveaux: list<array{value: string, label: string}>}
      */
-    public function filieresEtNiveauxCampagne(string $campagneId): array
+    public function filieresEtNiveauxCampagne(string $campagneId, string $filiere = ''): array
     {
-        $valeurs = fn (string $colonne) => $this->demandesCampagne($campagneId)->whereNotNull($colonne)->where($colonne, '!=', '')
+        $valeurs = fn (string $colonne, ?string $filiere = null) => $this->demandesCampagne($campagneId)
+            ->when($filiere !== null && $filiere !== '', fn ($query) => $query->where('filiere_code', $filiere))
+            ->whereNotNull($colonne)->where($colonne, '!=', '')
             ->distinct()->pluck($colonne)->map(fn ($valeur) => (string) $valeur)->all();
         $filieres = $valeurs('filiere_code');
-        $niveaux = $valeurs('niveau_etude_actuel_code');
+        $niveaux = $valeurs('niveau_etude_actuel_code', $filiere);
         $options = fn ($noms) => collect($noms)->map(fn ($nom, $valeur) => ['value' => (string) $valeur, 'label' => (string) ($nom ?: $valeur)])->values()->all();
 
         return [
+            'etats' => $valeurs('etat_dossier'),
             'filieres' => $filieres === [] ? [] : $options(\App\Models\Filiere::query()->whereKey($filieres)->orderBy('name')->pluck('name', 'id_filiere')),
             'niveaux' => $niveaux === [] ? [] : $options(\App\Models\NiveauEtude::query()->whereKey($niveaux)->ordonnes()->pluck('name', 'id_niveau_etude')),
         ];

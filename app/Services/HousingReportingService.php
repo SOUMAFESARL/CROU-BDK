@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Http\Services\DossierWorkflow;
-use App\Models\{ActivityLog, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OnlinePayment, OrdreTravail, Paiement, Sanction, StudentContractApproval, TypeChambre, TypeCite, TypeEquipement, Annonce};
+use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OnlinePayment, OrdreTravail, Paiement, Sanction, StudentContractApproval, TypeChambre, TypeCite, TypeEquipement, Annonce};
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use App\Models\User;
@@ -50,13 +50,20 @@ class HousingReportingService
         'audit' => 'Supervision et audit',
     ];
 
-    public function reports(string $module, Carbon $start, Carbon $end, ?string $cite, ?User $user = null): array
+    /** Valeur du choix « Campagne affichée » (module campagnes) qui retient les dossiers de toutes les campagnes. */
+    public const TOUTES_CAMPAGNES = 'toutes';
+
+    /**
+     * @param  string|null  $campagne  module campagnes : identifiant de la campagne affichée, TOUTES_CAMPAGNES, ou null
+     *                                  pour les dossiers déposés pendant la période (synthèse de direction).
+     */
+    public function reports(string $module, Carbon $start, Carbon $end, ?string $cite, ?User $user = null, ?string $campagne = null): array
     {
         $user ??= auth('admin')->user();
         $reports = [];
         foreach ($this->visibleModules($user) as $key => $title) {
             if ($module !== 'synthese' && $module !== $key) continue;
-            $reports[$key] = ['title' => $title, 'sections' => array_values(array_filter($this->sections($key, $start, $end, $cite, $user)))];
+            $reports[$key] = ['title' => $title, 'sections' => array_values(array_filter($this->sections($key, $start, $end, $cite, $user, $campagne)))];
         }
         return $reports;
     }
@@ -134,88 +141,303 @@ class HousingReportingService
         return compact('kind', 'title', 'headers', 'rows');
     }
 
-    private function admissions(array $period, ?string $cite, User $user): array
+    /**
+     * Campagnes et admissions, sur le modèle du parc immobilier : une seule vue générale, lisible sans défiler longtemps.
+     * Indicateurs groupés par thème côté React (DISPOSITIONS['campagnes'] de kpi-groupes.tsx), puis quatre graphiques sur
+     * deux colonnes : « États du dossier » | « Niveaux d’étude », puis « Attributions par type demandé » | « Dossiers par
+     * campagne » (« Dépôts par mois » quand une seule campagne est affichée). Les clés « Taux d’attribution (%) » et
+     * « Taux de réadmission (%) » sont reprises par la synthèse de direction.
+     *
+     * $campagne : la campagne choisie (tous ses dossiers, sans limite de période), TOUTES_CAMPAGNES (tous les dossiers),
+     * ou null : dossiers déposés pendant la période (synthèse de direction).
+     */
+    private function admissions(array $period, ?string $cite, User $user, ?string $campagne = null): array
     {
+        $uneCampagne = $campagne !== null && $campagne !== self::TOUTES_CAMPAGNES;
         $deposits = fn () => DemandeEtudiant::query()->where('etat_dossier', '!=', 'brouillon')
-            ->whereRaw('COALESCE(date_demande, created_at) BETWEEN ? AND ?', $period)
+            ->when($campagne === null, fn ($q) => $q->whereRaw('COALESCE(date_demande, created_at) BETWEEN ? AND ?', $period))
+            ->when($uneCampagne, fn ($q) => $q->where('campagne_id', $campagne))
             ->when($cite, fn ($q) => $q->whereIn('assignation_id', $this->assignments($cite)->select('id_assignation')));
         $eligibleStates = ['eligible', 'confirme', 'pre_attribue', 'accepte', 'attribue_definitif', 'cloture'];
+        $models = [DemandeEtudiant::class, Campagne::class, AssignationChambre::class, Chambre::class];
+        $note = 'Dossiers de la campagne affichée (ou déposés pendant la période) et leur état actuel. Le taux d’attribution porte sur les dossiers recevables ou admis.';
 
+        $section = $this->section('Vue générale', $note, $models, function () use ($deposits, $eligibleStates, $cite, $period, $user, $campagne, $uneCampagne) {
+            $query = $deposits();
+            $total = (clone $query)->count();
+            $eligible = (clone $query)->whereIn('etat_dossier', $eligibleStates)->count();
+            $rejected = (clone $query)->where('etat_dossier', 'refuse')->count();
+            $metrics = [
+                'Dossiers déposés' => $total,
+                'Dossiers recevables ou admis' => $eligible, 'Dossiers recevables ou admis (%)' => $this->percent($eligible, $total),
+                'Dossiers refusés' => $rejected, 'Dossiers refusés (%)' => $this->percent($rejected, $total),
+            ];
+            // Irrecevables : même classement que l'onglet « Demandes irrecevables » de la page Admissions (au moins un
+            // critère de la campagne non conforme, ou demande classée au-delà de la liste élargie), sur la dernière demande
+            // de chaque étudiant de la campagne affichée. Pas de sens hors du choix d'une campagne (synthèse de direction).
+            if ($campagne !== null) {
+                $irrecevables = $this->irrecevables($uneCampagne ? $campagne : null);
+                $metrics += ['Dossiers irrecevables' => $irrecevables, 'Dossiers irrecevables (%)' => $this->percent($irrecevables, $total)];
+            }
+            // Demandes d'admission ou de réadmission, recevables, non recevables (refusées) et dérogées, chacune avec ses
+            // hommes et ses femmes (« Incomplets » et « Délai de première décision » retirés à la demande du CROU).
+            $metrics += $this->genresAdmissions($query, $eligibleStates);
+
+            // Attributions définitives liées aux dossiers de la période ; délai du dépôt à la date d’affectation.
+            $assignments = $this->assignments($cite)->confirmees();
+            $attributed = (clone $query)->whereIn('assignation_id', (clone $assignments)->select('id_assignation'));
+            $attributions = (clone $attributed)->count();
+            $timeline = (clone $attributed)->joinSub($assignments->select('id_assignation', 'date_assignation'), 'assignment', 'assignment.id_assignation', '=', 'demande.assignation_id')
+                ->selectRaw('COALESCE(demande.date_demande, demande.created_at) as submitted_at, assignment.date_assignation');
+            $metrics += [
+                'Dossiers avec attribution confirmée' => $attributions,
+                'Taux d’attribution (%)' => $this->percent($attributions, $eligible),
+                'Délai moyen d’attribution (j)' => $this->meanDays(
+                    \Illuminate\Support\Facades\DB::query()->fromSub($timeline->toBase(), 'timeline'), 'submitted_at', 'date_assignation'
+                ),
+            ];
+
+            // Réclamations de la campagne affichée, ou déposées dans la période (toutes cités) ; traitée = date de traitement renseignée.
+            if ($cite === null && $user->hasPermission('hebergement.reclamations.view') && Schema::hasTable((new Reclamation)->getTable())) {
+                $claims = Reclamation::query()
+                    ->when($campagne === null, fn ($q) => $q->whereBetween('created_at', $period))
+                    ->when($uneCampagne, fn ($q) => $q->where('campagne_id', $campagne));
+                $claimsTotal = (clone $claims)->count();
+                $treated = (clone $claims)->whereNotNull('traite_at')->count();
+                $metrics += [
+                    'Réclamations déposées' => $claimsTotal, 'Réclamations traitées' => $treated,
+                    'Réclamations traitées (%)' => $this->percent($treated, $claimsTotal),
+                    'Délai moyen de réponse (j)' => $this->meanDays(clone $claims, 'created_at', 'traite_at'),
+                ];
+            }
+
+            return ['metrics' => array_filter($metrics, fn ($value) => $value !== null), 'tables' => [
+                $this->etatsParEtape($query, $campagne),
+                $this->niveauxParGenre($query),
+                $this->distribution($attributed, 'type_hebergement_souhaite', 'Attributions par type demandé', self::TYPES_HEBERGEMENT),
+                // Une seule campagne : la répartition par campagne n'aurait qu'une part, place au rythme des dépôts.
+                $uneCampagne
+                    ? $this->rythmeDepots($query)
+                    : $this->breakdown($this->distribution($query, 'campagne_id', 'Dossiers par campagne', Campagne::pluck('libelle', 'id_campagne')->all()), ['Campagne', 'Dossiers']),
+            ]];
+        });
+
+        // Onglet « Détail des demandes » (filtres, exports), comme « Détail des chambres » du parc : ses lignes sont envoyées
+        // à part (prop `demandes`, paginée, AdmissionReportingService). Seulement avec le choix d'une campagne.
         return [
-            $this->section('Dépôts et éligibilité', 'Dossiers déposés pendant la période et état actuel. Le filtre cité retient les dossiers rattachés à une affectation. Le taux d’éligibilité porte sur les dossiers recevables ou refusés.', [DemandeEtudiant::class, Campagne::class, AssignationChambre::class, Chambre::class], function () use ($deposits, $eligibleStates) {
-                $query = $deposits();
-                $total = (clone $query)->count();
-                $eligible = (clone $query)->whereIn('etat_dossier', $eligibleStates)->count();
-                $rejected = (clone $query)->where('etat_dossier', 'refuse')->count();
-                $incomplete = (clone $query)->where('etat_dossier', 'incomplet')->count();
-                $metrics = ['Dossiers déposés' => $total, 'Dossiers recevables ou admis' => $eligible,
-                    'Dossiers refusés' => $rejected, 'Dossiers incomplets' => $incomplete,
-                    'Dossiers incomplets (%)' => $this->percent($incomplete, $total),
-                    'Éligibilité parmi les dossiers statués (%)' => $this->percent($eligible, $eligible + $rejected)];
-                if (Schema::hasTable((new DossierTransition)->getTable())) {
-                    $firstDecisions = DossierTransition::query()->whereIn('nouvel_etat', ['eligible', 'refuse'])
-                        ->selectRaw('demande_id, MIN(created_at) as decision_at')->groupBy('demande_id');
-                    $timeline = (clone $query)->joinSub($firstDecisions, 'decision', 'decision.demande_id', '=', 'demande.id_demande')
-                        ->selectRaw('COALESCE(demande.date_demande, demande.created_at) as submitted_at, decision.decision_at');
-                    $metrics['Délai moyen jusqu’à la première décision (j)'] = $this->meanDays(
-                        \Illuminate\Support\Facades\DB::query()->fromSub($timeline->toBase(), 'timeline'), 'submitted_at', 'decision_at'
-                    );
-                }
-
-                return ['metrics' => array_filter($metrics, fn ($value) => $value !== null), 'tables' => [
-                    $this->distribution($query, 'etat_dossier', 'États du dossier', DossierWorkflow::LABELS),
-                    $this->distribution($query, 'campagne_id', 'Dossiers par campagne', Campagne::pluck('libelle', 'id_campagne')->all()),
-                ]];
-            }),
-            $this->section('Attributions', 'Attributions définitives liées aux dossiers de la période. Le délai va du dépôt à la date d’affectation.', [DemandeEtudiant::class, AssignationChambre::class, Chambre::class], function () use ($deposits, $eligibleStates, $cite) {
-                $query = $deposits();
-                $assignments = $this->assignments($cite)->confirmees();
-                $attributed = (clone $query)->whereIn('assignation_id', (clone $assignments)->select('id_assignation'));
-                $eligible = (clone $query)->whereIn('etat_dossier', $eligibleStates)->count();
-                $total = (clone $attributed)->count();
-                $timeline = (clone $attributed)->joinSub($assignments->select('id_assignation', 'date_assignation'), 'assignment', 'assignment.id_assignation', '=', 'demande.assignation_id')
-                    ->selectRaw('COALESCE(demande.date_demande, demande.created_at) as submitted_at, assignment.date_assignation');
-
-                return ['metrics' => array_filter([
-                    'Dossiers avec attribution confirmée' => $total,
-                    'Taux d’attribution (%)' => $this->percent($total, $eligible),
-                    'Délai moyen d’attribution (j)' => $this->meanDays(
-                        \Illuminate\Support\Facades\DB::query()->fromSub($timeline->toBase(), 'timeline'), 'submitted_at', 'date_assignation'
-                    ),
-                ], fn ($value) => $value !== null), 'tables' => [
-                    $this->distribution($attributed, 'type_hebergement_souhaite', 'Attributions par type demandé'),
-                ]];
-            }),
-            $this->section('Profils des demandeurs', 'Répartitions agrégées des dossiers déposés dans la période.', [DemandeEtudiant::class, AssignationChambre::class, Chambre::class], function () use ($deposits) {
-                $query = $deposits();
-
-                return ['metrics' => ['Dossiers boursiers' => (clone $query)->where('boursier', 1)->count()], 'tables' => [
-                    $this->distribution($query, 'niveau_etude_actuel_code', 'Niveaux d’étude'),
-                    $this->distribution($query, 'filiere_code', 'Filières'),
-                ]];
-            }),
-            $this->section('Réadmissions', 'Campagnes ouvertes exclusivement à la réadmission. Les campagnes mixtes ne sont pas classées ici car le dossier ne conserve pas son canal de dépôt.', [DemandeEtudiant::class, Campagne::class], function () use ($deposits, $eligibleStates) {
-                $query = $deposits()->whereIn('campagne_id', Campagne::where('readmission', true)->where('admission', false)->select('id_campagne'));
-                $total = (clone $query)->count();
-                $approved = (clone $query)->whereIn('etat_dossier', array_slice($eligibleStates, 1))->count();
-
-                return ['metrics' => array_filter([
-                    'Demandes de réadmission' => $total, 'Réadmissions validées' => $approved,
-                    'Taux de réadmission (%)' => $this->percent($approved, $total),
-                ], fn ($value) => $value !== null), 'tables' => [
-                    $this->distribution($query, 'etat_dossier', 'État des demandes de réadmission', DossierWorkflow::LABELS),
-                ]];
-            }),
-            $cite === null ? $this->sectionFor($user, 'hebergement.reclamations.view', 'Réclamations', 'Réclamations déposées dans la période. Une réclamation est traitée lorsque sa date de traitement est renseignée.', [Reclamation::class], function () use ($period) {
-                $query = Reclamation::whereBetween('created_at', $period);
-                $treated = (clone $query)->whereNotNull('traite_at')->count();
-
-                return ['metrics' => array_filter([
-                    'Réclamations déposées' => (clone $query)->count(), 'Réclamations traitées' => $treated,
-                    'Délai moyen de réponse (j)' => $this->meanDays(clone $query, 'created_at', 'traite_at'),
-                ], fn ($value) => $value !== null), 'tables' => [$this->distribution($query, 'statut', 'Suivi des réclamations')]];
-            }) : null,
+            ['tab' => 'overview'] + $section,
+            ...($campagne === null ? [] : [['tab' => 'demandes'] + $this->section('Détail des demandes', 'Demandes déposées (hors brouillons) de la campagne affichée.', [], fn () => ['metrics' => [], 'tables' => []])]),
         ];
+    }
+
+    /** Types d'hébergement demandés (`DemandeEtudiant::getTypeHebergementFormatteAttribute`). */
+    private const TYPES_HEBERGEMENT = [
+        'chambre_individuelle' => 'Chambre individuelle', 'chambre_partagee' => 'Chambre partagée', 'studio' => 'Studio', 'appartement' => 'Appartement',
+    ];
+
+    /**
+     * Étapes du graphique « États du dossier », dans l'ordre du parcours : en instruction, retenus, écartés. Les dossiers
+     * soumis d'une campagne prennent leur état réel (AdmissionReportingService::SOUS_ETATS), comme la page Admissions.
+     */
+    private const ETAPES_ETATS = [
+        'instruction' => ['en_examen', 'recevable', 'en_attente', 'soumis', 'en_etude', 'incomplet'],
+        'retenus' => ['eligible', 'confirme', 'pre_attribue', 'accepte', 'attribue_definitif', 'cloture'],
+        'ecartes' => ['irrecevable', 'refuse', 'annule', 'expire'],
+    ];
+
+    /**
+     * « États du dossier » en parcours (`kind` pipeline) : lignes [libellé, dossiers, étape] dans l'ordre du parcours,
+     * sans les états vides ; un état inconnu va en fin d'instruction.
+     */
+    private function etatsParEtape($query, ?string $campagne): array
+    {
+        $sousEtats = $campagne === null ? [] : app(AdmissionReportingService::class)->sousEtats($campagne);
+        $compteurs = [];
+        foreach ((clone $query)->toBase()->get(['id_demande', 'etat_dossier']) as $demande) {
+            $cle = $sousEtats[(string) $demande->id_demande] ?? ((string) $demande->etat_dossier ?: 'non_renseigne');
+            $compteurs[$cle] = ($compteurs[$cle] ?? 0) + 1;
+        }
+        $libelles = AdmissionReportingService::SOUS_ETATS + AdmissionReportingService::libellesEtats() + ['non_renseigne' => 'Non renseigné'];
+        $rows = [];
+        foreach (self::ETAPES_ETATS as $etape => $etats) {
+            foreach ($etats as $etat) {
+                if (isset($compteurs[$etat])) {
+                    $rows[] = [$libelles[$etat] ?? $etat, $compteurs[$etat], $etape];
+                    unset($compteurs[$etat]);
+                }
+            }
+            if ($etape === 'instruction') {
+                foreach ($compteurs as $etat => $total) {
+                    if (! in_array($etat, array_merge(...array_values(self::ETAPES_ETATS)), true)) {
+                        $rows[] = [$libelles[$etat] ?? $etat, $total, 'instruction'];
+                        unset($compteurs[$etat]);
+                    }
+                }
+            }
+        }
+
+        return ['kind' => 'pipeline', 'title' => 'États du dossier', 'headers' => ['État', 'Dossiers', 'Étape'], 'rows' => $rows];
+    }
+
+    /**
+     * « Niveaux d'étude » par genre (`kind` stacked) : lignes [niveau, hommes, femmes, non renseigné], dans l'ordre des
+     * niveaux (`niveau_etude.ordre`), les niveaux inconnus puis « Non renseigné » à la fin.
+     */
+    private function niveauxParGenre($query): array
+    {
+        $demandes = (clone $query)->toBase()->get(['etudiant_id', 'niveau_etude_actuel_code']);
+        $regles = app(\App\Http\Services\AttributionRules::class);
+        $sexes = \App\Models\Genre::query()->pluck('name', 'id')->map(fn ($nom) => $regles->sexeGenre($nom));
+        $genres = \App\Models\Etudiant::withTrashed()->whereIn('id_etudiant', $demandes->pluck('etudiant_id')->filter()->unique()->values())->pluck('genre_id', 'id_etudiant');
+        $niveaux = Schema::hasTable('niveau_etude')
+            ? \App\Models\NiveauEtude::query()->whereIn('id_niveau_etude', $demandes->pluck('niveau_etude_actuel_code')->filter()->unique()->values())
+                ->orderBy('ordre')->orderBy('name')->pluck('name', 'id_niveau_etude')
+            : collect();
+        $lignes = $niveaux->mapWithKeys(fn ($nom, $code) => [(string) $code => [$nom, 0, 0, 0]])->all();
+        foreach ($demandes as $demande) {
+            $code = (string) $demande->niveau_etude_actuel_code;
+            $cle = $code === '' ? "\0" : $code;
+            $lignes[$cle] ??= [$code === '' ? 'Non renseigné' : $code, 0, 0, 0];
+            $colonne = match ($sexes[$genres[$demande->etudiant_id] ?? null] ?? null) {
+                'm' => 1,
+                'f' => 2,
+                default => 3,
+            };
+            $lignes[$cle][$colonne]++;
+        }
+        if (isset($lignes["\0"])) {
+            // « Non renseigné » en dernier.
+            $vide = $lignes["\0"];
+            unset($lignes["\0"]);
+            $lignes["\0"] = $vide;
+        }
+
+        return ['kind' => 'stacked', 'title' => 'Niveaux d’étude', 'headers' => ['Niveau', 'Hommes', 'Femmes', 'Non renseigné'], 'rows' => array_values($lignes)];
+    }
+
+    /**
+     * Rythme des dépôts de la campagne (`kind` timeline) : par jour jusqu'à 45 jours d'étendue, par semaine (lundi)
+     * jusqu'à 30 semaines, par mois au-delà ; les périodes sans dépôt valent 0 pour garder l'échelle du temps.
+     */
+    private function rythmeDepots($query): array
+    {
+        $dates = (clone $query)->selectRaw('COALESCE(date_demande, created_at) as depot')->toBase()->pluck('depot')->filter()
+            ->map(fn ($date) => Carbon::parse($date)->startOfDay())->sort()->values();
+        if ($dates->isEmpty()) {
+            return ['kind' => 'timeline', 'title' => 'Dépôts par jour', 'headers' => ['Jour', 'Dépôts'], 'rows' => []];
+        }
+        $etendue = $dates->first()->diffInDays($dates->last());
+        [$pas, $titre, $entete] = match (true) {
+            $etendue <= 45 => ['day', 'Dépôts par jour', 'Jour'],
+            $etendue <= 210 => ['week', 'Dépôts par semaine', 'Semaine du'],
+            default => ['month', 'Dépôts par mois', 'Mois'],
+        };
+        $debut = fn (Carbon $date) => match ($pas) {
+            'week' => $date->copy()->startOfWeek(Carbon::MONDAY),
+            'month' => $date->copy()->startOfMonth(),
+            default => $date->copy(),
+        };
+        $cle = fn (Carbon $date) => $pas === 'month' ? $date->format('Y-m') : $date->format('Y-m-d');
+        $totaux = $dates->countBy(fn (Carbon $date) => $cle($debut($date)));
+        $rows = [];
+        for ($curseur = $debut($dates->first()), $fin = $debut($dates->last()); $curseur->lte($fin); $curseur = match ($pas) {
+            'week' => $curseur->addWeek(),
+            'month' => $curseur->addMonthNoOverflow(),
+            default => $curseur->addDay(),
+        }) {
+            $rows[] = [$cle($curseur), (int) ($totaux[$cle($curseur)] ?? 0)];
+        }
+
+        return ['kind' => 'timeline', 'title' => $titre, 'headers' => [$entete, 'Dépôts'], 'rows' => $rows];
+    }
+
+    /** Demandes irrecevables (`RecevabiliteDemandes::classer`, liste `rejetees`) de la campagne, ou de toutes les campagnes. */
+    private function irrecevables(?string $campagneId): int
+    {
+        return count(app(AdmissionReportingService::class)->classement($campagneId ?? self::TOUTES_CAMPAGNES)['rejetees'] ?? []);
+    }
+
+    /** Catégories de la carte « Hommes et femmes » : clé de métrique => libellé. */
+    public const CATEGORIES_GENRE = [
+        'admission' => 'Demandes d’admission',
+        'readmission' => 'Demandes de réadmission',
+        'recevables' => 'Recevables',
+        'non_recevables' => 'Non recevables',
+        'deroges' => 'Dérogés',
+    ];
+
+    /**
+     * Dossiers par catégorie et par sexe : « <catégorie> », « <catégorie> · Hommes », « <catégorie> · Femmes » (et
+     * « · Non renseigné » s'il y en a), plus « Nombre de dérogations », « Réadmissions validées » et « Taux de réadmission (%) ».
+     * Le volet (admission ou réadmission) suit `CriteresCampagne::voletsDemandes`, comme les listes de demandes : celui de la
+     * campagne si elle n'en ouvre qu'un, sinon réadmission pour un ancien résident. Non recevable = refusé ; dérogé = dossier
+     * ayant une dérogation approuvée (bouton « Déroger » ou demande par dérogation). Le sexe est celui de l'étudiant.
+     */
+    private function genresAdmissions($query, array $eligibleStates): array
+    {
+        $demandes = (clone $query)->with(['campagne' => fn ($q) => $q->withTrashed()])
+            ->get(['id_demande', 'etudiant_id', 'campagne_id', 'etat_dossier']);
+        $regles = app(\App\Http\Services\AttributionRules::class);
+        $sexes = \App\Models\Genre::query()->pluck('name', 'id')->map(fn ($nom) => $regles->sexeGenre($nom));
+        $genreEtudiant = \App\Models\Etudiant::withTrashed()->whereIn('id_etudiant', $demandes->pluck('etudiant_id')->filter()->unique()->values())
+            ->pluck('genre_id', 'id_etudiant');
+        // Volets calculés campagne par campagne : voletsDemandes() rend un volet par étudiant.
+        $criteres = app(\App\Http\Services\Eligibilite\CriteresCampagne::class);
+        $volets = $demandes->groupBy('campagne_id')->map(fn ($lot) => $criteres->voletsDemandes($lot));
+        $deroges = Schema::hasTable((new AdmissionDerogation)->getTable())
+            ? AdmissionDerogation::query()->where('status', 'approved')->whereIn('demande_id', $demandes->modelKeys())
+                ->distinct()->pluck('demande_id')->map(fn ($id) => (string) $id)->flip()
+            : null;
+
+        $compteurs = [];
+        $validees = 0;
+        foreach ($demandes as $demande) {
+            $volet = $volets[$demande->campagne_id][(string) $demande->etudiant_id] ?? 'admission';
+            $categories = [$volet === 'readmission' ? 'readmission' : 'admission'];
+            if (in_array($demande->etat_dossier, $eligibleStates, true)) {
+                $categories[] = 'recevables';
+            } elseif ($demande->etat_dossier === 'refuse') {
+                $categories[] = 'non_recevables';
+            }
+            if ($deroges?->has((string) $demande->getKey())) {
+                $categories[] = 'deroges';
+            }
+            $validees += $volet === 'readmission' && in_array($demande->etat_dossier, array_slice($eligibleStates, 1), true) ? 1 : 0;
+            $sexe = match ($sexes[$genreEtudiant[$demande->etudiant_id] ?? null] ?? null) {
+                'm' => 'Hommes',
+                'f' => 'Femmes',
+                default => 'Non renseigné',
+            };
+            foreach ($categories as $categorie) {
+                $compteurs[$categorie][$sexe] = ($compteurs[$categorie][$sexe] ?? 0) + 1;
+            }
+        }
+
+        $metrics = [];
+        foreach (self::CATEGORIES_GENRE as $categorie => $libelle) {
+            if ($categorie === 'deroges' && $deroges === null) {
+                continue;
+            }
+            $parSexe = $compteurs[$categorie] ?? [];
+            $metrics[$libelle] = array_sum($parSexe);
+            $metrics[$libelle.' · Hommes'] = $parSexe['Hommes'] ?? 0;
+            $metrics[$libelle.' · Femmes'] = $parSexe['Femmes'] ?? 0;
+            if (($parSexe['Non renseigné'] ?? 0) > 0) {
+                $metrics[$libelle.' · Non renseigné'] = $parSexe['Non renseigné'];
+            }
+        }
+        if ($deroges !== null) {
+            $metrics['Nombre de dérogations'] = $metrics['Dérogés'];
+        }
+        $readmissions = $metrics['Demandes de réadmission'];
+
+        return $metrics + ['Réadmissions validées' => $validees, 'Taux de réadmission (%)' => $this->percent($validees, $readmissions)];
+    }
+
+    /** Répartition affichée en anneau et tableau (modèle « Campagnes & admission » du tableau de bord). */
+    private function breakdown(array $distribution, array $headers): array
+    {
+        return ['kind' => 'breakdown', 'headers' => $headers] + $distribution;
     }
 
     private function maintenance(array $period, ?string $cite, bool $details = false): array
@@ -328,7 +550,7 @@ class HousingReportingService
         return $sections;
     }
 
-    private function sections(string $module, Carbon $start, Carbon $end, ?string $cite, User $user): array
+    private function sections(string $module, Carbon $start, Carbon $end, ?string $cite, User $user, ?string $campagne = null): array
     {
         $period = [$start->toDateString(), $end->toDateTimeString()];
         switch ($module) {
@@ -351,7 +573,7 @@ class HousingReportingService
                     return ['metrics' => ['Références' => $stock->count(), 'Unités en stock' => $stock->sum($quantity), 'Références au seuil d’alerte' => $stock->filter(fn ($row) => $quantity($row) <= $row->threshold)->count(), 'Unités entrées' => (float) (clone $movements)->where('type', 'entry')->sum('quantity'), 'Unités sorties' => (float) (clone $movements)->where('type', 'exit')->sum('quantity')], 'tables' => [$this->distribution($movements, 'type', 'Mouvements de la période', ['entry' => 'Entrée', 'exit' => 'Sortie'])]];
                 })];
             case 'campagnes':
-                return $this->admissions($period, $cite, $user);
+                return $this->admissions($period, $cite, $user, $campagne);
             case 'residents':
                 return [
                     $this->section('Résidents et affectations', 'Résidents actuellement logés ; nouvelles affectations confirmées dont la date de début est dans la période.', [AssignationChambre::class, Chambre::class], function () use ($period, $cite) {

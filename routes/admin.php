@@ -583,6 +583,10 @@ Route::middleware(['admin'])->group(function () {
         ->name('hebergement.reporting.chambres.excel');
     Route::get('/gestion-hebergement/reporting/parc-immobilier/chambres/pdf', [ReportingHebergementController::class, 'chambresPdf'])
         ->name('hebergement.reporting.chambres.pdf');
+    Route::get('/gestion-hebergement/reporting/campagnes/demandes/excel', [ReportingHebergementController::class, 'demandesExcel'])
+        ->name('hebergement.reporting.demandes.excel');
+    Route::get('/gestion-hebergement/reporting/campagnes/demandes/pdf', [ReportingHebergementController::class, 'demandesPdf'])
+        ->name('hebergement.reporting.demandes.pdf');
     Route::get('/gestion-hebergement/reporting/{module}', [ReportingHebergementController::class, 'index'])
         ->name('hebergement.reporting.module');
 

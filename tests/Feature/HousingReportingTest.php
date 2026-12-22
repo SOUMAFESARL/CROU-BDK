@@ -11,9 +11,37 @@ use Tests\TestCase;
 
 class HousingReportingTest extends TestCase
 {
+    /** Classement de recevabilité simulé (il dépend des critères de campagne) : étudiants de la liste « irrecevables ». */
+    private array $irrecevables = [];
+
+    /** Population passée au classement, par campagne demandée. */
+    private array $populations = [];
+
+    /** Population rendue par le dépôt simulé (étudiant => sa dernière demande) ; à défaut, trois étudiants fictifs. */
+    private ?array $populationTest = null;
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->mock(\App\Repositories\EtudiantRepository::class, function ($mock) {
+            $mock->shouldReceive('getPopulationDemandes')->andReturnUsing(function (?string $campagne = null) {
+                $this->populations[] = $campagne;
+                if ($this->populationTest !== null) {
+                    return new \Illuminate\Database\Eloquent\Collection(collect($this->populationTest)->map(fn ($demande, $id) => (new \App\Models\Etudiant(['id_etudiant' => $id]))
+                        ->setRelation('derniereDemande', \App\Models\DemandeEtudiant::find($demande)))->values()->all());
+                }
+
+                return new \Illuminate\Database\Eloquent\Collection(collect(['e1' => 'c1', 'e2' => 'c1', 'e3' => 'c2'])->map(function ($campagneId, $id) {
+                    $etudiant = new \App\Models\Etudiant(['id_etudiant' => $id]);
+
+                    return $etudiant->setRelation('derniereDemande', new \App\Models\DemandeEtudiant(['campagne_id' => $campagneId]));
+                })->values()->all());
+            });
+        });
+        $this->mock(\App\Http\Services\Eligibilite\RecevabiliteDemandes::class, function ($mock) {
+            $mock->shouldReceive('classer')->andReturnUsing(fn ($population) => ['rejetees' => collect($population)
+                ->map(fn ($etudiant) => (string) $etudiant->getKey())->intersect($this->irrecevables)->values()->all()]);
+        });
         $this->actingAs(new \App\Models\User(['role_id' => 1]), 'admin');
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
@@ -34,7 +62,7 @@ class HousingReportingTest extends TestCase
         });
         Schema::create('assignation_chambres', function (Blueprint $t) {
             $t->string('id_assignation'); $t->string('chambre_id'); $t->string('etudiant_id'); $t->string('statut');
-            $t->dateTime('date_assignation'); $t->dateTime('date_fin')->nullable();
+            $t->dateTime('date_assignation'); $t->dateTime('date_fin')->nullable(); $t->string('campagne_id')->nullable();
         });
         Schema::create('type_cite', function (Blueprint $t) {
             $t->string('id_type_cite'); $t->string('name');
@@ -389,7 +417,7 @@ class HousingReportingTest extends TestCase
     {
         Schema::create('demande', function (Blueprint $t) {
             $t->string('assignation_id')->nullable(); $t->dateTime('date_demande')->nullable(); $t->timestamps();
-            $t->string('id_demande')->nullable(); $t->string('etat_dossier'); $t->string('campagne_id');
+            $t->string('id_demande')->nullable(); $t->string('etudiant_id')->nullable(); $t->string('etat_dossier'); $t->string('campagne_id');
             $t->string('niveau_etude_actuel_code'); $t->string('filiere_code')->nullable();
             $t->string('type_hebergement_souhaite')->nullable(); $t->boolean('boursier');
         });
@@ -402,12 +430,355 @@ class HousingReportingTest extends TestCase
         $this->assignment('pending', 'en_attente');
         $this->assignment('other', 'confirmee', '2026-09-01', 'r3');
         foreach (['matching', 'pending', 'other', null] as $assignment) {
-            DB::table('demande')->insert(['assignation_id' => $assignment, 'date_demande' => '2026-09-01', 'etat_dossier' => $assignment === 'matching' ? 'attribue_definitif' : 'soumis', 'campagne_id' => 'camp', 'niveau_etude_actuel_code' => 'L1', 'boursier' => false]);
+            DB::table('demande')->insert(['id_demande' => 'd-'.($assignment ?? 'aucune'), 'assignation_id' => $assignment, 'date_demande' => '2026-09-01', 'etat_dossier' => $assignment === 'matching' ? 'attribue_definitif' : 'soumis', 'campagne_id' => 'camp', 'niveau_etude_actuel_code' => 'L1', 'boursier' => false]);
         }
+        // Dérogations : une approuvée sur un dossier compté (deux fois, comptée une fois), une refusée, une hors cohorte.
+        Schema::create('admission_derogations', function (Blueprint $t) {
+            $t->string('id'); $t->string('demande_id'); $t->string('status'); $t->string('type')->default('recevabilite');
+        });
+        DB::table('admission_derogations')->insert([
+            ['id' => 'x1', 'demande_id' => 'd-matching', 'status' => 'approved', 'type' => 'recevabilite'],
+            ['id' => 'x2', 'demande_id' => 'd-matching', 'status' => 'approved', 'type' => 'integration'],
+            ['id' => 'x3', 'demande_id' => 'd-pending', 'status' => 'rejected', 'type' => 'recevabilite'],
+            ['id' => 'x4', 'demande_id' => 'd-other', 'status' => 'approved', 'type' => 'recevabilite'],
+        ]);
         $report = $this->report('campagnes');
-        $this->assertSame(2, $report[0]['metrics']['Dossiers déposés']);
-        $this->assertSame(1, $report[1]['metrics']['Dossiers avec attribution confirmée']);
-        $this->assertSame(100.0, $report[1]['metrics']['Taux d’attribution (%)']);
+        // Une seule vue générale, comme le parc immobilier : indicateurs et quatre graphiques.
+        $this->assertCount(1, $report);
+        $this->assertSame('overview', $report[0]['tab']);
+        $metrics = $report[0]['metrics'];
+        $this->assertSame(2, $metrics['Dossiers déposés']);
+        $this->assertSame(1, $metrics['Dossiers avec attribution confirmée']);
+        $this->assertSame(100.0, $metrics['Taux d’attribution (%)']);
+        $this->assertSame(50.0, $metrics['Dossiers recevables ou admis (%)']);
+        $this->assertSame(2, $metrics['Demandes d’admission']);
+        $this->assertSame(0, $metrics['Demandes de réadmission']);
+        $this->assertSame(1, $metrics['Nombre de dérogations']);
+        $this->assertArrayNotHasKey('Dossiers boursiers', $metrics);
+        $this->assertSame(
+            [['États du dossier', 'pipeline'], ['Niveaux d’étude', 'stacked'], ['Attributions par type demandé', 'distribution'], ['Dossiers par campagne', 'breakdown']],
+            array_map(fn ($table) => [$table['title'], $table['kind']], $report[0]['tables']),
+        );
+        $this->assertSame([['Campagne test', 2]], $report[0]['tables'][3]['rows']);
+        // « Attribué définitif » s'affiche « Résident » dans ce reporting.
+        $this->assertContains(['Résident', 1, 'retenus'], $report[0]['tables'][0]['rows']);
+        $this->assertSame('Résident', \App\Services\AdmissionReportingService::libellesEtats()['attribue_definitif']);
+        $this->assertSame('Ancien résident', \App\Services\AdmissionReportingService::libellesEtats()['cloture']);
+        $this->assertSame('Attribué définitif', \App\Http\Services\DossierWorkflow::LABELS['attribue_definitif']);
+    }
+
+    public function test_admissions_follow_the_selected_campaign_without_period_limit(): void
+    {
+        Schema::create('demande', function (Blueprint $t) {
+            $t->string('id_demande'); $t->string('etudiant_id')->nullable(); $t->string('assignation_id')->nullable(); $t->dateTime('date_demande')->nullable(); $t->timestamps();
+            $t->string('etat_dossier'); $t->string('campagne_id'); $t->string('niveau_etude_actuel_code');
+            $t->string('type_hebergement_souhaite')->nullable(); $t->boolean('boursier')->default(false);
+        });
+        Schema::create('campagne', function (Blueprint $t) {
+            $t->string('id_campagne'); $t->string('libelle'); $t->boolean('admission'); $t->boolean('readmission'); $t->softDeletes();
+        });
+        DB::table('campagne')->insert([
+            ['id_campagne' => 'c1', 'libelle' => 'Admission 2026', 'admission' => true, 'readmission' => false],
+            ['id_campagne' => 'c2', 'libelle' => 'Réadmission 2026', 'admission' => false, 'readmission' => true],
+        ]);
+        // c1 : un dossier hors de la période du rapport (mois en cours), un brouillon ; c2 : un dossier de la période.
+        DB::table('demande')->insert([
+            ['id_demande' => 'a', 'date_demande' => '2026-06-15', 'etat_dossier' => 'soumis', 'campagne_id' => 'c1', 'niveau_etude_actuel_code' => 'L1'],
+            ['id_demande' => 'b', 'date_demande' => '2026-09-02', 'etat_dossier' => 'refuse', 'campagne_id' => 'c1', 'niveau_etude_actuel_code' => 'L2'],
+            ['id_demande' => 'c', 'date_demande' => '2026-09-03', 'etat_dossier' => 'brouillon', 'campagne_id' => 'c1', 'niveau_etude_actuel_code' => 'L2'],
+            ['id_demande' => 'd', 'date_demande' => '2026-09-04', 'etat_dossier' => 'soumis', 'campagne_id' => 'c2', 'niveau_etude_actuel_code' => 'L3'],
+        ]);
+        $report = fn (?string $campagne) => (new HousingReportingService)
+            ->reports('campagnes', now()->startOfMonth(), now()->endOfDay(), null, null, $campagne)['campagnes']['sections'][0];
+
+        $this->irrecevables = ['e1', 'e3'];
+        $c1 = $report('c1');
+        $this->assertSame(2, $c1['metrics']['Dossiers déposés']);
+        // Irrecevables : classement de la page Admissions, sur les étudiants de la campagne affichée seulement.
+        $this->assertSame(1, $c1['metrics']['Dossiers irrecevables']);
+        $this->assertSame(50.0, $c1['metrics']['Dossiers irrecevables (%)']);
+        $this->assertSame('c1', end($this->populations));
+        $this->assertSame(2, $c1['metrics']['Demandes d’admission']);
+        $this->assertSame(0, $c1['metrics']['Demandes de réadmission']);
+        // Une seule campagne : le rythme des dépôts remplace la répartition par campagne.
+        // Étendue de 81 jours : par semaine, semaines sans dépôt comprises (lundi 15 juin → lundi 31 août).
+        $this->assertSame(['timeline', 'Dépôts par semaine', ['Semaine du', 'Dépôts']], [$c1['tables'][3]['kind'], $c1['tables'][3]['title'], $c1['tables'][3]['headers']]);
+        $rows = $c1['tables'][3]['rows'];
+        $this->assertSame([['2026-06-15', 1], ['2026-06-22', 0]], array_slice($rows, 0, 2));
+        $this->assertSame(['2026-08-31', 1], end($rows));
+        $this->assertCount(12, $rows);
+        // États dans l'ordre du parcours ; niveaux par genre (le niveau inconnu garde son code).
+        $this->assertSame([['Soumis', 1, 'instruction'], ['Refusé', 1, 'ecartes']], $c1['tables'][0]['rows']);
+        $this->assertSame(['Niveau', 'Hommes', 'Femmes', 'Non renseigné'], $c1['tables'][1]['headers']);
+        $this->assertEqualsCanonicalizing([['L1', 0, 0, 1], ['L2', 0, 0, 1]], $c1['tables'][1]['rows']);
+
+        $toutes = $report(HousingReportingService::TOUTES_CAMPAGNES);
+        $this->assertSame(3, $toutes['metrics']['Dossiers déposés']);
+        $this->assertSame(2, $toutes['metrics']['Dossiers irrecevables']);
+        $this->assertSame('Dossiers par campagne', $toutes['tables'][3]['title']);
+
+        // Sans campagne (synthèse de direction) : dossiers déposés pendant la période.
+        $this->assertSame(2, $report(null)['metrics']['Dossiers déposés']);
+        $this->assertArrayNotHasKey('Dossiers irrecevables', $report(null)['metrics']);
+    }
+
+    public function test_admissions_count_men_and_women_by_volet_decision_and_derogation(): void
+    {
+        Schema::create('demande', function (Blueprint $t) {
+            $t->string('id_demande'); $t->string('etudiant_id')->nullable(); $t->string('assignation_id')->nullable();
+            $t->dateTime('date_demande')->nullable(); $t->timestamps(); $t->string('etat_dossier'); $t->string('campagne_id');
+            $t->string('niveau_etude_actuel_code')->default('L1'); $t->string('type_hebergement_souhaite')->nullable(); $t->boolean('boursier')->default(false);
+        });
+        Schema::create('campagne', function (Blueprint $t) {
+            $t->string('id_campagne'); $t->string('libelle'); $t->boolean('admission'); $t->boolean('readmission'); $t->softDeletes();
+        });
+        Schema::create('admission_derogations', function (Blueprint $t) {
+            $t->string('id'); $t->string('demande_id'); $t->string('status');
+        });
+        // Campagne mixte : l'ancien résident (séjour hors de cette campagne) est en réadmission, les autres en admission.
+        DB::table('campagne')->insert(['id_campagne' => 'mixte', 'libelle' => 'Mixte 2026', 'admission' => true, 'readmission' => true]);
+        DB::table('genre')->insert([['id' => 1, 'name' => 'Masculin'], ['id' => 2, 'name' => 'Féminin']]);
+        DB::table('etudiants')->insert([
+            ['id_etudiant' => 'h1', 'genre_id' => 1], ['id_etudiant' => 'h2', 'genre_id' => 1],
+            ['id_etudiant' => 'f1', 'genre_id' => 2], ['id_etudiant' => 'x1', 'genre_id' => null],
+        ]);
+        DB::table('assignation_chambres')->insert(['id_assignation' => 'ancien', 'chambre_id' => 'r3', 'etudiant_id' => 'f1', 'statut' => 'terminee', 'date_assignation' => '2025-09-01', 'campagne_id' => 'avant']);
+        foreach ([['h1', 'eligible'], ['h2', 'refuse'], ['f1', 'confirme'], ['x1', 'soumis']] as [$etudiant, $etat]) {
+            DB::table('demande')->insert(['id_demande' => "d-$etudiant", 'etudiant_id' => $etudiant, 'date_demande' => '2026-09-02', 'etat_dossier' => $etat, 'campagne_id' => 'mixte']);
+        }
+        DB::table('admission_derogations')->insert([['id' => 'x', 'demande_id' => 'd-h2', 'status' => 'approved'], ['id' => 'y', 'demande_id' => 'd-f1', 'status' => 'rejected']]);
+
+        $m = (new HousingReportingService)->reports('campagnes', now()->startOfMonth(), now()->endOfDay(), null, null, 'mixte')['campagnes']['sections'][0]['metrics'];
+
+        $this->assertSame([3, 2, 0, 1], [$m['Demandes d’admission'], $m['Demandes d’admission · Hommes'], $m['Demandes d’admission · Femmes'], $m['Demandes d’admission · Non renseigné']]);
+        $this->assertSame([1, 0, 1], [$m['Demandes de réadmission'], $m['Demandes de réadmission · Hommes'], $m['Demandes de réadmission · Femmes']]);
+        $this->assertSame([2, 1, 1], [$m['Recevables'], $m['Recevables · Hommes'], $m['Recevables · Femmes']]);
+        $this->assertSame([1, 1, 0], [$m['Non recevables'], $m['Non recevables · Hommes'], $m['Non recevables · Femmes']]);
+        $this->assertSame([1, 1, 0], [$m['Dérogés'], $m['Dérogés · Hommes'], $m['Dérogés · Femmes']]);
+        $this->assertSame(1, $m['Nombre de dérogations']);
+        $this->assertSame(100.0, $m['Taux de réadmission (%)']);
+        $this->assertArrayNotHasKey('Dossiers incomplets', $m);
+        $this->assertArrayNotHasKey('Délai moyen jusqu’à la première décision (j)', $m);
+    }
+
+    /** Demandes de deux campagnes (une mixte) pour l'onglet « Détail des demandes ». */
+    private function demandesDeuxCampagnes(): void
+    {
+        Schema::create('demande', function (Blueprint $t) {
+            $t->string('id_demande'); $t->string('numero_demande')->nullable(); $t->string('etudiant_id')->nullable();
+            $t->string('assignation_id')->nullable(); $t->dateTime('date_demande')->nullable(); $t->timestamps();
+            $t->string('etat_dossier'); $t->string('campagne_id'); $t->string('niveau_etude_actuel_code')->nullable();
+            $t->string('type_hebergement_souhaite')->nullable(); $t->boolean('boursier')->nullable()->default(false); $t->string('filiere_code')->nullable();
+        });
+        Schema::create('filiere', function (Blueprint $t) {
+            $t->increments('id_filiere'); $t->string('code_filiere'); $t->string('name');
+        });
+        Schema::create('groupe_sanguins', function (Blueprint $t) {
+            $t->increments('id'); $t->string('name');
+        });
+        Schema::create('campagne', function (Blueprint $t) {
+            $t->string('id_campagne'); $t->string('libelle'); $t->string('annee_campagne')->nullable(); $t->string('statut')->default('active');
+            $t->boolean('admission'); $t->boolean('readmission'); $t->timestamps(); $t->softDeletes();
+        });
+        Schema::create('niveau_etude', function (Blueprint $t) {
+            $t->string('id_niveau_etude'); $t->string('name'); $t->integer('ordre')->default(0);
+        });
+        Schema::create('admission_derogations', function (Blueprint $t) {
+            $t->string('id'); $t->string('demande_id'); $t->string('status');
+        });
+        Schema::table('etudiants', function (Blueprint $t) {
+            $t->string('name')->nullable(); $t->string('matricule')->nullable(); $t->string('telephone1')->nullable();
+            $t->unsignedInteger('groupe_sanguin_id')->nullable();
+        });
+        DB::table('filiere')->insert([['id_filiere' => 1, 'code_filiere' => 'INFO', 'name' => 'Informatique'], ['id_filiere' => 2, 'code_filiere' => 'DRT', 'name' => 'Droit'], ['id_filiere' => 3, 'code_filiere' => 'MED', 'name' => 'Médecine']]);
+        DB::table('groupe_sanguins')->insert([['id' => 1, 'name' => 'A+'], ['id' => 7, 'name' => 'O+'], ['id' => 8, 'name' => 'O-']]);
+        DB::table('campagne')->insert([
+            ['id_campagne' => 'mixte', 'libelle' => 'Campagne 2026', 'admission' => true, 'readmission' => true, 'created_at' => '2026-01-01'],
+            ['id_campagne' => 'autre', 'libelle' => 'Campagne 2025', 'admission' => true, 'readmission' => false, 'created_at' => '2025-01-01'],
+        ]);
+        DB::table('niveau_etude')->insert([['id_niveau_etude' => 'L1', 'name' => 'Licence 1', 'ordre' => 1], ['id_niveau_etude' => 'M1', 'name' => 'Master 1', 'ordre' => 4]]);
+        DB::table('genre')->insert([['id' => 1, 'name' => 'Masculin'], ['id' => 2, 'name' => 'Féminin']]);
+        DB::table('etudiants')->insert([
+            ['id_etudiant' => 'h1', 'groupe_sanguin_id' => 7, 'genre_id' => 1, 'name' => 'KOUAME Yao', 'matricule' => 'M-001'],
+            ['id_etudiant' => 'f1', 'groupe_sanguin_id' => 1, 'genre_id' => 2, 'name' => 'KONE Awa', 'matricule' => 'M-002'],
+            ['id_etudiant' => 'x1', 'groupe_sanguin_id' => null, 'genre_id' => null, 'name' => 'BAMBA Ali', 'matricule' => 'M-003'],
+        ]);
+        // f1 est une ancienne résidente : réadmission dans la campagne mixte.
+        DB::table('assignation_chambres')->insert(['id_assignation' => 'ancien', 'chambre_id' => 'r3', 'etudiant_id' => 'f1', 'statut' => 'terminee', 'date_assignation' => '2025-09-01', 'campagne_id' => 'autre']);
+        DB::table('demande')->insert([
+            ['id_demande' => 'd1', 'filiere_code' => 1, 'numero_demande' => 'DEM-1', 'etudiant_id' => 'h1', 'date_demande' => '2026-09-01', 'etat_dossier' => 'eligible', 'campagne_id' => 'mixte', 'niveau_etude_actuel_code' => 'L1'],
+            ['id_demande' => 'd2', 'filiere_code' => 2, 'numero_demande' => 'DEM-2', 'etudiant_id' => 'f1', 'date_demande' => '2026-09-03', 'etat_dossier' => 'refuse', 'campagne_id' => 'mixte', 'niveau_etude_actuel_code' => 'M1'],
+            ['id_demande' => 'd3', 'filiere_code' => 1, 'numero_demande' => 'DEM-3', 'etudiant_id' => 'x1', 'date_demande' => '2026-09-02', 'etat_dossier' => 'soumis', 'campagne_id' => 'mixte', 'niveau_etude_actuel_code' => 'L1'],
+            ['id_demande' => 'd4', 'filiere_code' => 2, 'numero_demande' => 'DEM-4', 'etudiant_id' => 'h1', 'date_demande' => '2025-09-01', 'etat_dossier' => 'cloture', 'campagne_id' => 'autre', 'niveau_etude_actuel_code' => 'L1'],
+            ['id_demande' => 'd5', 'filiere_code' => 1, 'numero_demande' => 'DEM-5', 'etudiant_id' => 'f1', 'date_demande' => '2026-09-04', 'etat_dossier' => 'brouillon', 'campagne_id' => 'mixte', 'niveau_etude_actuel_code' => 'L1'],
+        ]);
+        DB::table('admission_derogations')->insert(['id' => 'x', 'demande_id' => 'd2', 'status' => 'approved']);
+    }
+
+    public function test_requests_tab_lists_and_filters_the_campaign_requests(): void
+    {
+        $this->demandesDeuxCampagnes();
+        $service = app(\App\Services\AdmissionReportingService::class);
+        $ids = function (array $entree, string $campagne = 'mixte') use ($service) {
+            $filtres = $service->filtresEtOptions($entree, $campagne)['filtres'];
+
+            return $service->requete($campagne, $filtres)->pluck('id_demande')->all();
+        };
+
+        // Hors brouillons, les plus récentes d'abord ; « toutes » ajoute l'autre campagne.
+        $this->assertSame(['d2', 'd3', 'd1'], $ids([]));
+        $this->assertSame(['d2', 'd3', 'd1', 'd4'], $ids([], 'toutes'));
+        $this->assertSame(['d2'], $ids(['volet' => 'readmission']));
+        $this->assertSame(['d3', 'd1'], $ids(['volet' => 'admission']));
+        $this->assertSame(['d1'], $ids(['genre' => 'hommes']));
+        $this->assertSame(['d2'], $ids(['genre' => 'femmes']));
+        $this->assertSame(['d3'], $ids(['genre' => 'non_renseigne']));
+        $this->assertSame(['d2'], $ids(['derogation' => 'oui']));
+        $this->assertSame(['d3', 'd1'], $ids(['derogation' => 'non']));
+        $this->assertSame(['d3', 'd1'], $ids(['niveau' => 'L1']));
+        $this->assertSame(['d1'], $ids(['etat' => 'eligible']));
+        $this->assertSame(['d1'], $ids(['recherche' => 'kouame']));
+        $this->assertSame(['d2'], $ids(['recherche' => 'DEM-2']));
+        // Valeur absente de la campagne (état clôturé) ou inconnue : ignorée.
+        $this->assertSame(['d2', 'd3', 'd1'], $ids(['etat' => 'cloture', 'genre' => 'autre']));
+
+        $options = $service->filtresEtOptions([], 'mixte')['options'];
+        // États présents dans la campagne seulement, dans l'ordre du parcours (DossierWorkflow::LABELS).
+        $this->assertSame(['soumis', 'eligible', 'refuse'], collect($options['etats'])->pluck('id')->all());
+        $this->assertSame(['Licence 1', 'Master 1'], collect($options['niveaux'])->pluck('name')->all());
+
+        $ligne = collect($service->lignes(\App\Models\DemandeEtudiant::whereKey('d2')->get(), auth('admin')->user()))->first();
+        $this->assertSame(['DEM-2', 'KONE Awa', 'M-002', 'Femme', 'Réadmission', 'Master 1', '03/09/2026', 'Refusé', true],
+            [$ligne['numero'], $ligne['etudiant'], $ligne['matricule'], $ligne['genre'], $ligne['volet'], $ligne['niveau'], $ligne['date'], $ligne['etat_label'], $ligne['derogation']]);
+    }
+
+    public function test_requests_can_be_filtered_by_field_blood_group_and_scholarship(): void
+    {
+        $this->demandesDeuxCampagnes();
+        $service = app(\App\Services\AdmissionReportingService::class);
+        $ids = fn (array $entree) => $service->requete('mixte', $service->filtresEtOptions($entree, 'mixte')['filtres'])->pluck('id_demande')->all();
+
+        // Choix limités aux valeurs présentes dans la campagne (ni Médecine ni O-).
+        $options = $service->filtresEtOptions([], 'mixte')['options'];
+        $this->assertSame(['Droit', 'Informatique'], $options['filieres']->pluck('name')->all());
+        $this->assertSame(['A+', 'O+'], $options['groupes_sanguins']->pluck('name')->all());
+
+        $this->assertSame(['d3', 'd1'], $ids(['filiere' => '1']));
+        $this->assertSame(['d2'], $ids(['filiere' => '2']));
+        $this->assertSame(['d1'], $ids(['groupe_sanguin' => '7']));
+        $this->assertSame(['d2'], $ids(['groupe_sanguin' => '1', 'filiere' => '2']));
+        $this->assertSame(['d2', 'd3', 'd1'], $ids(['filiere' => '3', 'groupe_sanguin' => '8'])); // absents : ignorés
+
+        // Bourse : d1 boursier ; d2 non boursier ; d3 non renseigné (compté non boursier).
+        DB::table('demande')->where('id_demande', 'd1')->update(['boursier' => true]);
+        DB::table('demande')->where('id_demande', 'd3')->update(['boursier' => null]);
+        $this->assertSame(['d1'], $ids(['boursier' => 'oui']));
+        $this->assertSame(['d2', 'd3'], $ids(['boursier' => 'non']));
+    }
+
+    public function test_requests_can_be_filtered_by_submission_period_like_the_dashboard(): void
+    {
+        $this->demandesDeuxCampagnes();
+        DB::table('demande')->where('id_demande', 'd3')->update(['date_demande' => '2026-09-25 08:00:00']); // aujourd'hui
+        $service = app(\App\Services\AdmissionReportingService::class);
+        $ids = function (array $entree, string $campagne = 'mixte') use ($service) {
+            return $service->requete($campagne, $service->filtresEtOptions($entree, $campagne)['filtres'])->pluck('id_demande')->all();
+        };
+
+        $this->assertSame(['d3'], $ids(['depot' => 'today']));
+        $this->assertSame(['d3'], $ids(['depot' => 'week']));
+        $this->assertSame(['d3', 'd2', 'd1'], $ids(['depot' => 'month']));
+        $this->assertSame(['d4'], $ids(['depot' => 'month', 'depot_repere' => '2025-09'], 'toutes'));
+        $this->assertSame(['d4'], $ids(['depot' => 'campaign', 'depot_repere' => '2025-2026'], 'toutes'));
+        // Canevas futur ou invalide : période en cours ; type inconnu : toutes les dates.
+        $this->assertSame(['d3', 'd2', 'd1'], $ids(['depot' => 'month', 'depot_repere' => '2030-01']));
+        $this->assertSame(['d3', 'd2', 'd1'], $ids(['depot' => 'siecle']));
+
+        ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions(['depot' => 'month'], 'mixte');
+        $this->assertSame('2026-09', $filtres['depot_repere']);
+        $this->assertSame(['value' => '2026-09', 'label' => 'Ce mois · Septembre 2026'], $options['reperes']->first());
+        $this->assertSame('Ce mois · Septembre 2026', $options['depot_libelle']);
+    }
+
+    public function test_submitted_requests_show_their_real_state(): void
+    {
+        $this->demandesDeuxCampagnes();
+        // d3 (soumis) : classé irrecevable par la page Admissions ; d1 validé, d2 refusé gardent leur état.
+        $this->populationTest = ['h1' => 'd1', 'f1' => 'd2', 'x1' => 'd3'];
+        $this->irrecevables = ['x1'];
+        $service = app(\App\Services\AdmissionReportingService::class);
+
+        $this->assertSame(['d3' => 'irrecevable'], $service->sousEtats('mixte'));
+        ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions(['etat' => 'irrecevable'], 'mixte');
+        $this->assertSame(['irrecevable', 'eligible', 'refuse'], collect($options['etats'])->pluck('id')->all());
+        $this->assertSame(['Irrecevable', 'Validé', 'Refusé'], collect($options['etats'])->pluck('name')->all());
+        $this->assertSame(['d3'], $service->requete('mixte', $filtres)->pluck('id_demande')->all());
+        $ligne = collect($service->lignes(\App\Models\DemandeEtudiant::whereKey('d3')->get(), auth('admin')->user(), 'mixte'))->first();
+        $this->assertSame(['irrecevable', 'Irrecevable'], [$ligne['sous_etat'], $ligne['etat_label']]);
+
+        // Graphique « États du dossier » de la vue générale : même état réel.
+        $tables = (new HousingReportingService)->reports('campagnes', now()->startOfMonth(), now()->endOfDay(), null, null, 'mixte')['campagnes']['sections'][0]['tables'];
+        $this->assertSame([['Validé', 1, 'retenus'], ['Irrecevable', 1, 'ecartes'], ['Refusé', 1, 'ecartes']], $tables[0]['rows']);
+        // Niveaux d'étude dans l'ordre des niveaux, par genre (h1 homme, f1 femme, x1 sans genre).
+        $this->assertSame([['Licence 1', 1, 0, 1], ['Master 1', 0, 1, 0]], $tables[1]['rows']);
+        // Dépôts du 1er au 3 septembre : par jour.
+        $this->assertSame([['2026-09-01', 1], ['2026-09-02', 1], ['2026-09-03', 1]], $tables[3]['rows']);
+    }
+
+    public function test_requests_tab_reloads_only_the_list_and_exports_the_same_requests(): void
+    {
+        $this->demandesDeuxCampagnes();
+        $request = \Illuminate\Http\Request::create('/admin/gestion-hebergement/reporting/campagnes', 'GET', ['campagne' => 'mixte', 'genre' => 'hommes', 'onglet' => 'demandes']);
+        $request->headers->set('X-Inertia', 'true');
+        $request->headers->set('X-Inertia-Partial-Component', 'Admin/Hebergement/Reporting/Index');
+        $request->headers->set('X-Inertia-Partial-Data', 'demandes');
+        $request->setUserResolver(fn ($guard = null) => auth('admin')->user());
+        $this->app->instance('request', $request);
+
+        $props = app()->call([app(\App\Http\Controllers\admin\immobilier\ReportingHebergementController::class), 'index'], ['request' => $request, 'module' => 'campagnes'])->getData(true)['props'];
+
+        $this->assertArrayNotHasKey('reports', $props);
+        $this->assertSame(['d1'], array_column($props['demandes']['liste']['data'], 'id'));
+        $this->assertFalse($props['demandes']['toutes']);
+        $this->assertStringContainsString('onglet=demandes', $props['demandes']['liste']['first_page_url']);
+        $this->assertStringContainsString('campagne=mixte', $props['demandes']['exports']['excel']);
+        $this->assertStringNotContainsString('depot', $props['demandes']['exports']['excel']);
+
+        $excel = $this->get($props['demandes']['exports']['excel'])->assertOk();
+        $lignes = \App\Support\SimpleXlsx::read(new \Illuminate\Http\UploadedFile($excel->baseResponse->getFile()->getPathname(), 'demandes.xlsx', null, null, true));
+        $this->assertSame(['DEM-1'], array_column($lignes, 'N° demande'));
+        $pdf = $this->get($props['demandes']['exports']['pdf'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
+    public function test_campaign_choice_defaults_to_the_active_campaign(): void
+    {
+        Schema::create('campagne', function (Blueprint $t) {
+            $t->string('id_campagne'); $t->string('libelle'); $t->string('annee_campagne')->nullable(); $t->string('statut');
+            $t->boolean('admission')->default(true); $t->boolean('readmission')->default(false); $t->timestamps(); $t->softDeletes();
+        });
+        DB::table('campagne')->insert([
+            ['id_campagne' => 'ancienne', 'libelle' => 'Ancienne', 'statut' => 'active', 'created_at' => '2025-01-01'],
+            ['id_campagne' => 'recente', 'libelle' => 'Récente', 'statut' => 'cloturee', 'created_at' => '2026-01-01'],
+        ]);
+        $props = function (array $query) {
+            $request = \Illuminate\Http\Request::create('/admin/gestion-hebergement/reporting/campagnes', 'GET', $query);
+            $request->headers->set('X-Inertia', 'true');
+            // Seuls le choix et ses options : le rapport lui-même est couvert ailleurs.
+            $request->headers->set('X-Inertia-Partial-Component', 'Admin/Hebergement/Reporting/Index');
+            $request->headers->set('X-Inertia-Partial-Data', 'filters,campagnes');
+            $request->setUserResolver(fn ($guard = null) => auth('admin')->user());
+            $this->app->instance('request', $request);
+
+            return app()->call([app(\App\Http\Controllers\admin\immobilier\ReportingHebergementController::class), 'index'], ['request' => $request, 'module' => 'campagnes'])->getData(true)['props'];
+        };
+
+        $defaut = $props([]);
+        $this->assertSame(['recente', 'ancienne'], array_column($defaut['campagnes'], 'id'));
+        $this->assertSame('ancienne', $defaut['filters']['campagne']);
+        $this->assertSame('recente', $props(['campagne' => 'recente'])['filters']['campagne']);
+        $this->assertSame('toutes', $props(['campagne' => 'toutes'])['filters']['campagne']);
+        $this->assertSame('ancienne', $props(['campagne' => 'inconnue'])['filters']['campagne']);
     }
 
     public function test_missing_module_tables_are_reported_as_unavailable_not_zero(): void

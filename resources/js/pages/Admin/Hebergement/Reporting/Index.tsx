@@ -23,6 +23,8 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { DISPOSITIONS, KpiGroupes, type Disposition } from '@/components/reporting/kpi-groupes';
 import { ListeChambres, type ChambresProps } from '@/components/reporting/liste-chambres';
+import { ListeDemandes, type DemandesProps } from '@/components/reporting/liste-demandes';
+import { ChoixCampagne, type CampagneOption } from '@/components/paiements/shared';
 import { nombre, ReportChartCard, type ReportTable } from '@/components/reporting/report-charts';
 import { PageHeader } from '@/components/ui/page-header';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
@@ -46,11 +48,16 @@ type ReportingProps = {
     module: string;
     modules: { key: string; label: string; href: string }[];
     reports: { title: string; sections: Section[] }[];
-    filters: { periode: Periode; debut: string; fin: string; cite: string | null };
+    /** `campagne` : campagne affichée (module campagnes) — identifiant ou `toutes` ; null pour les autres modules. */
+    filters: { periode: Periode; debut: string; fin: string; cite: string | null; campagne: string | null };
+    /** Choix « Campagne affichée » du module campagnes (vide pour les autres). */
+    campagnes: CampagneOption[];
     cites: { id: string; name: string }[];
     synthese: string;
     /** Onglet « Chambres » du parc immobilier (null pour les autres modules). */
     chambres: ChambresProps | null;
+    /** Onglet « Détail des demandes » des campagnes et admissions (null pour les autres modules). */
+    demandes: DemandesProps | null;
     canExport: boolean;
     generatedAt: string;
 };
@@ -93,18 +100,34 @@ function ongletInitial(onglets: string[]) {
     return demande && onglets.includes(demande) ? demande : 'overview';
 }
 
-export default function ReportingIndex({ module, modules, reports, filters, chambres, generatedAt }: ReportingProps) {
+export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, generatedAt }: ReportingProps) {
     const { errors } = usePage<SharedProps>().props;
     const courant = modules.find((item) => item.key === module);
     const titre = courant?.label ?? 'Statistiques par module';
     const sections = reports.flatMap((report) => report.sections);
     const overview = sections.find((section) => section.tab === 'overview');
     const details = overview ? sections.filter((section) => section !== overview) : sections;
+    // Onglet ouvert : conservé quand on change de campagne (`?onglet=`).
+    const [onglet, setOnglet] = useState(() => ongletInitial(details.map((section) => section.tab ?? section.title)));
 
     return (
         <AdminLayout title={`Statistiques — ${courant?.label ?? 'Hébergement'}`}>
             <div className="max-w-[1600px]">
-                <PageHeader title={titre} />
+                <PageHeader
+                    title={titre}
+                    aside={
+                        // Campagnes et admissions : campagne affichée, à l’opposé du titre (même choix que les pages de paiements).
+                        module === 'campagnes' && campagnes.length > 0 && filters.campagne ? (
+                            <ChoixCampagne
+                                campagnes={campagnes}
+                                valeur={filters.campagne}
+                                onChange={(campagne) =>
+                                    router.get(window.location.pathname, { campagne, ...(onglet !== 'overview' ? { onglet } : {}) }, { preserveScroll: true })
+                                }
+                            />
+                        ) : undefined
+                    }
+                />
 
                 <div className="flex flex-col gap-5">
                     {Object.keys(errors).length > 0 && (
@@ -118,8 +141,9 @@ export default function ReportingIndex({ module, modules, reports, filters, cham
                         <Annuaire modules={modules} />
                     ) : (
                         <>
-                            {overview || details.length > 1 ? (
-                                <Tabs key={module} defaultValue={ongletInitial(details.map((section) => section.tab ?? section.title))}>
+                            {/* Une vue générale seule (campagnes et admissions) s’affiche sans onglets. */}
+                            {details.length > 0 && (overview || details.length > 1) ? (
+                                <Tabs key={module} value={onglet} onValueChange={setOnglet}>
                                     <TabsList aria-label="Statistiques du module" className="print:hidden">
                                         <TabsTrigger value="overview">Vue générale</TabsTrigger>
                                         {details.map((section) => (
@@ -133,14 +157,27 @@ export default function ReportingIndex({ module, modules, reports, filters, cham
                                     </TabsContent>
                                     {details.map((section) => (
                                         <TabsContent key={section.title} value={section.tab ?? section.title}>
-                                            {section.tab === 'chambres' && chambres ? <ListeChambres chambres={chambres} /> : <SectionRapport section={section} detail />}
+                                            {section.tab === 'chambres' && chambres ? (
+                                                <ListeChambres chambres={chambres} />
+                                            ) : section.tab === 'demandes' && demandes && filters.campagne ? (
+                                                <ListeDemandes demandes={demandes} campagne={filters.campagne} />
+                                            ) : (
+                                                <SectionRapport section={section} detail />
+                                            )}
                                         </TabsContent>
                                     ))}
                                 </Tabs>
-                            ) : sections.map((section) => <SectionRapport key={section.title} section={section} />)}
+                            ) : (
+                                sections.map((section) => (
+                                    <SectionRapport key={section.title} section={section} disposition={section.tab === 'overview' ? DISPOSITIONS[module] : undefined} />
+                                ))
+                            )}
 
                             <p className="text-xs text-muted">
-                                Rapport généré le {generatedAt}. Mouvements du {dateFr(filters.debut)} au {dateFr(filters.fin)} ; états et soldes à la date du jour.
+                                Rapport généré le {generatedAt}.{' '}
+                                {filters.campagne
+                                    ? 'Dossiers de la campagne affichée (hors brouillons) ; états à la date du jour.'
+                                    : `Mouvements du ${dateFr(filters.debut)} au ${dateFr(filters.fin)} ; états et soldes à la date du jour.`}
                             </p>
                         </>
                     )}
@@ -281,7 +318,8 @@ function SectionRapport({ section, detail = false, disposition }: { section: Sec
     const metrics = Object.entries(section.metrics).map(([label, value]) => metrique(label, value));
     // Un seul tableau prend toute la largeur ; deux ou plus se partagent la ligne.
     const pleine = section.tables.length === 1;
-    const repartitions = !detail && section.tables.some((table) => table.kind === 'breakdown');
+    // Répartitions, parcours et barres empilées : deux colonnes au plus, pour garder des cartes lisibles.
+    const repartitions = !detail && section.tables.some((table) => table.kind === 'breakdown' || table.kind === 'pipeline' || table.kind === 'stacked');
 
     return (
         <section className="flex flex-col gap-4 rounded-md border bg-white p-5 break-inside-avoid">

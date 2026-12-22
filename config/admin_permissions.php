@@ -242,6 +242,9 @@ return [
         // Exports de la liste des chambres : mêmes droits que la page (le contrôleur vérifie aussi l'accès au module parc).
         'admin.hebergement.reporting.chambres.excel' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.chambres.pdf' => 'hebergement.reporting.view',
+        // Exports de la liste des demandes : mêmes droits que la page (le contrôleur vérifie l'accès au module campagnes).
+        'admin.hebergement.reporting.demandes.excel' => 'hebergement.reporting.view',
+        'admin.hebergement.reporting.demandes.pdf' => 'hebergement.reporting.view',
         'admin.hebergement.residents_contrat.admission' => 'hebergement.residents.view',
         'admin.hebergement.residents_contrat.commission_pv_pdf' => AdmissionPermissions::slug('commission', 'view'),
         'admin.hebergement.residents_contrat.attribution' => 'hebergement.residents.attribuer',

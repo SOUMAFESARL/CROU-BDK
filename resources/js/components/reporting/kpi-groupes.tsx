@@ -1,4 +1,4 @@
-import { Building, Building2, DoorOpen, type LucideIcon } from 'lucide-react';
+import { Building, Building2, DoorOpen, FilePlus2, FileText, RotateCcw, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { nombre } from '@/components/reporting/report-charts';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
@@ -16,6 +16,8 @@ type Carte = {
     pastille?: { cle: string; suffixe: string };
     /** Barre de progression (valeur principale en %). */
     jauge?: boolean;
+    /** Carte « hommes / femmes » : affiche « <valeur> · Hommes » et « <valeur> · Femmes » au lieu de la valeur seule. */
+    genre?: boolean;
     detail?: (m: Metriques) => string | null;
 };
 
@@ -29,10 +31,14 @@ export type Disposition = {
     titreContexte?: string;
     contexte: Contexte[];
     groupes: Groupe[];
+    /** Métriques reprises dans les lignes d’explication : jamais reportées dans « Autres indicateurs ». */
+    masquees?: string[];
 };
 
 const f = (value: number | undefined) => (value === undefined ? '—' : nombre.format(value));
 const estPourcent = (cle: string) => cle.endsWith('(%)');
+/** Valeur affichée avec son unité : « 45 % », « 12 j ». */
+const avecUnite = (cle: string, value: number) => (estPourcent(cle) ? `${f(value)} %` : cle.endsWith('(j)') ? `${f(value)} j` : f(value));
 
 /** Dispositions par module (clé de HousingReportingService::MODULES) ; sans disposition, la grille simple s’applique. */
 export const DISPOSITIONS: Record<string, Disposition> = {
@@ -100,6 +106,99 @@ export const DISPOSITIONS: Record<string, Disposition> = {
                 ],
             },
         ],
+        // L’occupation rapportée à la capacité totale a été retirée de la carte « Capacité totale » à la demande du CROU.
+        masquees: ['Places occupées', 'Lits exploitables', 'Occupation / capacité totale (%)'],
+    },
+    // Même modèle que le parc : chiffres de contexte, puis une rangée de cartes par thème (voir HousingReportingService::admissions).
+    campagnes: {
+        titreContexte: 'Dépôts de la période',
+        contexte: [
+            { cle: 'Dossiers déposés', icon: FileText },
+            { cle: 'Demandes d’admission', icon: FilePlus2 },
+            { cle: 'Demandes de réadmission', icon: RotateCcw },
+            { cle: 'Nombre de dérogations', icon: ShieldCheck },
+        ],
+        groupes: [
+            {
+                // Une carte par catégorie (HousingReportingService::CATEGORIES_GENRE), hommes et femmes côte à côte.
+                titre: 'Hommes et femmes',
+                cartes: (
+                    [
+                        ['Demandes d’admission', 'blue'],
+                        ['Demandes de réadmission', 'plum'],
+                        ['Recevables', 'green'],
+                        ['Non recevables', 'red'],
+                        ['Dérogés', 'amber'],
+                    ] as [string, KpiTone][]
+                ).map(([cle, tone]) => ({ label: cle, valeur: cle, tone, genre: true })),
+            },
+            {
+                titre: 'Instruction des dossiers',
+                cartes: [
+                    {
+                        label: 'Recevables ou admis',
+                        valeur: 'Dossiers recevables ou admis',
+                        tone: 'green',
+                        pastille: { cle: 'Dossiers recevables ou admis (%)', suffixe: 'des dossiers' },
+                        // Ligne « Éligibilité : … % des dossiers statués » retirée à la demande du CROU.
+                    },
+                    {
+                        label: 'Irrecevables',
+                        valeur: 'Dossiers irrecevables',
+                        tone: 'amber',
+                        pastille: { cle: 'Dossiers irrecevables (%)', suffixe: 'des dossiers' },
+                        detail: () => 'Au moins un critère non conforme',
+                    },
+                    {
+                        label: 'Refusés',
+                        valeur: 'Dossiers refusés',
+                        tone: 'red',
+                        pastille: { cle: 'Dossiers refusés (%)', suffixe: 'des dossiers' },
+                    },
+                ],
+            },
+            {
+                titre: 'Attributions et réadmissions',
+                cartes: [
+                    {
+                        label: 'Attributions confirmées',
+                        valeur: 'Dossiers avec attribution confirmée',
+                        tone: 'green',
+                        pastille: { cle: 'Taux d’attribution (%)', suffixe: 'des recevables' },
+                    },
+                    {
+                        label: 'Délai d’attribution',
+                        valeur: 'Délai moyen d’attribution (j)',
+                        tone: 'blue',
+                        detail: () => 'En moyenne, du dépôt à l’affectation',
+                    },
+                    {
+                        label: 'Réadmissions validées',
+                        valeur: 'Réadmissions validées',
+                        tone: 'plum',
+                        pastille: { cle: 'Taux de réadmission (%)', suffixe: 'des demandes' },
+                    },
+                ],
+            },
+            {
+                titre: 'Réclamations',
+                cartes: [
+                    { label: 'Réclamations déposées', valeur: 'Réclamations déposées', tone: 'neutral' },
+                    {
+                        label: 'Réclamations traitées',
+                        valeur: 'Réclamations traitées',
+                        tone: 'green',
+                        pastille: { cle: 'Réclamations traitées (%)', suffixe: 'des réclamations' },
+                    },
+                    {
+                        label: 'Délai de réponse',
+                        valeur: 'Délai moyen de réponse (j)',
+                        tone: 'blue',
+                        detail: () => 'En moyenne, du dépôt au traitement',
+                    },
+                ],
+            },
+        ],
     },
 };
 
@@ -109,21 +208,65 @@ const COLONNES: Record<number, string> = {
     2: 'sm:grid-cols-2',
     3: 'lg:grid-cols-3',
     4: 'sm:grid-cols-2 xl:grid-cols-4',
-    5: 'sm:grid-cols-2 lg:grid-cols-3',
+    5: 'sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5',
     6: 'sm:grid-cols-2 lg:grid-cols-3',
 };
 
 const TONES: KpiTone[] = ['green', 'blue', 'amber', 'plum', 'neutral', 'red'];
 
+/** Suffixes des métriques d’une carte « hommes / femmes » (HousingReportingService::genresAdmissions). */
+const SEXES = ['Hommes', 'Femmes', 'Non renseigné'] as const;
+
+/**
+ * Hommes et femmes d’une catégorie, côte à côte, avec la barre de leurs parts. Couleurs de la charte (docs/notes/important.txt) :
+ * hommes en vert #006400 sur #EBF8DE, femmes en orange #FAAB04 (texte #6B3F00 sur #FEEBC0, contraste AAA), fond de barre #F8F8F8.
+ */
+function CarteGenre({ label, valeur, metrics }: { label: string; valeur: string; metrics: Metriques }) {
+    const hommes = metrics[`${valeur} · Hommes`] ?? 0;
+    const femmes = metrics[`${valeur} · Femmes`] ?? 0;
+    const inconnus = metrics[`${valeur} · Non renseigné`] ?? 0;
+    const total = hommes + femmes + inconnus;
+    const part = (n: number) => (total ? `${(100 * n) / total}%` : '0%');
+
+    return (
+        <div className="flex flex-col gap-2 rounded-md border border-[#E6E9E2] bg-white p-3.5">
+            <small className="flex items-center justify-between gap-2 text-xs leading-4 font-medium text-[#54595F]">
+                <span className="truncate">{label}</span>
+                <span className="shrink-0 tabular-nums">{f(total)} au total</span>
+            </small>
+            <div className="grid grid-cols-2 gap-2">
+                <div className="flex flex-col rounded-brand bg-[#EBF8DE] px-2.5 py-1.5 text-[#006400]">
+                    <span className="text-xs">Hommes</span>
+                    <strong className="text-lg leading-6 font-bold tabular-nums">{f(hommes)}</strong>
+                </div>
+                <div className="flex flex-col rounded-brand bg-[#FEEBC0] px-2.5 py-1.5 text-[#6B3F00]">
+                    <span className="text-xs">Femmes</span>
+                    <strong className="text-lg leading-6 font-bold tabular-nums">{f(femmes)}</strong>
+                </div>
+            </div>
+            <div className="flex h-1.5 overflow-hidden rounded-full bg-[#F8F8F8]" aria-hidden>
+                <span className="h-full bg-[#006400]" style={{ width: part(hommes) }} />
+                <span className="h-full bg-[#FAAB04]" style={{ width: part(femmes) }} />
+            </div>
+            {inconnus > 0 && <p className="text-xs leading-4 text-[#54595F]">dont {f(inconnus)} sans genre renseigné</p>}
+        </div>
+    );
+}
+
 /** Vue générale lisible : bloc de contexte, puis les indicateurs par thème. */
 export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; disposition: Disposition }) {
     const utilisees = new Set([
         ...disposition.contexte.map((item) => item.cle),
-        ...disposition.groupes.flatMap((groupe) => groupe.cartes.flatMap((carte) => [carte.valeur, ...(carte.pastille ? [carte.pastille.cle] : [])])),
+        ...disposition.groupes.flatMap((groupe) =>
+            groupe.cartes.flatMap((carte) => [
+                carte.valeur,
+                ...(carte.pastille ? [carte.pastille.cle] : []),
+                ...(carte.genre ? SEXES.map((sexe) => `${carte.valeur} · ${sexe}`) : []),
+            ]),
+        ),
     ]);
-    // Toute métrique qui n’entre dans aucun groupe reste visible, sauf celles reprises dans les lignes d’explication
-    // et l’occupation rapportée à la capacité totale, retirée de la carte « Capacité totale » à la demande du CROU.
-    const expliquees = ['Places occupées', 'Lits exploitables', 'Occupation / capacité totale (%)'];
+    // Toute métrique qui n’entre dans aucun groupe reste visible, sauf celles que la disposition masque.
+    const expliquees = disposition.masquees ?? [];
     const autres = Object.keys(metrics).filter((cle) => !utilisees.has(cle) && !expliquees.includes(cle));
     const groupes: Groupe[] = [
         ...disposition.groupes,
@@ -132,7 +275,7 @@ export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; dispo
                   {
                       titre: 'Autres indicateurs',
                       cartes: autres.map((cle, index) => ({
-                          label: cle.replace(/\s*\(%\)$/, ''),
+                          label: cle.replace(/\s*\((%|j)\)$/, ''),
                           valeur: cle,
                           tone: TONES[index % TONES.length],
                       })),
@@ -165,7 +308,7 @@ export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; dispo
                                 </span>
                                 <div className="flex min-w-0 flex-col">
                                     <span className="truncate text-xs text-[#54595F]">{cle}</span>
-                                    <strong className="text-lg leading-6 font-semibold text-gray-900 tabular-nums">{f(metrics[cle])}</strong>
+                                    <strong className="text-lg leading-6 font-semibold text-gray-900 tabular-nums">{metrics[cle] === undefined ? '—' : avecUnite(cle, metrics[cle])}</strong>
                                 </div>
                             </div>
                         ))}
@@ -182,6 +325,7 @@ export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; dispo
                         <h3 className="text-sm font-semibold text-gray-900">{groupe.titre}</h3>
                         <div className={cn('grid gap-3', COLONNES[cartes.length] ?? COLONNES[4])}>
                             {cartes.map((carte) => {
+                                if (carte.genre) return <CarteGenre key={carte.label} label={carte.label} valeur={carte.valeur} metrics={metrics} />;
                                 const valeur = metrics[carte.valeur];
                                 const pourcent = estPourcent(carte.valeur);
                                 const pastille =
@@ -194,7 +338,7 @@ export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; dispo
                                     <StatCard
                                         key={carte.label}
                                         label={carte.label}
-                                        value={pourcent ? `${f(valeur)} %` : f(valeur)}
+                                        value={avecUnite(carte.valeur, valeur)}
                                         tone={carte.tone}
                                         extra={pastille}
                                     >
