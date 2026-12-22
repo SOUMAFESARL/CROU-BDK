@@ -116,6 +116,10 @@ type ModuleChart = {
         href?: string | null;
         /** `breakdown` : déjà compté dans les autres catégories (ligne « dont », hors de l’anneau). */
         overlap?: boolean;
+        /** `pie` : fond de la ligne de légende (ex. fond d’une carte KPI). */
+        legend?: string;
+        /** `pie` : couleur du libellé écrit dans la part (blanc par défaut). */
+        text?: string;
     }[];
     /** `breakdown` : période affichée en pied de carte. */
     period?: string | null;
@@ -531,7 +535,11 @@ function Panel({
 }) {
     return (
         <section
-            className={cn("min-w-0 rounded-md border bg-white p-5", className)}
+            // Colonne flexible : le graphique (`FillHeight`) occupe la hauteur laissée par la carte voisine la plus haute.
+            className={cn(
+                "flex min-w-0 flex-col rounded-md border bg-white p-5",
+                className,
+            )}
         >
             <div className="mb-4 flex items-start justify-between gap-4">
                 <div>
@@ -549,6 +557,30 @@ function Panel({
     );
 }
 
+/**
+ * Zone qui s’étire jusqu’au bas de la carte (hauteur de sa rangée), sans descendre sous `minHeight`.
+ * Le graphique y est posé en absolu : sa taille mesurée ne pèse pas sur la hauteur de la rangée,
+ * qui peut donc aussi rétrécir quand la fenêtre change de taille.
+ */
+function FillHeight({
+    minHeight,
+    className,
+    children,
+}: {
+    minHeight: number;
+    className?: string;
+    children: ReactNode;
+}) {
+    return (
+        <div
+            className={cn("relative min-h-0 w-full flex-1", className)}
+            style={{ minHeight }}
+        >
+            <div className="absolute inset-0">{children}</div>
+        </div>
+    );
+}
+
 function PaymentsTrendChart({ trend }: { trend: DashboardProps["trend"] }) {
     const data = trend.labels.map((label, index) => ({
         label,
@@ -560,35 +592,43 @@ function PaymentsTrendChart({ trend }: { trend: DashboardProps["trend"] }) {
 
     return (
         <Panel kicker="Finances" title="Évolution des encaissements">
-            <ChartContainer config={config} className="aspect-auto h-64 w-full">
-                <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="4 4" />
-                    <XAxis
-                        dataKey="label"
-                        tickLine={false}
-                        axisLine={false}
-                        tickMargin={8}
-                        minTickGap={16}
-                    />
-                    <YAxis
-                        tickLine={false}
-                        axisLine={false}
-                        width={48}
-                        tickFormatter={(value: number) =>
-                            `${compact.format(value)} F`
-                        }
-                    />
-                    <ChartTooltip
-                        content={<ChartTooltipContent indicator="dot" />}
-                    />
-                    <Bar
-                        dataKey="encaissements"
-                        fill="var(--color-encaissements)"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={28}
-                    />
-                </BarChart>
-            </ChartContainer>
+            <FillHeight minHeight={256}>
+                <ChartContainer
+                    config={config}
+                    className="aspect-auto h-full w-full"
+                >
+                    <BarChart
+                        data={data}
+                        margin={{ left: 0, right: 8, top: 8 }}
+                    >
+                        <CartesianGrid vertical={false} strokeDasharray="4 4" />
+                        <XAxis
+                            dataKey="label"
+                            tickLine={false}
+                            axisLine={false}
+                            tickMargin={8}
+                            minTickGap={16}
+                        />
+                        <YAxis
+                            tickLine={false}
+                            axisLine={false}
+                            width={48}
+                            tickFormatter={(value: number) =>
+                                `${compact.format(value)} F`
+                            }
+                        />
+                        <ChartTooltip
+                            content={<ChartTooltipContent indicator="dot" />}
+                        />
+                        <Bar
+                            dataKey="encaissements"
+                            fill="var(--color-encaissements)"
+                            radius={[4, 4, 0, 0]}
+                            maxBarSize={28}
+                        />
+                    </BarChart>
+                </ChartContainer>
+            </FillHeight>
         </Panel>
     );
 }
@@ -608,8 +648,11 @@ function Donut({
 }) {
     return (
         // Recharts 3 n’affiche plus les <Label> enfants de <Pie> : le texte central est superposé en HTML.
-        <div className="relative mx-auto aspect-square h-60">
-            <ChartContainer config={config} className="aspect-square h-full">
+        <FillHeight minHeight={240}>
+            <ChartContainer
+                config={config}
+                className="aspect-auto h-full w-full"
+            >
                 <PieChart>
                     <ChartTooltip
                         content={
@@ -640,7 +683,7 @@ function Donut({
                 </strong>
                 <small className="text-xs text-muted">{caption}</small>
             </div>
-        </div>
+        </FillHeight>
     );
 }
 
@@ -809,15 +852,36 @@ const PRIORITY = [
     "admin.hebergement.campagnes_admission.campagnes",
 ];
 
-/** Cartes affichées sur deux colonnes de la grille (elles comptent pour deux cases de la page). */
+/** Cartes larges : deux tiers d’une ligne sur écran large (deux colonnes en dessous). */
 const WIDE_CARDS = ["admin.hebergement.campagnes_admission.campagnes"];
 
-/** Cases d’une page : deux lignes de trois cartes sur écran large (trois lignes de deux en dessous). */
-const SLOTS_PER_PAGE = 6;
+/** Cartes en demi-ligne : la moitié de la largeur sur écran large, deux par ligne (page 2, ligne 2). */
+const HALF_CARDS = [
+    "admin.hebergement.maintenance.index",
+    "admin.hebergement.reaffectations.index",
+];
 
 /**
- * Répartit les cartes en pages de `SLOTS_PER_PAGE` cases, dans l’ordre de priorité. Une carte large qui ne tient
- * plus dans la page passe à la suivante, et une carte simple qui la suit comble la case restée libre.
+ * Grille de six colonnes sur écran large : une carte en occupe deux (trois par ligne), une carte large quatre,
+ * une demi-ligne trois. En dessous, deux colonnes : une carte large les prend toutes les deux.
+ */
+function cardSpan(key: string) {
+    if (WIDE_CARDS.includes(key)) {
+        return { size: 4, className: "lg:col-span-2 xl:col-span-4" };
+    }
+    if (HALF_CARDS.includes(key)) {
+        return { size: 3, className: "xl:col-span-3" };
+    }
+
+    return { size: 2, className: "xl:col-span-2" };
+}
+
+/** Colonnes d’une page : deux lignes de six colonnes sur écran large. */
+const SLOTS_PER_PAGE = 12;
+
+/**
+ * Répartit les cartes en pages de `SLOTS_PER_PAGE` colonnes, dans l’ordre de priorité. Une carte qui ne tient
+ * plus dans la page passe à la suivante, et une carte plus petite qui la suit comble la place restée libre.
  */
 function paginate(cards: DashboardCard[]): DashboardCard[][] {
     const pages: DashboardCard[][] = [];
@@ -827,7 +891,7 @@ function paginate(cards: DashboardCard[]): DashboardCard[][] {
         const left: DashboardCard[] = [];
         let free = SLOTS_PER_PAGE;
         for (const card of rest) {
-            const size = WIDE_CARDS.includes(card.key) ? 2 : 1;
+            const { size } = cardSpan(card.key);
             if (size <= free) {
                 page.push(card);
                 free -= size;
@@ -885,16 +949,7 @@ function ModulesRecap({
             : []),
         ...modules.map((module) => ({
             key: module.key,
-            node: (
-                <ModuleChartPanel
-                    module={module}
-                    className={
-                        WIDE_CARDS.includes(module.key)
-                            ? "lg:col-span-2"
-                            : undefined
-                    }
-                />
-            ),
+            node: <ModuleChartPanel module={module} />,
         })),
     ]);
 
@@ -919,10 +974,16 @@ function ModulesRecap({
 
     return (
         <div ref={top} className="flex scroll-mt-40 flex-col gap-4">
-            {/* `dense` : une carte suivante comble la case laissée libre par une carte sur deux colonnes. */}
-            <div className="grid gap-4 lg:grid-flow-row-dense lg:grid-cols-2 xl:grid-cols-3">
+            {/* `dense` : une carte suivante comble la place laissée libre par une carte plus large. */}
+            <div className="grid gap-4 lg:grid-flow-row-dense lg:grid-cols-2 xl:grid-cols-6">
                 {visible.map((card) => (
-                    <div key={card.key} className="contents">
+                    <div
+                        key={card.key}
+                        className={cn(
+                            "flex min-w-0 flex-col *:flex-1",
+                            cardSpan(card.key).className,
+                        )}
+                    >
                         {card.node}
                     </div>
                 ))}
@@ -965,7 +1026,8 @@ function CardsPagination({
     return (
         <nav
             aria-label="Pagination des cartes"
-            className="flex flex-col items-center justify-between gap-2 rounded-md border bg-white px-4 py-3 text-sm text-muted sm:flex-row"
+            // Collée en bas de l’écran tant que les cartes défilent (sous l’en-tête collant, `z-10`).
+            className="sticky bottom-3 z-[5] flex flex-col items-center justify-between gap-2 rounded-md border bg-white px-4 py-3 text-sm text-muted shadow-[0_-2px_12px_rgba(0,0,0,0.06)] sm:flex-row"
         >
             <span>
                 Cartes {nombre.format(first)} à {nombre.format(last)} sur{" "}
@@ -1078,7 +1140,7 @@ function ModuleChartPanel({
 
 function EmptyChart({ text }: { text: string }) {
     return (
-        <div className="flex h-60 flex-col items-center justify-center gap-2 text-sm text-muted">
+        <div className="flex min-h-60 flex-1 flex-col items-center justify-center gap-2 text-sm text-muted">
             <Building2 size={24} strokeWidth={1.25} />
             {text}
         </div>
@@ -1145,6 +1207,7 @@ function PieLabelChart({ chart }: { chart: ModuleChart }) {
                   display: item.display,
                   share: Math.round((100 * item.value) / total),
                   fill: item.color,
+                  text: item.text ?? "#fff",
               }))
             : [
                   {
@@ -1153,6 +1216,7 @@ function PieLabelChart({ chart }: { chart: ModuleChart }) {
                       display: "0",
                       share: 0,
                       fill: "#E5E7EB",
+                      text: "#fff",
                   },
               ];
     const config = Object.fromEntries(
@@ -1165,42 +1229,48 @@ function PieLabelChart({ chart }: { chart: ModuleChart }) {
     return (
         <>
             <Headline chart={chart} />
-            <ChartContainer
-                config={config}
-                className="mx-auto aspect-square h-60"
-            >
-                <PieChart>
-                    <ChartTooltip
-                        content={
-                            <ChartTooltipContent hideLabel nameKey="name" />
-                        }
-                    />
-                    <Pie
-                        data={data}
-                        dataKey="value"
-                        nameKey="name"
-                        stroke="#fff"
-                        strokeWidth={2}
-                        isAnimationActive={false}
-                    >
-                        {data.map((entry) => (
-                            <Cell key={entry.name} fill={entry.fill} />
-                        ))}
-                        {filled.length > 0 && (
-                            <LabelList
-                                dataKey="name"
-                                content={<PieSliceLabel data={data} />}
-                            />
-                        )}
-                    </Pie>
-                </PieChart>
-            </ChartContainer>
+            <FillHeight minHeight={240}>
+                <ChartContainer
+                    config={config}
+                    className="aspect-auto h-full w-full"
+                >
+                    <PieChart>
+                        <ChartTooltip
+                            content={
+                                <ChartTooltipContent hideLabel nameKey="name" />
+                            }
+                        />
+                        <Pie
+                            data={data}
+                            dataKey="value"
+                            nameKey="name"
+                            stroke="#fff"
+                            strokeWidth={2}
+                            isAnimationActive={false}
+                        >
+                            {data.map((entry) => (
+                                <Cell key={entry.name} fill={entry.fill} />
+                            ))}
+                            {filled.length > 0 && (
+                                <LabelList
+                                    dataKey="name"
+                                    content={<PieSliceLabel data={data} />}
+                                />
+                            )}
+                        </Pie>
+                    </PieChart>
+                </ChartContainer>
+            </FillHeight>
             <ul className="mt-2 grid grid-cols-2 gap-2 text-sm">
                 {chart.items.map((item) => (
                     <li
                         key={item.label}
                         className="flex min-w-0 items-center gap-2 rounded-brand px-2.5 py-1.5 text-muted"
-                        style={{ background: legendBackground(item.color) }}
+                        style={{
+                            background:
+                                item.legend ?? legendBackground(item.color),
+                            color: item.text,
+                        }}
                     >
                         <span
                             className="size-2.5 shrink-0 rounded-full"
@@ -1225,7 +1295,8 @@ function PieLabelChart({ chart }: { chart: ModuleChart }) {
 }
 
 /**
- * Libellé d’une part du camembert : catégorie puis nombre (et part en %), en blanc au milieu de la part.
+ * Libellé d’une part du camembert : catégorie puis nombre (et part en %), au milieu de la part, en blanc
+ * ou dans la couleur `text` de la part (part de teinte claire).
  * Recharts 3 ne transmet que la géométrie polaire de la part (`viewBox`) : la position est calculée ici.
  */
 function PieSliceLabel({
@@ -1233,7 +1304,7 @@ function PieSliceLabel({
     viewBox,
     index,
 }: {
-    data: { name: string; display: string; share: number }[];
+    data: { name: string; display: string; share: number; text: string }[];
     viewBox?: {
         cx?: number;
         cy?: number;
@@ -1258,7 +1329,10 @@ function PieSliceLabel({
         endAngle = 0,
     } = viewBox;
     // Part unique (100 %) : au centre ; sinon aux trois cinquièmes du rayon, au milieu de l’arc.
-    const radius = entry.share >= 100 ? 0 : innerRadius + (outerRadius - innerRadius) * 0.6;
+    const radius =
+        entry.share >= 100
+            ? 0
+            : innerRadius + (outerRadius - innerRadius) * 0.6;
     const angle = (-(startAngle + endAngle) / 2) * (Math.PI / 180);
     const x = cx + radius * Math.cos(angle);
     const y = cy + radius * Math.sin(angle);
@@ -1269,7 +1343,7 @@ function PieSliceLabel({
             y={y}
             textAnchor="middle"
             dominantBaseline="central"
-            fill="#fff"
+            fill={entry.text}
             fontSize={12}
         >
             <tspan x={x} dy="-0.6em" fontWeight={500}>
@@ -1302,95 +1376,148 @@ function BarsChart({ chart }: { chart: ModuleChart }) {
     return (
         <>
             <Headline chart={chart} />
-            <ChartContainer
-                config={config}
-                className="aspect-auto w-full"
-                style={{
-                    height: horizontal
+            <FillHeight
+                minHeight={
+                    horizontal
                         ? Math.max(240, data.length * 40)
                         : chart.center
                           ? 200
-                          : 240,
-                }}
+                          : 240
+                }
             >
-                <BarChart
-                    data={data}
-                    layout={horizontal ? "vertical" : "horizontal"}
-                    // À droite, la place du nombre affiché au bout des barres horizontales.
-                    // En colonnes, en haut, la place du nombre affiché au-dessus de la plus haute colonne.
-                    margin={{
-                        left: 0,
-                        right: horizontal ? 48 : 16,
-                        top: horizontal ? 8 : 22,
-                    }}
+                <ChartContainer
+                    config={config}
+                    className="aspect-auto h-full w-full"
                 >
-                    <CartesianGrid
-                        vertical={!horizontal}
-                        horizontal={horizontal ? false : true}
-                        strokeDasharray="4 4"
-                    />
-                    {horizontal ? (
-                        <>
-                            <XAxis type="number" allowDecimals={false} hide />
-                            <YAxis
-                                type="category"
-                                dataKey="label"
-                                tickLine={false}
-                                axisLine={false}
-                                width={140}
-                                fontSize={12}
-                                tickFormatter={(value: string) =>
-                                    value.length > 24
-                                        ? `${value.slice(0, 23)}…`
-                                        : value
-                                }
-                            />
-                        </>
-                    ) : (
-                        <>
-                            <XAxis
-                                dataKey="label"
-                                tickLine={false}
-                                axisLine={false}
-                                tickMargin={8}
-                                interval={0}
-                                // Libellés longs (ex. « Rapport de la commission ») sur deux lignes.
-                                height={36}
-                                tick={<WrappedTick />}
-                            />
-                            <YAxis
-                                allowDecimals={false}
-                                tickLine={false}
-                                axisLine={false}
-                                width={32}
-                            />
-                        </>
-                    )}
-                    <ChartTooltip
-                        cursor={false}
-                        content={<ChartTooltipContent indicator="dot" />}
-                    />
-                    <Bar
-                        dataKey="valeur"
-                        radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
-                        maxBarSize={28}
+                    <BarChart
+                        data={data}
+                        layout={horizontal ? "vertical" : "horizontal"}
+                        // À droite, la place du nombre affiché au bout des barres horizontales.
+                        // En colonnes, en haut, la place du nombre affiché au-dessus de la plus haute colonne.
+                        margin={{
+                            left: 0,
+                            right: horizontal ? 48 : 16,
+                            top: horizontal ? 8 : 22,
+                        }}
                     >
-                        {data.map((entry) => (
-                            <Cell key={entry.label} fill={entry.fill} />
-                        ))}
-                        {/* Nombre au bout de chaque barre, « 0 » compris. */}
-                        <LabelList
-                            dataKey="affichage"
-                            position={horizontal ? "right" : "top"}
-                            offset={horizontal ? 8 : 6}
-                            className="fill-gray-900"
-                            fontSize={13}
-                            fontWeight={500}
+                        <CartesianGrid
+                            vertical={!horizontal}
+                            horizontal={horizontal ? false : true}
+                            strokeDasharray="4 4"
                         />
-                    </Bar>
-                </BarChart>
-            </ChartContainer>
+                        {horizontal ? (
+                            <>
+                                <XAxis
+                                    type="number"
+                                    allowDecimals={false}
+                                    hide
+                                />
+                                <YAxis
+                                    type="category"
+                                    dataKey="label"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    // Libellés alignés à gauche, au bord de la carte, précédés d’un trait de la couleur
+                                    // de la barre : trait et espace (10 px) puis 24 caractères (environ 150 px en 12 px),
+                                    // le reste sépare le libellé de la barre.
+                                    width={180}
+                                    tick={
+                                        <LeftTick
+                                            colors={data.map(
+                                                (entry) => entry.fill,
+                                            )}
+                                        />
+                                    }
+                                />
+                            </>
+                        ) : (
+                            <>
+                                <XAxis
+                                    dataKey="label"
+                                    tickLine={false}
+                                    axisLine={false}
+                                    tickMargin={8}
+                                    interval={0}
+                                    // Libellés longs (ex. « Rapport de la commission ») sur deux lignes.
+                                    height={36}
+                                    tick={<WrappedTick />}
+                                />
+                                <YAxis
+                                    allowDecimals={false}
+                                    tickLine={false}
+                                    axisLine={false}
+                                    width={32}
+                                />
+                            </>
+                        )}
+                        <ChartTooltip
+                            cursor={false}
+                            content={<ChartTooltipContent indicator="dot" />}
+                        />
+                        <Bar
+                            dataKey="valeur"
+                            radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]}
+                            maxBarSize={28}
+                        >
+                            {data.map((entry) => (
+                                <Cell key={entry.label} fill={entry.fill} />
+                            ))}
+                            {/* Nombre au bout de chaque barre, « 0 » compris. */}
+                            <LabelList
+                                dataKey="affichage"
+                                position={horizontal ? "right" : "top"}
+                                offset={horizontal ? 8 : 6}
+                                className="fill-gray-900"
+                                fontSize={13}
+                                fontWeight={500}
+                            />
+                        </Bar>
+                    </BarChart>
+                </ChartContainer>
+            </FillHeight>
         </>
+    );
+}
+
+/**
+ * Libellé de l'axe des barres horizontales, aligné à gauche : il part du bord gauche du graphique (l'axe
+ * occupe les 180 premiers pixels, marge gauche nulle), précédé d'un trait vertical de la couleur de sa barre.
+ * Au-delà de 24 caractères : « … » (texte entier en infobulle).
+ */
+function LeftTick({
+    y = 0,
+    payload,
+    index = 0,
+    colors,
+}: {
+    y?: number;
+    payload?: { value: string };
+    index?: number;
+    colors: string[];
+}) {
+    const label = String(payload?.value ?? "");
+
+    return (
+        <g>
+            <rect
+                x={0}
+                y={y - 7}
+                width={3}
+                height={14}
+                rx={1.5}
+                fill={colors[index] ?? COLORS.primary}
+            />
+            <text
+                x={10}
+                y={y}
+                textAnchor="start"
+                dominantBaseline="central"
+                fontSize={12}
+            >
+                <title>{label}</title>
+                {label.length > 24 ? `${label.slice(0, 23)}…` : label}
+            </text>
+        </g>
     );
 }
 
@@ -1466,12 +1593,13 @@ function BreakdownChart({ chart }: { chart: ModuleChart }) {
 
     return (
         <>
-            <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                <div className="flex items-center justify-center rounded-md border p-4">
-                    <div className="relative aspect-square h-56">
+            {/* `flex-1` : la grille, donc l’anneau et le tableau, s’étire jusqu’au bas de la carte. */}
+            <div className="grid flex-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                <div className="flex flex-col rounded-md border p-4">
+                    <FillHeight minHeight={224}>
                         <ChartContainer
                             config={{}}
-                            className="aspect-square h-full"
+                            className="aspect-auto h-full w-full"
                         >
                             <PieChart>
                                 <ChartTooltip
@@ -1494,7 +1622,10 @@ function BreakdownChart({ chart }: { chart: ModuleChart }) {
                                     endAngle={-270}
                                 >
                                     {data.map((entry) => (
-                                        <Cell key={entry.name} fill={entry.fill} />
+                                        <Cell
+                                            key={entry.name}
+                                            fill={entry.fill}
+                                        />
                                     ))}
                                 </Pie>
                             </PieChart>
@@ -1509,7 +1640,7 @@ function BreakdownChart({ chart }: { chart: ModuleChart }) {
                                 </small>
                             )}
                         </div>
-                    </div>
+                    </FillHeight>
                 </div>
 
                 <div className="min-w-0 overflow-x-auto rounded-md border">
@@ -1527,52 +1658,50 @@ function BreakdownChart({ chart }: { chart: ModuleChart }) {
                         </thead>
                         <tbody>
                             {chart.items.map((item) => (
-                                    <tr
-                                        key={item.label}
-                                        className="border-b last:border-b-0 hover:bg-[#F8F8F8]"
+                                <tr
+                                    key={item.label}
+                                    className="border-b last:border-b-0 hover:bg-[#F8F8F8]"
+                                >
+                                    <td
+                                        className={cn(
+                                            "px-4 py-2.5",
+                                            item.overlap && "pl-9 text-muted",
+                                        )}
                                     >
-                                        <td
-                                            className={cn(
-                                                "px-4 py-2.5",
-                                                item.overlap &&
-                                                    "pl-9 text-muted",
+                                        <span className="flex min-w-0 items-center gap-2">
+                                            {!item.overlap && (
+                                                <span
+                                                    className="size-2.5 shrink-0 rounded-full"
+                                                    style={{
+                                                        background: item.color,
+                                                    }}
+                                                />
                                             )}
-                                        >
-                                            <span className="flex min-w-0 items-center gap-2">
-                                                {!item.overlap && (
-                                                    <span
-                                                        className="size-2.5 shrink-0 rounded-full"
-                                                        style={{
-                                                            background:
-                                                                item.color,
-                                                        }}
-                                                    />
-                                                )}
-                                                <span className="truncate">
-                                                    {item.overlap
-                                                        ? `dont ${item.label.toLowerCase()}`
-                                                        : item.label}
-                                                </span>
+                                            <span className="truncate">
+                                                {item.overlap
+                                                    ? `dont ${item.label.toLowerCase()}`
+                                                    : item.label}
                                             </span>
-                                        </td>
-                                        <td className="px-2 py-2.5 text-right font-medium text-gray-900 tabular-nums">
-                                            {item.display}
-                                        </td>
-                                        <td className="pr-3 text-right">
-                                            {item.href && (
-                                                <a
-                                                    href={item.href}
-                                                    aria-label={`Ouvrir : ${item.label}`}
-                                                    className="inline-flex size-7 items-center justify-center rounded-brand text-muted hover:bg-soft hover:text-primary"
-                                                >
-                                                    <ChevronRight
-                                                        {...ICON}
-                                                        className="size-4"
-                                                    />
-                                                </a>
-                                            )}
-                                        </td>
-                                    </tr>
+                                        </span>
+                                    </td>
+                                    <td className="px-2 py-2.5 text-right font-medium text-gray-900 tabular-nums">
+                                        {item.display}
+                                    </td>
+                                    <td className="pr-3 text-right">
+                                        {item.href && (
+                                            <a
+                                                href={item.href}
+                                                aria-label={`Ouvrir : ${item.label}`}
+                                                className="inline-flex size-7 items-center justify-center rounded-brand text-muted hover:bg-soft hover:text-primary"
+                                            >
+                                                <ChevronRight
+                                                    {...ICON}
+                                                    className="size-4"
+                                                />
+                                            </a>
+                                        )}
+                                    </td>
+                                </tr>
                             ))}
                         </tbody>
                         <tfoot>
@@ -1628,59 +1757,63 @@ function TrendChart({ chart }: { chart: ModuleChart }) {
     return (
         <>
             <Headline chart={chart} />
-            <ChartContainer
-                config={config}
-                className="aspect-auto w-full"
-                style={{ height: chart.center ? 200 : 240 }}
-            >
-                <AreaChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
-                    <defs>
-                        <linearGradient
-                            id={gradient}
-                            x1="0"
-                            y1="0"
-                            x2="0"
-                            y2="1"
-                        >
-                            <stop
-                                offset="0%"
-                                stopColor="var(--color-valeur)"
-                                stopOpacity={0.35}
-                            />
-                            <stop
-                                offset="100%"
-                                stopColor="var(--color-valeur)"
-                                stopOpacity={0}
-                            />
-                        </linearGradient>
-                    </defs>
-                    <CartesianGrid vertical={false} strokeDasharray="4 4" />
-                    <XAxis
-                        dataKey="label"
-                        tickLine={false}
-                        axisLine={false}
-                        tickMargin={8}
-                        minTickGap={8}
-                    />
-                    <YAxis
-                        allowDecimals={false}
-                        tickLine={false}
-                        axisLine={false}
-                        width={32}
-                    />
-                    <ChartTooltip
-                        content={<ChartTooltipContent indicator="dot" />}
-                    />
-                    <Area
-                        type="monotone"
-                        dataKey="valeur"
-                        stroke="var(--color-valeur)"
-                        strokeWidth={2}
-                        fill={`url(#${gradient})`}
-                        dot={{ r: 3, fill: "var(--color-valeur)" }}
-                    />
-                </AreaChart>
-            </ChartContainer>
+            <FillHeight minHeight={chart.center ? 200 : 240}>
+                <ChartContainer
+                    config={config}
+                    className="aspect-auto h-full w-full"
+                >
+                    <AreaChart
+                        data={data}
+                        margin={{ left: 0, right: 8, top: 8 }}
+                    >
+                        <defs>
+                            <linearGradient
+                                id={gradient}
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="1"
+                            >
+                                <stop
+                                    offset="0%"
+                                    stopColor="var(--color-valeur)"
+                                    stopOpacity={0.35}
+                                />
+                                <stop
+                                    offset="100%"
+                                    stopColor="var(--color-valeur)"
+                                    stopOpacity={0}
+                                />
+                            </linearGradient>
+                        </defs>
+                        <CartesianGrid vertical={false} strokeDasharray="4 4" />
+                        <XAxis
+                            dataKey="label"
+                            tickLine={false}
+                            axisLine={false}
+                            tickMargin={8}
+                            minTickGap={8}
+                        />
+                        <YAxis
+                            allowDecimals={false}
+                            tickLine={false}
+                            axisLine={false}
+                            width={32}
+                        />
+                        <ChartTooltip
+                            content={<ChartTooltipContent indicator="dot" />}
+                        />
+                        <Area
+                            type="monotone"
+                            dataKey="valeur"
+                            stroke="var(--color-valeur)"
+                            strokeWidth={2}
+                            fill={`url(#${gradient})`}
+                            dot={{ r: 3, fill: "var(--color-valeur)" }}
+                        />
+                    </AreaChart>
+                </ChartContainer>
+            </FillHeight>
         </>
     );
 }

@@ -185,8 +185,11 @@ class CampagnesAdmissionController extends Controller
         $criteres = app(\App\Http\Services\Eligibilite\CriteresCampagne::class);
         // Demandes irrecevables : classées par volet selon les mêmes critères que les listes provisoires.
         $rangsIrrecevables = $etat === 'rejetees' ? $this->rangsIrrecevables($population, $classement) : [];
+        // Demandes recevables : historique conservé après les décisions de la commission (demandes encore à décider,
+        // validées, en file d'attente ou approuvées dans les listes définitives), chacune avec sa décision (`suite`).
+        $suitesRecevables = \App\Http\Services\Eligibilite\RecevabiliteDemandes::suites($classement);
         $etudiants = match ($etat) {
-            'recevables' => $classement['recevables'],
+            'recevables' => array_map('strval', array_keys($suitesRecevables)),
             'rejetees' => array_map('strval', array_keys($rangsIrrecevables)),
             'refusees' => $classement['refusees'],
             // Décision de la commission : demandes validées et demandes mises en attente.
@@ -222,7 +225,7 @@ class CampagnesAdmissionController extends Controller
         $dossiers = $historiqueCampagne !== null
             ? $repository->getDemandesCampagnePage($historiqueCampagne, 10, $recherche, $etatDossier, $etudiants, $filtresProfil)
                 ->through(fn (DemandeEtudiant $demande) => [$demande->etudiant, $demande])
-            : tap($repository->getAdmissionsPage('demandes', 10, $recherche, $etatDossier, $rawList ? $etudiants : [], null, $etat === 'rejetees'),
+            : tap($repository->getAdmissionsPage('demandes', 10, $recherche, $etatDossier, $rawList ? $etudiants : [], null, $etat === 'rejetees', $etat === 'recevables'),
                 fn ($page) => $page->getCollection()->load('derniereDemande.campagne'))
                 ->through(fn (Etudiant $etudiant) => [$etudiant, $etudiant->derniereDemande]);
         $lignes = collect($dossiers->items());
@@ -282,11 +285,13 @@ class CampagnesAdmissionController extends Controller
                 'rang' => $rangsIrrecevables[(string) $etudiant->id_etudiant] ?? null,
                 'hors_liste' => $etat === 'rejetees' && in_array((string) $etudiant->id_etudiant, $classement['hors_liste'], true),
                 'refus_automatique' => in_array((string) $demande?->getKey(), $refusAutomatiques, true),
+                // Demandes recevables : décision prise depuis la liste (à décider, validée, en attente, liste définitive).
+                'suite' => $etat === 'recevables' ? ($suitesRecevables[(string) $etudiant->id_etudiant] ?? null) : null,
             ]),
             'stats' => [
                 'toutes' => $filtersUrls['toutes']
                     ? ($campagne ? $repository->demandesCampagne((string) $campagne->getKey())->count() : $population->count()) : 0,
-                'recevables' => $filtersUrls['recevables'] ? count($classement['recevables']) : 0,
+                'recevables' => $filtersUrls['recevables'] ? count($suitesRecevables) : 0,
                 'rejetees' => $filtersUrls['rejetees'] ? count($classement['rejetees']) : 0,
                 'refusees' => $filtersUrls['refusees'] ? count($classement['refusees']) : 0,
                 'validees' => (isset($commission['validees']) ? count($classement['validees']) : 0)
@@ -612,6 +617,9 @@ class CampagnesAdmissionController extends Controller
         [$campagne, $volets, $partage] = $this->listesProvisoires($population, $classement, $campagne);
         $listes = $partage[['provisoire' => 'provisoires', 'validee' => 'validees', 'definitive' => 'definitives'][$type]];
         $provisoire = $type === 'provisoire';
+        // Liste provisoire affichée : avec l'historique des demandes déjà décidées (`suite`) ; `$listes` garde les seules
+        // demandes à décider (« Tout valider »).
+        $affichees = $provisoire ? $partage['historiques'] : $listes;
         // Décision de la commission et liste définitive : admissions et réadmissions dans une même liste, filtrable par
         // type de demande.
         $unique = $type !== 'provisoire';
@@ -636,7 +644,7 @@ class CampagnesAdmissionController extends Controller
         $decisionFiltre = $unique ? ($liste === 'attente' ? 'attente' : 'validee') : null;
         // Lignes de la liste ouverte, chacune avec son volet (rang propre à chaque volet).
         $lignesVolets = collect($unique ? ($voletFiltre ? [$voletFiltre] : $volets) : ($liste === 'demandes' ? [] : [$liste]))
-            ->flatMap(fn (string $volet) => collect($listes[$volet] ?? [])->map(fn (array $ligne) => $ligne + ['volet' => $volet]))
+            ->flatMap(fn (string $volet) => collect($affichees[$volet] ?? [])->map(fn (array $ligne) => $ligne + ['volet' => $volet]))
             ->values();
         $source = $decisionFiltre ? $lignesVolets->where('commission', $decisionFiltre)->values() : $lignesVolets;
         // Changer d'onglet de la décision de la commission ou des listes définitives conserve le type de demande filtré.
@@ -757,13 +765,15 @@ class CampagnesAdmissionController extends Controller
                 $demande = $etudiant->derniereDemande;
                 // Listes définitives : `commission` est la liste d'origine de l'approbation (pas une décision en cours).
                 $commission = $type === 'validee' ? ($ligne['commission'] ?? null) : null;
+                // Liste provisoire : une demande déjà décidée par la commission (historique) n'a plus d'action ici.
+                $decidee = $type === 'provisoire' && ($ligne['suite'] ?? 'a_decider') !== 'a_decider';
                 $proposees = $commission === 'validee' || in_array($ligne['volet'], $clotures, true) ? ['refuse'] : ['eligible', 'refuse'];
                 // Un refus ne se lève pas depuis la liste : il passe par le réexamen sur la fiche du dossier.
-                $decisions = $decisionsAutorisees && $demande && $demande->etat_dossier !== 'refuse'
+                $decisions = ! $decidee && $decisionsAutorisees && $demande && $demande->etat_dossier !== 'refuse'
                     ? array_values(array_intersect($decisionsAutorisees, $proposees, DossierWorkflow::NEXT[$demande->etat_dossier] ?? []))
                     : [];
                 // Mise en attente : demande recevable encore à décider, ou demande validée (retour en « Soumis » permis).
-                $attente = $peutMettreEnAttente && $demande && ! in_array($ligne['volet'], $clotures, true) && ($commission === 'validee'
+                $attente = ! $decidee && $peutMettreEnAttente && $demande && ! in_array($ligne['volet'], $clotures, true) && ($commission === 'validee'
                     ? in_array('soumis', DossierWorkflow::NEXT[$demande->etat_dossier] ?? [], true)
                     : in_array($demande->etat_dossier, \App\Http\Services\Eligibilite\RecevabiliteDemandes::ETATS_ATTENTE, true))
                     ? route('admin.hebergement.campagnes_admission.mettre_en_attente', $demande)
@@ -798,6 +808,8 @@ class CampagnesAdmissionController extends Controller
                     // Demande rendue recevable par dérogation : en tête de la liste provisoire, badge « Dérogé » ; demande par
                     // dérogation (étudiant sans demande) : badge « Par dérogation ».
                     'derogee' => (bool) ($ligne['derogee'] ?? false),
+                    // Liste provisoire : décision prise (à décider, validée, en attente, liste définitive) ; null ailleurs.
+                    'suite' => $type === 'provisoire' ? ($ligne['suite'] ?? 'a_decider') : null,
                     'par_derogation' => (bool) ($ligne['par_derogation'] ?? false),
                     // Dérogée après l'approbation en commission : hors classement (sans rang) dans la liste définitive.
                     'hors_classement' => (bool) ($ligne['hors_classement'] ?? false),
@@ -826,11 +838,12 @@ class CampagnesAdmissionController extends Controller
             'decision' => $decisionFiltre,
             'campagne' => $campagne?->annee_campagne,
             'compteurs' => [
-                'demandes' => isset($sections['demandes']) ? count($classement['recevables']) : 0,
-                'admission' => isset($sections['admission']) ? count($listes['admission']) : 0,
-                'readmission' => isset($sections['readmission']) ? count($listes['readmission']) : 0,
+                // Demandes recevables : historique compris (demandes déjà décidées par la commission).
+                'demandes' => isset($sections['demandes']) ? count(\App\Http\Services\Eligibilite\RecevabiliteDemandes::suites($classement)) : 0,
+                'admission' => isset($sections['admission']) ? count($affichees['admission']) : 0,
+                'readmission' => isset($sections['readmission']) ? count($affichees['readmission']) : 0,
                 'toutes' => $provisoire
-                    ? (isset($sections['admission']) ? count($listes['admission']) : 0) + (isset($sections['readmission']) ? count($listes['readmission']) : 0)
+                    ? (isset($sections['admission']) ? count($affichees['admission']) : 0) + (isset($sections['readmission']) ? count($affichees['readmission']) : 0)
                     : (isset($sections['validees'], $sections['attente']) ? count($listes['admission']) + count($listes['readmission']) : $source->count()),
                 // Onglets de la décision de la commission et des listes définitives : demandes validées / file d'attente
                 // (type de demande filtré).
@@ -1068,7 +1081,7 @@ class CampagnesAdmissionController extends Controller
      * chaque onglet (liste et volet) étant renuméroté à partir de 1.
      *
      * @param  array{recevables: string[], validees: string[], en_attente: string[], definitives: string[]}  $classement  `RecevabiliteDemandes::classer()`
-     * @return array{0: ?Campagne, 1: list<string>, 2: array<'provisoires'|'validees'|'definitives', array{admission: array, readmission: array}>}
+     * @return array{0: ?Campagne, 1: list<string>, 2: array<'provisoires'|'historiques'|'validees'|'definitives', array{admission: array, readmission: array}>}
      */
     private function listesProvisoires(EloquentCollection $population, array $classement, ?Campagne $campagne): array
     {
@@ -1078,14 +1091,15 @@ class CampagnesAdmissionController extends Controller
         $criteres = app(\App\Http\Services\Eligibilite\CriteresCampagne::class);
         $vides = ['admission' => [], 'readmission' => []];
         if (! $campagne) {
-            return [null, [], ['provisoires' => $vides, 'validees' => $vides, 'definitives' => $vides]];
+            return [null, [], ['provisoires' => $vides, 'historiques' => $vides, 'validees' => $vides, 'definitives' => $vides]];
         }
         $listes = app(\App\Http\Services\Eligibilite\ClassementProvisoire::class)->classer(
             $classees,
             $campagne,
             $criteres->voletsDemandes($classees->map(fn (Etudiant $etudiant) => $etudiant->derniereDemande)),
         );
-        $partage = ['provisoires' => $vides, 'validees' => $vides, 'definitives' => $vides];
+        $partage = ['provisoires' => $vides, 'historiques' => $vides, 'validees' => $vides, 'definitives' => $vides];
+        $suites = \App\Http\Services\Eligibilite\RecevabiliteDemandes::suites($classement);
         // Demandes rendues recevables par dérogation (badge « Dérogé ») : en tête de la liste provisoire de leur volet,
         // dans l'ordre du classement.
         // Demande par dérogation (badge « Par dérogation ») ; dérogée après l'approbation en commission : hors classement
@@ -1121,6 +1135,13 @@ class CampagnesAdmissionController extends Controller
             });
             $dans = fn (array $ids) => $lignes->filter(fn (array $ligne) => in_array((string) $ligne['etudiant']->getKey(), $ids, true))->values();
             $partage['provisoires'][$volet] = $rangs($dans($classement['recevables'])->sortBy(fn (array $ligne) => $ligne['derogee'] ? 0 : 1)->values());
+            // Affichage de la liste provisoire : ses demandes encore à décider et celles déjà décidées par la commission
+            // (historique, même ordre de classement), sauf les demandes dérogées après l'approbation (jamais dans la liste
+            // provisoire). Les actions et « Tout valider » ne portent que sur les demandes à décider (`provisoires`).
+            $partage['historiques'][$volet] = $rangs($lignes
+                ->filter(fn (array $ligne) => isset($suites[(string) $ligne['etudiant']->getKey()]) && ! $ligne['hors_classement'])
+                ->map(fn (array $ligne) => $ligne + ['suite' => $suites[(string) $ligne['etudiant']->getKey()]])
+                ->sortBy(fn (array $ligne) => $ligne['derogee'] ? 0 : 1)->values());
             // Décision de la commission : demandes validées et en attente, dans l'ordre du classement.
             $partage['validees'][$volet] = $rangs($dans([...$classement['validees'], ...$classement['en_attente']])
                 ->map(fn (array $ligne) => $ligne + ['commission' => in_array((string) $ligne['etudiant']->getKey(), $classement['en_attente'], true) ? 'attente' : 'validee']));

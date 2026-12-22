@@ -221,14 +221,16 @@ class EtudiantRepository implements EtudiantRepositoryInterface
      * `$recherche` : nom, matricule, téléphone, numéro de demande ou numéro de chambre (affectation confirmée).
      * `$etatDossier` : état (`Demande.etat_dossier`) de la dernière demande de l'étudiant.
      * `$etudiants` : limite la liste à ces étudiants (identifiants), par exemple les demandes recevables ; `$ordreDonne` : dans cet ordre.
+     * `$statutsDeLaListe` : avec `$etudiants`, la liste fait foi et le statut d'inscription n'est plus filtré (ex. demandes
+     * recevables approuvées en liste définitive, dont l'étudiant est admis à loger : `getPopulationDemandes`).
      */
-    public function getAdmissionsPage(?string $etat = null, int $parPage = 25, ?string $recherche = null, ?string $etatDossier = null, ?array $etudiants = null, ?string $campagneId = null, bool $ordreDonne = false): \Illuminate\Pagination\LengthAwarePaginator
+    public function getAdmissionsPage(?string $etat = null, int $parPage = 25, ?string $recherche = null, ?string $etatDossier = null, ?array $etudiants = null, ?string $campagneId = null, bool $ordreDonne = false, bool $statutsDeLaListe = false): \Illuminate\Pagination\LengthAwarePaginator
     {
         $recherche = trim((string) $recherche);
         $etatDossier = trim((string) $etatDossier);
         $statuts = $this->statutsAdmissions($etat);
         return Etudiant::with(['region','ville','derniereDemande','civilite'])->withCount('demandes')
-            ->whereIn(DB::raw('LOWER(statut_inscription)'), $statuts)
+            ->when(! ($statutsDeLaListe && $etudiants !== null), fn ($query) => $query->whereIn(DB::raw('LOWER(statut_inscription)'), $statuts))
             ->when($campagneId !== null && $campagneId !== '', fn ($query) => $this->filtrerCampagne($query, $etat, $campagneId))
             // Page « Admissions » : uniquement les étudiants ayant déposé une demande (comme `getPopulationDemandes`).
             ->when($etat === 'demandes', fn ($query) => $query->whereHas('derniereDemande'))

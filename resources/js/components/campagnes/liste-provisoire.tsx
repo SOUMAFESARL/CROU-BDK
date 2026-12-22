@@ -63,6 +63,11 @@ export type LigneClassement = {
     par_derogation?: boolean;
     /** Dérogée après l'approbation en commission : liste définitive, sans rang, après les demandes classées. */
     hors_classement?: boolean;
+    /**
+     * Liste provisoire : décision prise sur la demande. Les demandes déjà décidées par la commission y restent
+     * (historique), sans action ; null hors des listes provisoires.
+     */
+    suite?: SuiteRecevable | null;
     /** Décision de la commission : demande validée ou en attente (date de la mise en attente) ; null ailleurs. */
     commission: { decision: DecisionCommission; date: string | null } | null;
     /**
@@ -75,6 +80,30 @@ export type LigneClassement = {
      */
     decision: { url: string; valider: boolean; rejeter: boolean; attente: string | null } | null;
 };
+
+/**
+ * Décision prise sur une demande recevable : encore à décider, validée, mise en file d'attente ou approuvée en
+ * commission (listes définitives). Les demandes décidées restent dans « Demandes recevables » (historique).
+ */
+export type SuiteRecevable = 'a_decider' | 'validee' | 'attente' | 'definitive';
+
+const SUITES: Record<SuiteRecevable, { label: string; variant: 'neutral' | 'success' | 'warning' | 'info'; titre: string }> = {
+    a_decider: { label: 'À décider', variant: 'neutral', titre: 'Demande pas encore décidée par la commission' },
+    validee: { label: 'Validée', variant: 'success', titre: 'Validée : figure dans la décision de la commission' },
+    attente: { label: 'En attente', variant: 'warning', titre: 'Mise en file d’attente : figure dans la décision de la commission' },
+    definitive: { label: 'Liste définitive', variant: 'info', titre: 'Approuvée en commission : figure dans les listes définitives' },
+};
+
+/** Badge de la décision prise sur une demande recevable (colonne « Décision »). */
+export function SuiteRecevableBadge({ suite }: { suite: SuiteRecevable }) {
+    const { label, variant, titre } = SUITES[suite];
+
+    return (
+        <Badge variant={variant} title={titre} className="whitespace-nowrap">
+            {label}
+        </Badge>
+    );
+}
 
 /** Décision de la commission sur une demande d'une liste provisoire (hors rejet). */
 export type DecisionCommission = 'validee' | 'attente';
@@ -430,6 +459,10 @@ export function TableauClassement({ classement, toolbar, filtre }: { classement:
                     ([boursier, merite, villeBac] satisfies DataTableColumn<LigneClassement>[])),
               ...(classement.colonnes.age
                   ? ([{ key: 'age', header: 'Âge', className: 'whitespace-nowrap tabular-nums', cell: (l) => (l.age === null ? vide(null) : `${l.age} ans`) }] satisfies DataTableColumn<LigneClassement>[])
+                  : []),
+              // Liste provisoire : décision prise (les demandes décidées restent affichées, sans action).
+              ...(classement.type === 'provisoire'
+                  ? ([{ key: 'suite', header: 'Décision', cell: (l) => (l.suite ? <SuiteRecevableBadge suite={l.suite} /> : vide(null)) }] satisfies DataTableColumn<LigneClassement>[])
                   : []),
               actions,
           ];

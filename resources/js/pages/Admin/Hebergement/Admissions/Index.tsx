@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DemandeDerogationDialog, LiensDerogationDialog, type ContexteDerogation } from '@/components/campagnes/demande-derogation-dialog';
 import { PvCommissionDialog } from '@/components/campagnes/pv-commission-dialog';
 import { OngletsCampagnesAdmissions } from '@/components/campagnes/onglets-campagnes-admissions';
-import { OngletsRecevables, TableauClassement, type Classement } from '@/components/campagnes/liste-provisoire';
+import { OngletsRecevables, SuiteRecevableBadge, TableauClassement, type Classement, type SuiteRecevable } from '@/components/campagnes/liste-provisoire';
 import { Badge } from '@/components/ui/badge';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
@@ -56,6 +56,8 @@ type Dossier = {
     hors_liste: boolean;
     /** Refusé par le barème de scoring : peut être rendu éligible en un clic. */
     refus_automatique: boolean;
+    /** Demandes recevables : décision prise (les demandes décidées par la commission restent dans la liste) ; null ailleurs. */
+    suite: SuiteRecevable | null;
 };
 
 type Props = {
@@ -323,6 +325,9 @@ export default function AdmissionsIndex({ dossiers, stats, etat, classement, fil
                     vide(null)
                 ),
         },
+        ...(etat === 'recevables'
+            ? ([{ key: 'suite', header: 'Décision', cell: (d) => (d.suite ? <SuiteRecevableBadge suite={d.suite} /> : vide(null)) }] satisfies DataTableColumn<Dossier>[])
+            : []),
         ...(etat === 'rejetees'
             ? ([
                   {

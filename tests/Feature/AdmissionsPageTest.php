@@ -365,20 +365,25 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
             $this->assertSame(\App\Http\Services\Eligibilite\VerrouListeProvisoire::MESSAGE_HORS_LISTE, $e->errors()['etat'][0]);
         }
 
-        // Une demande validée, puis confirmée (sortie de la page), occupe toujours sa ligne.
+        // Une demande validée, puis confirmée (sortie de la page), occupe toujours sa ligne ; elle reste affichée dans la
+        // liste provisoire (historique), sans action.
+        $suites = fn () => collect($this->page('liste', ['etat' => 'recevables'], query: ['liste' => 'admission'])['props']['classement']['lignes']['data'])
+            ->map(fn ($l) => [$l['id'], $l['suite']])->all();
         DB::table('demande')->where('etudiant_id', 'd1')->update(['etat_dossier' => 'eligible']);
-        $this->assertSame(['d2'], $recevables());
+        $this->assertSame(['d1', 'd2'], $recevables());
+        $this->assertSame([['d1', 'validee'], ['d2', 'a_decider']], $suites());
         DB::table('demande')->where('etudiant_id', 'd1')->update(['etat_dossier' => 'confirme']);
         DB::table('etudiants')->where('id_etudiant', 'd1')->update(['statut_inscription' => 'en_verification']);
+        // Confirmée sans approbation en commission : dans aucune liste de la page, mais elle garde sa ligne.
         $this->assertSame(['d2'], $recevables());
 
-        // Une demande refusée par un agent libère une ligne.
+        // Une demande refusée par un agent libère une ligne (elle quitte les demandes recevables).
         DB::table('demande')->where('etudiant_id', 'd2')->update(['etat_dossier' => 'refuse']);
         DB::table('dossier_transitions')->insert(['demande_id' => DB::table('demande')->where('etudiant_id', 'd2')->value('id_demande'),
             'ancien_etat' => 'soumis', 'nouvel_etat' => 'refuse', 'acteur_type' => 'admin', 'created_at' => now()]);
         $this->assertSame(['d3'], $recevables());
 
-        // Une demande dérogée n'est jamais écartée : elle prend la ligne.
+        // Une demande dérogée n'est jamais écartée : elle prend la ligne (en tête de la liste provisoire).
         DB::table('admission_derogations')->insert(['id' => 'derog', 'demande_id' => DB::table('demande')->where('etudiant_id', 'nc1')->value('id_demande'), 'etudiant_id' => 'nc1', 'status' => 'approved']);
         $this->assertSame(['nc1'], $recevables());
         $this->assertSame([['d3', 1, true], ['student', 2, true], ['nc2', 3, false]], $irrecevables());
@@ -1160,9 +1165,14 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         // Validation : le dossier passe « Recevable » et rejoint la liste validée, chaque liste a son propre classement.
         $this->post($lignes['other']['decision']['url'], ['etat' => 'eligible'])->assertRedirect();
         $this->assertSame('eligible', DB::table('demande')->where('etudiant_id', 'other')->value('etat_dossier'));
+        // La demande validée reste dans la liste provisoire (historique), sans action ; le classement est conservé.
         $recevables = $liste('recevables');
-        $this->assertSame([['student', 1]], collect($recevables['classement']['lignes']['data'])->map(fn ($l) => [$l['id'], $l['rang']])->all());
-        $this->assertSame(['recevables' => 1, 'validees' => 1], array_intersect_key($recevables['stats'], ['recevables' => 0, 'validees' => 0]));
+        $this->assertSame([['other', 1, 'validee', null], ['student', 2, 'a_decider', true]],
+            collect($recevables['classement']['lignes']['data'])->map(fn ($l) => [$l['id'], $l['rang'], $l['suite'], $l['decision']['valider'] ?? null])->all());
+        $this->assertSame(['recevables' => 2, 'validees' => 1], array_intersect_key($recevables['stats'], ['recevables' => 0, 'validees' => 0]));
+        // Liste des demandes : même historique, avec la décision de chaque demande.
+        $this->assertSame([['other', 'validee'], ['student', 'a_decider']], collect($this->page('liste', ['etat' => 'recevables'])['props']['dossiers']['data'])
+            ->map(fn ($d) => [$d['id'], $d['suite']])->sortBy(0)->values()->all());
         $validees = $liste('validees');
         $this->assertSame('validees', $validees['etat']);
         $this->assertSame('validee', $validees['classement']['type']);
@@ -1191,7 +1201,7 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->post($url, ['etat' => 'refuse'])->assertSessionHasErrors('etat_dossier');
         $this->post($url, ['etat' => 'refuse', 'motif' => 'Pièces falsifiées.'])->assertRedirect();
         $props = $liste('recevables');
-        $this->assertSame([], $props['classement']['lignes']['data']);
+        $this->assertSame([['other', 'validee']], collect($props['classement']['lignes']['data'])->map(fn ($l) => [$l['id'], $l['suite']])->all());
         $this->assertSame(['student'], collect($this->page('liste', ['etat' => 'refusees'])['props']['dossiers']['data'])->pluck('id')->all());
 
         // Rejet depuis la liste validée : motif obligatoire, la demande sort de la liste validée pour « Demandes refusées ».
@@ -1409,9 +1419,11 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $demande = DB::table('demande')->where('id_demande', $idOther)->first();
         $this->assertSame(['soumis', 'limite'], [$demande->etat_dossier, $demande->attente_commission_par]);
         $this->assertNotNull($demande->date_attente_commission);
+        // La demande en attente reste dans la liste provisoire (historique), sans action.
         $recevables = $liste('recevables');
-        $this->assertSame([['student', 1, null]], $decisions($recevables));
-        $this->assertSame(['recevables' => 1, 'validees' => 1], array_intersect_key($recevables['stats'], ['recevables' => 0, 'validees' => 0]));
+        $this->assertSame([['other', 'attente', null], ['student', 'a_decider', $attente === null ? null : route('admin.hebergement.campagnes_admission.mettre_en_attente', DB::table('demande')->where('etudiant_id', 'student')->value('id_demande'))]],
+            collect($recevables['classement']['lignes']['data'])->map(fn ($l) => [$l['id'], $l['suite'], $l['decision']['attente'] ?? null])->all());
+        $this->assertSame(['recevables' => 2, 'validees' => 1], array_intersect_key($recevables['stats'], ['recevables' => 0, 'validees' => 0]));
         // Décision de la commission : onglets « Demandes validées » (par défaut) puis « File d'attente ».
         $validees = $liste('validees')['classement'];
         $this->assertSame(['validees', ['validees', 'attente'], 'validee', []], [$validees['liste'], $validees['onglets'], $validees['decision'], $validees['lignes']['data']]);
@@ -1494,8 +1506,17 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->post($transition, ['etat' => 'refuse', 'motif' => 'Pièce non conforme.'])->assertRedirect();
         $this->assertSame([], $liste('definitives', ['liste' => 'attente'])['classement']['lignes']['data']);
         $this->post($transition, ['etat' => 'soumis', 'motif' => 'Réexamen.'])->assertRedirect();
-        $this->assertSame([['other', 1, null]], $decisions($liste('recevables')));
-        $ligne = $liste('recevables')['classement']['lignes']['data'][0];
+        // La demande approuvée de l'autre étudiant reste affichée (historique : liste définitive), sans action.
+        $lignesRecevables = collect($liste('recevables')['classement']['lignes']['data'])->keyBy('id');
+        $this->assertEqualsCanonicalizing(['other' => 'a_decider', 'student' => 'definitive'], $lignesRecevables->map(fn ($l) => $l['suite'])->all());
+        $this->assertNull($lignesRecevables['student']['decision']);
+        // « Liste des demandes » : la demande approuvée y figure aussi, même son étudiant admis à loger (statut changé).
+        DB::table('etudiants')->where('id_etudiant', 'student')->update(['statut_inscription' => 'en_verification']);
+        $this->assertEqualsCanonicalizing([['other', 'a_decider'], ['student', 'definitive']],
+            collect($this->page('liste', ['etat' => 'recevables'])['props']['dossiers']['data'])->map(fn ($d) => [$d['id'], $d['suite']])->all());
+        $this->assertSame(2, $this->page('liste', ['etat' => 'recevables'])['props']['classement']['compteurs']['demandes']);
+        DB::table('etudiants')->where('id_etudiant', 'student')->update(['statut_inscription' => 'demande']);
+        $ligne = $lignesRecevables['other'];
         $this->assertSame([false, null, true], [$ligne['decision']['valider'], $ligne['decision']['attente'], $ligne['decision']['rejeter']]);
         $this->post($attente)->assertSessionHasErrors('attente');
         $this->post($transition, ['etat' => 'eligible'])->assertSessionHasErrors('etat');
@@ -1557,7 +1578,8 @@ class AdmissionsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame(['eligible', 'soumis', 'admin'], [$derniere->ancien_etat, $derniere->nouvel_etat, $derniere->acteur_type]);
         $this->assertSame([], $liste('validees')['classement']['lignes']['data']);
         $this->assertSame(['student'], collect($liste('validees', ['liste' => 'attente'])['classement']['lignes']['data'])->pluck('id')->all());
-        $this->assertSame([], $liste('recevables')['classement']['lignes']['data']);
+        // Liste provisoire : la demande reste affichée (historique), en file d'attente, sans action.
+        $this->assertSame([['student', 'attente', null]], collect($liste('recevables')['classement']['lignes']['data'])->map(fn ($l) => [$l['id'], $l['suite'], $l['decision']])->all());
 
         // Une demande approuvée (liste définitive) ne peut plus être mise en attente.
         $this->post(route('admin.hebergement.campagnes_admission.liste_validee_approuver', ['volet' => 'toutes']))->assertRedirect();

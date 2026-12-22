@@ -133,6 +133,26 @@ class RecevabiliteDemandes
     }
 
     /**
+     * Historique des demandes recevables : demandes encore à décider, puis validées, mises en attente et approuvées en
+     * commission (listes définitives). Elles restent dans « Demandes recevables » après les décisions de la commission
+     * (page Admissions, carte « Campagnes & admission » du tableau de bord).
+     *
+     * @param  array{recevables: string[], validees: string[], en_attente: string[], definitives: string[]}  $classement  `classer()`
+     * @return array<string, 'a_decider'|'validee'|'attente'|'definitive'> décision par étudiant
+     */
+    public static function suites(array $classement): array
+    {
+        $suites = [];
+        foreach (['recevables' => 'a_decider', 'validees' => 'validee', 'en_attente' => 'attente', 'definitives' => 'definitive'] as $liste => $suite) {
+            foreach ($classement[$liste] ?? [] as $id) {
+                $suites[(string) $id] ??= $suite;
+            }
+        }
+
+        return $suites;
+    }
+
+    /**
      * Classe de la dernière demande de l'étudiant (coupure de la liste élargie comprise) ; null sans demande.
      */
     public function classe(Etudiant $etudiant): ?string

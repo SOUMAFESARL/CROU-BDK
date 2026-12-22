@@ -8,7 +8,6 @@ use App\Http\Services\Eligibilite\RecevabiliteDemandes;
 use App\Http\Services\LoyerService;
 use App\Models\AbsenceEtudiant;
 use App\Models\AdmissionDerogation;
-use App\Models\Annonce;
 use App\Models\AssignationChambre;
 use App\Models\Campagne;
 use App\Models\Chambre;
@@ -19,8 +18,6 @@ use App\Models\Equipement;
 use App\Models\Etudiant;
 use App\Models\Genre;
 use App\Models\OrdreTravail;
-use App\Models\ProcesVerbal;
-use App\Models\ProcesVerbalImport;
 use App\Models\Reaffectation;
 use App\Models\User;
 use App\Repositories\EtudiantRepository;
@@ -39,13 +36,17 @@ class HousingDashboardRecap
 {
     /**
      * Modules sans carte : configuration ou synthèse (pas de chiffres d'activité à récapituler), et « Résultats
-     * d'admission », « Réclamations » et « Vie résidentielle », retirés du tableau de bord à la demande de l'utilisateur (2026-12-21).
+     * d'admission », « Réclamations » et « Vie résidentielle », retirés du tableau de bord à la demande de l'utilisateur
+     * (2026-12-21), puis « Procès-verbaux » et « Annonces » (2026-12-22).
      */
     private const EXCLUS = ['admin.hebergement.reporting.index', 'admin.hebergement.parametrage-herb.index', 'admin.hebergement.resultats.index',
-        'admin.hebergement.reclamations.index', 'admin.hebergement.vie_residentielle.index'];
+        'admin.hebergement.reclamations.index', 'admin.hebergement.vie_residentielle.index', 'admin.hebergement.proces_verbaux.index',
+        'admin.hebergement.annonce.index'];
 
     /**
-     * Ordre des cartes, par priorité pour la direction : finances, admissions, occupation, incidents, puis le suivi courant.
+     * Ordre des cartes, par priorité pour la direction : finances, admissions, occupation, puis le suivi courant.
+     * « Maintenance » et « Réaffectations » se suivent : elles partagent une ligne du tableau de bord (moitié de la
+     * largeur chacune, `HALF_CARDS` de Dashboard/Index.tsx) ; « Discipline » vient après elles (page 3).
      * Un module absent de la liste vient après, dans l'ordre du menu.
      */
     private const ORDRE = [
@@ -53,14 +54,12 @@ class HousingDashboardRecap
         'admin.hebergement.campagnes_admission.campagnes',
         'admin.hebergement.parc-immobilier.index',
         'admin.hebergement.residents_contrat.admission',
-        'admin.hebergement.maintenance.index',
-        'admin.hebergement.vie_residentielle.incidents.index',
         'admin.hebergement.depart_etat_des_lieux.depart',
+        'admin.hebergement.maintenance.index',
         'admin.hebergement.reaffectations.index',
+        'admin.hebergement.vie_residentielle.incidents.index',
         'admin.hebergement.absences.index',
         'admin.hebergement.equipements.index',
-        'admin.hebergement.annonce.index',
-        'admin.hebergement.proces_verbaux.index',
     ];
 
     /** Route du module => méthode qui calcule ses chiffres clés. */
@@ -68,12 +67,10 @@ class HousingDashboardRecap
         'admin.hebergement.parc-immobilier.index' => 'parc',
         'admin.hebergement.equipements.index' => 'stocks',
         'admin.hebergement.campagnes_admission.campagnes' => 'campagnes',
-        'admin.hebergement.proces_verbaux.index' => 'procesVerbaux',
         'admin.hebergement.residents_contrat.admission' => 'residents',
         'admin.hebergement.reaffectations.index' => 'reaffectations',
         'admin.hebergement.absences.index' => 'absences',
         'admin.hebergement.paiements.index' => 'paiements',
-        'admin.hebergement.annonce.index' => 'annonces',
         'admin.hebergement.vie_residentielle.incidents.index' => 'discipline',
         'admin.hebergement.maintenance.index' => 'maintenance',
         'admin.hebergement.depart_etat_des_lieux.depart' => 'departs',
@@ -93,6 +90,15 @@ class HousingDashboardRecap
     private const GRIS_CLAIR = '#B8BEC4';
 
     private const ROUGE = '#DC2626';
+
+    /**
+     * Teintes des cartes KPI (`KPI_TONES` de stat-card.tsx) : part (version plus foncée du fond de la carte),
+     * fond de la carte (ligne de légende) et texte de la carte (libellé, contraste ≥ 6:1 sur la part).
+     * `blue` : carte « Étudiants enregistrés » ; `plum` : carte « Interventions ouvertes ».
+     */
+    private const KPI_BLEU = ['#9DBFE8', '#E3EEFA', '#0B3A6E'];
+
+    private const KPI_PRUNE = ['#E2AFCB', '#F8E4EF', '#6E1F4E'];
 
     public function __construct(private AdminAccess $access) {}
 
@@ -150,7 +156,7 @@ class HousingDashboardRecap
             'title' => $title,
             'center' => $center,
             'caption' => $caption,
-            // `$item[4]` : clés propres à un type de graphique (ex. `href`, `overlap` du type `breakdown`).
+            // `$item[4]` : clés propres à un type de graphique (ex. `href`, `overlap` du type `breakdown`, `legend`, `text` du type `pie`).
             'items' => array_map(fn (array $item) => [
                 'label' => $item[0],
                 'value' => (float) $item[1],
@@ -261,8 +267,11 @@ class HousingDashboardRecap
         $lien = fn (string $etat, array $plus = []) => ['href' => $permissions->url($user, $etat)] + $plus;
 
         $items = [];
-        if ($voir('recevables')) {
-            $items[] = ['Recevables', count($classement['recevables']), self::VERT_CLAIR, null, $lien('recevables')];
+        $recevables = $voir('recevables');
+        if ($recevables) {
+            // Historique compris, comme la page « Demandes recevables » : demandes à décider, validées, en file d'attente
+            // et approuvées en liste définitive (`RecevabiliteDemandes::suites`).
+            $items[] = ['Recevables', count(RecevabiliteDemandes::suites($classement)), self::VERT_CLAIR, null, $lien('recevables')];
         }
         if ($voir('rejetees')) {
             $items[] = ['Non recevables', count($classement['rejetees']), self::GRIS, null, $lien('rejetees')];
@@ -275,15 +284,22 @@ class HousingDashboardRecap
             $populationDefinitives = (string) $admisDefinitives === (string) $admisOnglets ? $population
                 : $repository->getPopulationDemandes($admisDefinitives === null ? null : (string) $admisDefinitives);
             $retenus = $recevabilite->classer($populationDefinitives)['definitives'];
-            $items[] = ['Listes définitives', count($definitives) === 2 ? count($retenus) : $populationDefinitives->whereIn('id_etudiant', $retenus)
+            // Déjà comptées parmi les recevables (historique) : ligne « dont » du tableau, hors de l'anneau, juste sous
+            // « Recevables » ; catégorie de l'anneau pour un rôle qui ne voit pas les demandes recevables.
+            $ligneDefinitives = ['Listes définitives', count($definitives) === 2 ? count($retenus) : $populationDefinitives->whereIn('id_etudiant', $retenus)
                 ->filter(fn (Etudiant $etudiant) => isset($definitives[$etudiant->derniereDemande?->liste_approbation_commission === 'attente' ? 'attente' : 'validees']))
-                ->count(), self::VERT, null, $lien('definitives')];
+                ->count(), self::VERT, null, $lien('definitives', $recevables ? ['overlap' => true] : [])];
+            if ($recevables) {
+                array_splice($items, 1, 0, [$ligneDefinitives]);
+            } else {
+                $items[] = $ligneDefinitives;
+            }
         }
         $toutes = $voir('toutes') ? ($campagne ? $repository->demandesCampagne((string) $campagne->getKey())->count() : $populationCampagne->count()) : null;
         if ($toutes !== null) {
             // L'anneau fait le tour du total : les demandes d'aucune catégorie affichée (à compléter, catégorie que le
             // rôle ne voit pas…) forment « Autres demandes ».
-            $autres = $toutes - array_sum(array_column($items, 1));
+            $autres = $toutes - array_sum(array_column(array_filter($items, fn (array $item) => ! ($item[4]['overlap'] ?? false)), 1));
             if ($autres > 0) {
                 $items[] = ['Autres demandes', $autres, self::GRIS_CLAIR, null, $lien('toutes')];
             }
@@ -328,16 +344,7 @@ class HousingDashboardRecap
             ->pluck('etudiant_id')->unique()->count();
     }
 
-    private function procesVerbaux(): array
-    {
-        $listes = ProcesVerbalImport::query()->latest('created_at')->limit(6)->get(['id_import', 'titre']);
-        $lignes = $this->compter(ProcesVerbal::query()->whereIn('import_id', $listes->pluck('id_import')), 'import_id');
-
-        return $this->chart('bars', 'Lignes par liste importée (6 dernières)',
-            $listes->map(fn ($liste) => [$liste->titre, $lignes[$liste->id_import] ?? 0, self::VERT])->all());
-    }
-
-    /** Résidents logés (assignation active) répartis entre hommes et femmes, d'après le genre de l'étudiant. */
+    /** Étudiants résidents (assignation active) répartis entre hommes et femmes, d'après le genre de l'étudiant. */
     private function residents(): array
     {
         $parGenre = $this->compter(Etudiant::query()->whereIn('id_etudiant', AssignationChambre::actives()->select('etudiant_id')), 'genre_id');
@@ -348,12 +355,13 @@ class HousingDashboardRecap
             $parSexe[$regles->sexeGenre($genres[$genreId] ?? null) ?? ''] += $total;
         }
 
-        return $this->chart('pie', 'Résidents logés par sexe', array_values(array_filter([
-            ['Hommes', $parSexe['m'], self::VERT],
-            ['Femmes', $parSexe['f'], self::VERT_CLAIR],
+        return $this->chart('pie', 'Étudiants résidents par sexe', array_values(array_filter([
+            // Couleurs des cartes KPI : teinte foncée pour la part, fond de la carte pour la légende, son texte pour les libellés.
+            ['Hommes', $parSexe['m'], self::KPI_BLEU[0], null, ['legend' => self::KPI_BLEU[1], 'text' => self::KPI_BLEU[2]]],
+            ['Femmes', $parSexe['f'], self::KPI_PRUNE[0], null, ['legend' => self::KPI_PRUNE[1], 'text' => self::KPI_PRUNE[2]]],
             // Genre absent ou non reconnu : affiché seulement s'il y en a.
             $parSexe[''] > 0 ? ['Non renseigné', $parSexe[''], self::GRIS_CLAIR] : null,
-        ])), $this->nombre(array_sum($parSexe)), 'résidents logés');
+        ])), $this->nombre(array_sum($parSexe)), 'étudiants résidents');
     }
 
     private function reaffectations(): array
@@ -361,11 +369,11 @@ class HousingDashboardRecap
         $compteurs = $this->compter(Reaffectation::query());
         $couleurs = [Reaffectation::ATTENTE_ACCORD => self::VERT_PALE, Reaffectation::EN_ATTENTE => self::ORANGE, Reaffectation::VALIDEE => self::VERT,
             Reaffectation::REJETEE => self::ROUGE, Reaffectation::REFUS_TIERS => self::GRIS, Reaffectation::ANNULEE => self::GRIS_CLAIR];
-        $ouvertes = (int) collect(Reaffectation::OUVERTS)->sum(fn ($statut) => $compteurs[$statut] ?? 0);
 
+        // Pas de point d'attention « x demandes en cours » : retiré à la demande de l'utilisateur (2026-12-22).
         return $this->chart('bars', 'Demandes par statut',
             collect(Reaffectation::STATUTS)->map(fn ($libelle, $statut) => [$libelle, $compteurs[$statut] ?? 0, $couleurs[$statut] ?? self::GRIS])->values()->all(),
-            $this->nombre($compteurs->sum()), 'demandes', $ouvertes > 0 ? $this->pluriel($ouvertes, 'demande en cours', 'demandes en cours') : null);
+            $this->nombre($compteurs->sum()), 'demandes');
     }
 
     private function absences(): array
@@ -390,35 +398,21 @@ class HousingDashboardRecap
         $nonFactures = app(EtudiantPaiements::class)->moisNonFacturesDesResidents($campagneId);
         $paye = max(0, (float) ($loyers['total_paye'] ?? 0));
         $impaye = max(0, (float) ($loyers['total_solde_restant'] ?? 0) + (float) ($nonFactures['montant'] ?? 0));
-        $enRetard = (int) ($loyers['nombre_en_retard'] ?? 0) + (int) ($nonFactures['enRetard'] ?? 0);
         $du = $paye + $impaye;
 
         return $this->chart('donut', 'Recouvrement des loyers (campagne en cours)', [
             ['Payé', $paye, self::VERT, formatSystemAmount($paye)],
             ['Impayés', $impaye, self::ORANGE, formatSystemAmount($impaye)],
-        ], ($du > 0 ? str_replace('.', ',', (string) round(100 * $paye / $du, 1)) : '0').' %', 'taux de recouvrement',
-            $enRetard > 0 ? $this->pluriel($enRetard, 'loyer en retard', 'loyers en retard') : null);
-    }
-
-    private function annonces(): array
-    {
-        $planifiees = Annonce::query()->where('statut', 'planifie')->count();
-
-        return $this->chart('columns', 'Annonces publiées par mois',
-            $this->parMois(Annonce::query()->where('statut', 'publie'), 'date_publication', self::VERT),
-            $this->nombre(Annonce::query()->where('statut', 'publie')->count()), 'annonces publiées',
-            $planifiees > 0 ? $this->pluriel($planifiees, 'annonce planifiée', 'annonces planifiées') : null);
+        // Sans point d'attention « x loyers en retard » : retiré à la demande de l'utilisateur (2026-12-22).
+        ], ($du > 0 ? str_replace('.', ',', (string) round(100 * $paye / $du, 1)) : '0').' %', 'taux de recouvrement');
     }
 
     private function discipline(): array
     {
-        $compteurs = $this->compter(DisciplinaryReport::query());
-        $aTraiter = ($compteurs['transmis'] ?? 0) + ($compteurs['en_cours'] ?? 0);
-
+        // Sans point d'attention « x rapports à traiter » : retiré à la demande de l'utilisateur (2026-12-22).
         return $this->chart('area', 'Incidents des six derniers mois',
             $this->parMois(DisciplinaryReport::query(), 'date_incident', self::ROUGE),
-            $this->nombre($compteurs->sum()), 'rapports au total',
-            $aTraiter > 0 ? $this->pluriel($aTraiter, 'rapport à traiter', 'rapports à traiter') : null);
+            $this->nombre(DisciplinaryReport::query()->count()), 'rapports au total');
     }
 
     private function maintenance(): array
