@@ -16,6 +16,7 @@
         ->map(fn ($mot) => mb_strtoupper(mb_substr($mot, 0, 1)))
         ->implode('');
     $avatar = $adminUser ? ($adminUser->photo ?: asset('files/assets/images/avatar-4.jpg')) : null;
+    $selecteurCite = app(\App\Services\AccesCitesAdministrateur::class)->selecteur($adminUser);
 
     // Fil d'Ariane de la barre du haut (écrans larges) : [libellé => lien|null].
     // Par défaut : Accueil › rubrique active du menu › module actif du sous-menu › titre de la page ;
@@ -133,6 +134,20 @@
                         @endforeach
                     </ol>
                 </nav>
+            @endif
+
+            @if ($selecteurCite)
+                {{-- Cité affichée (utilisateur qui voit au moins deux cités) : même choix que le layout React (cite-selector.tsx). --}}
+                <form method="POST" action="{{ $selecteurCite['url'] }}" class="as-cite">
+                    @csrf
+                    <x-admin-icon name="building-2" />
+                    <select name="cite_id" aria-label="Cité affichée" onchange="this.form.submit()">
+                        <option value="" @selected($selecteurCite['active'] === null)>Toutes les cités</option>
+                        @foreach ($selecteurCite['cites'] as $cite)
+                            <option value="{{ $cite['id'] }}" @selected($selecteurCite['active'] === $cite['id'])>{{ $cite['nom'] }}</option>
+                        @endforeach
+                    </select>
+                </form>
             @endif
 
             @if ($adminUser)

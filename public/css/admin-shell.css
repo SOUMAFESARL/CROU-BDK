@@ -451,6 +451,45 @@
     margin-left: auto;
 }
 
+/* Cité affichée (utilisateur qui voit au moins deux cités), avant le menu de l'avatar. */
+.admin-shell .as-cite {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 0 0 auto;
+}
+
+.admin-shell .as-cite + .as-user {
+    margin-left: 0.75rem;
+}
+
+.admin-shell .as-cite svg {
+    position: absolute;
+    left: 0.75rem;
+    color: var(--shell-primary);
+    pointer-events: none;
+}
+
+.admin-shell .as-cite select {
+    width: 15rem;
+    max-width: 44vw;
+    height: 2.5rem;
+    padding: 0 0.75rem 0 2.5rem;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--shell-text);
+    font-family: var(--shell-font);
+    font-size: 14px;
+    font-weight: 400;
+    cursor: pointer;
+}
+
+.admin-shell .as-cite select:focus {
+    border-color: var(--shell-primary);
+    outline: 2px solid var(--shell-soft);
+}
+
 .admin-shell .as-user-trigger {
     gap: 0.625rem;
     padding: 0.25rem 0.375rem 0.25rem 0.25rem;

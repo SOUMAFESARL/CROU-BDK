@@ -33,6 +33,7 @@ class SimplifiedUsersTest extends TestCase
             $t->string('adresse')->nullable(); $t->string('nationalite')->default('Ivoirienne');
             $t->string('campus_id')->nullable(); $t->string('created_by')->nullable(); $t->string('updated_by')->nullable();
             $t->string('remember_token')->nullable(); $t->string('statut')->nullable(); $t->dateTime('date_inscription')->nullable();
+            $t->string('acces_cites', 36)->nullable(); $t->json('cites_autorisees')->nullable(); // accès limité à certaines cités
             $t->timestamps(); $t->softDeletes();
         });
         DB::table('genre')->insert(['id' => 1, 'name' => 'Monsieur']);
@@ -123,6 +124,32 @@ class SimplifiedUsersTest extends TestCase
         $this->assertSame($target->id_user, $inactive['data'][0]['id']);
 
         $this->assertSame(1, $this->usersIndexPage(['search' => 'agent12@'])['props']['users']['total']);
+    }
+
+    public function test_export_follows_list_filters(): void
+    {
+        $service = new UserService(new UserRepository);
+        foreach (range(1, 3) as $i) {
+            $service->createUser(array_merge($this->data(), ['name' => 'Agent '.$i, 'email' => "agent{$i}@crou.ci"]));
+        }
+        User::where('email', 'agent2@crou.ci')->update(['statut' => 'inactive']);
+
+        $this->assertSame(route('admin.users.export'), $this->usersIndexPage([])['props']['exportUrl']);
+
+        $request = \Illuminate\Http\Request::create('/admin/utilisateur/export', 'GET', ['statut' => 'inactive']);
+        $request->setUserResolver(fn ($guard = null) => auth('admin')->user());
+        $response = app(\App\Http\Controllers\admin\users\usersController::class)->export($request);
+
+        $this->assertMatchesRegularExpression('/filename="?utilisateurs-[0-9-]+\.xlsx/', (string) $response->headers->get('Content-Disposition'));
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($response->getFile()->getPathname()));
+        $feuille = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertStringContainsString('Agent 2', $feuille);
+        $this->assertStringContainsString('agent2@crou.ci', $feuille);
+        $this->assertStringContainsString('Inactif', $feuille);
+        $this->assertStringNotContainsString('Agent 1', $feuille);
+        $this->assertStringNotContainsString('Agent 3', $feuille);
     }
 
     private function usersIndexPage(array $query): array

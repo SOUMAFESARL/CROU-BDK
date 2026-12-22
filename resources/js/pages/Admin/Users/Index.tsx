@@ -1,9 +1,10 @@
 import { router } from '@inertiajs/react';
-import { Eye, Pencil, Plus, Power, PowerOff, Search, X } from 'lucide-react';
+import { Download, Eye, Pencil, Plus, Power, PowerOff, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { AdminLayout } from '@/components/layout/admin-layout';
+import { ICON } from '@/components/layout/app-sidebar';
 import { PageHeader } from '@/components/ui/page-header';
 import {
     AlertDialog,
@@ -16,9 +17,10 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Statut = 'active' | 'inactive';
@@ -44,7 +46,13 @@ type UsersIndexProps = {
     filters: { search: string; statut: Statut | '' };
     showPersonal: boolean;
     createUrl: string | null;
+    /** Export Excel ; absent sans le droit. */
+    exportUrl: string | null;
 };
+
+/** Paramètres d'URL de l'export : mêmes filtres que la liste (valeurs vides omises). */
+const exportQuery = (filters: UsersIndexProps['filters']) =>
+    new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '')).toString();
 
 const initiales = (name: string) =>
     name
@@ -55,7 +63,7 @@ const initiales = (name: string) =>
         .join('')
         .toUpperCase() || 'U';
 
-export default function UsersIndex({ users, filters, showPersonal, createUrl }: UsersIndexProps) {
+export default function UsersIndex({ users, filters, showPersonal, createUrl, exportUrl }: UsersIndexProps) {
     const [search, setSearch] = useState(filters.search);
     const [toToggle, setToToggle] = useState<UserRow | null>(null);
     const firstRender = useRef(true);
@@ -152,7 +160,20 @@ export default function UsersIndex({ users, filters, showPersonal, createUrl }: 
 
     return (
         <AdminLayout title="Utilisateurs">
-            <PageHeader title="Liste des utilisateurs" />
+            <PageHeader
+                title="Liste des utilisateurs"
+                aside={
+                    createUrl && (
+                        <a
+                            href={createUrl}
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-brand bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2 focus-visible:outline-none"
+                        >
+                            <Plus className="size-4" aria-hidden />
+                            Nouvel utilisateur
+                        </a>
+                    )
+                }
+            />
 
             <DataTable
                 columns={columns}
@@ -199,13 +220,20 @@ export default function UsersIndex({ users, filters, showPersonal, createUrl }: 
                                 Réinitialiser
                             </Button>
                         )}
-                        {createUrl && (
+                        {exportUrl && (
+                            // Exporte les utilisateurs correspondant à la recherche et au statut affichés.
                             <a
-                                href={createUrl}
-                                className="inline-flex h-10 items-center justify-center gap-2 rounded-brand bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2 focus-visible:outline-none sm:ml-auto"
+                                href={`${exportUrl}${exportQuery(filters) ? `?${exportQuery(filters)}` : ''}`}
+                                download
+                                aria-disabled={users.total === 0 || undefined}
+                                className={cn(
+                                    buttonVariants({ variant: 'outline', size: 'sm' }),
+                                    'h-10 px-4 sm:ml-auto',
+                                    users.total === 0 && 'pointer-events-none opacity-60',
+                                )}
                             >
-                                <Plus className="size-4" aria-hidden />
-                                Nouvel utilisateur
+                                <Download {...ICON} aria-hidden />
+                                Exporter
                             </a>
                         )}
                     </>

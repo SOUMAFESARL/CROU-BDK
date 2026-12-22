@@ -217,10 +217,7 @@ class PaiementController extends Controller
             'campagnes' => $this->optionsCampagnes($campagnes),
             'mois' => $optionsMois,
             'filters' => ['campagne' => $choixCampagne, 'mois' => $mois, 'recherche' => $recherche],
-            'urls' => [
-                'index' => $index,
-                'paiements' => $this->urlSiAutorise($request)('admin.hebergement.paiements.index', ['campagne' => $choixCampagne]),
-            ],
+            'urls' => ['index' => $index],
         ]);
     }
 

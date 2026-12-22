@@ -62,10 +62,17 @@ class RemboursementCautionController extends Controller
         $url = fn (string $route, mixed $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
 
         $etudiants = $onglet === 'cautions' ? $this->listeCautions($filtres, $url) : null;
+        $remboursements = $onglet !== 'cautions' ? $this->listeDossiers($filtres, $url) : null;
+        // Listes exportables : étudiants ayant versé une caution, cautions remboursées.
+        $aExporter = match ($onglet) {
+            'cautions' => $etudiants->total() > 0,
+            'rembourses' => $remboursements->total() > 0,
+            default => false,
+        };
 
         return Inertia::render('Admin/Hebergement/Paiements/RemboursementsCaution', [
             'etudiants' => $etudiants,
-            'remboursements' => $onglet !== 'cautions' ? $this->listeDossiers($filtres, $url) : null,
+            'remboursements' => $remboursements,
             'compteurs' => [
                 'cautions' => $this->cautionsVersees()->distinct()->count('resident_id'),
                 'rembourses' => RemboursementCaution::where('statut', RemboursementCaution::VERSE)->count(),
@@ -75,26 +82,28 @@ class RemboursementCautionController extends Controller
             'filters' => $filtres,
             'statuts' => collect($statuts)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
             'cites' => Cite::orderBy('name')->get(['id_cite', 'name'])->map(fn ($c) => ['id' => $c->id_cite, 'name' => $c->name])->values(),
-            'urls' => [
-                'index' => route('admin.hebergement.paiements.remboursements.index'),
-                'paiements' => $url('admin.hebergement.paiements.index'),
-            ],
-            // Export de la liste « Étudiants ayant versé une caution » avec les filtres en cours (null : rien à exporter).
-            'exports' => $etudiants?->total() > 0 && $access->allows($admin, 'admin.hebergement.paiements.remboursements.export')
+            'urls' => ['index' => route('admin.hebergement.paiements.remboursements.index')],
+            // Export de la liste de l'onglet ouvert avec les filtres en cours (null : rien à exporter).
+            'exports' => $aExporter && $access->allows($admin, 'admin.hebergement.paiements.remboursements.export')
                 ? collect(['excel', 'pdf'])->mapWithKeys(fn (string $format) => [$format => route(
                     'admin.hebergement.paiements.remboursements.export',
-                    ['format' => $format, ...array_filter(Arr::except($filtres, 'onglet'))],
+                    ['format' => $format, ...array_filter($onglet === 'cautions' ? Arr::except($filtres, 'onglet') : $filtres)],
                 )])->all()
                 : null,
         ]);
     }
 
     /**
-     * Export de la liste « Étudiants ayant versé une caution » (toutes les pages, filtres de l'écran appliqués) :
-     * classeur Excel, ou PDF à imprimer ouvert dans un nouvel onglet.
+     * Export de la liste « Étudiants ayant versé une caution », ou de celle des cautions remboursées avec
+     * `onglet=rembourses` (toutes les pages, filtres de l'écran appliqués) : classeur Excel, ou PDF à imprimer
+     * ouvert dans un nouvel onglet.
      */
     public function export(Request $request, string $format)
     {
+        if ($request->query('onglet') === 'rembourses') {
+            return $this->exportRembourses($request, $format);
+        }
+
         $filtres = $this->filtres($request, 'cautions');
         $excel = $format === 'excel';
         $etudiants = $this->lignesCautions($this->requeteCautions($filtres)->get());
@@ -137,6 +146,58 @@ class RemboursementCautionController extends Controller
             'resume' => 'étudiant(s)',
             'vide' => 'Aucun étudiant dans cette liste.',
             'pied' => 'Cautions encaissées (paiements validés) et situation du remboursement de chaque étudiant.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf');
+    }
+
+    /** Export de la liste « Cautions remboursées » (dossiers versés, les plus récents d'abord). */
+    private function exportRembourses(Request $request, string $format)
+    {
+        $filtres = $this->filtres($request, 'rembourses');
+        $excel = $format === 'excel';
+        $dossiers = $this->requeteDossiers($filtres)->get();
+        // Excel : montants numériques ; PDF : montants mis en forme.
+        $montant = fn (?float $valeur) => $valeur === null ? '' : ($excel ? $valeur : formatSystemAmount($valeur));
+
+        $entetes = ['N°', 'N° de dossier', 'Matricule', 'Nom', 'Prénoms', 'Téléphone', 'Cité', 'Bâtiment', 'Chambre', 'Montant remboursé', 'Mode de versement', 'Référence du versement', 'Versé le'];
+        $lignes = $dossiers->values()->map(function (RemboursementCaution $r, int $index) use ($montant) {
+            $etudiant = $r->etudiant;
+            $chambre = $r->demandeSortie?->chambre;
+            $nom = $etudiant?->nomPrenoms() ?? ['nom' => null, 'prenoms' => null];
+
+            return [
+                $index + 1,
+                (string) $r->reference,
+                (string) $etudiant?->matricule,
+                (string) ($nom['nom'] ?? $etudiant?->name),
+                (string) $nom['prenoms'],
+                (string) $etudiant?->telephone1,
+                (string) $chambre?->cite?->name,
+                (string) $chambre?->batiment?->name,
+                (string) $chambre?->numero_chambre,
+                $montant($r->montant_verse !== null ? (float) $r->montant_verse : null),
+                (string) (RemboursementCaution::MODES[$r->mode_reglement] ?? $r->mode_reglement),
+                (string) $r->reference_versement,
+                (string) $r->date_versement?->format('d/m/Y'),
+            ];
+        })->all();
+
+        $fichier = 'cautions-remboursees-'.now()->format('Ymd');
+        if ($excel) {
+            return SimpleXlsx::download($fichier.'.xlsx', 'Cautions remboursées', $entetes, $lignes);
+        }
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Cautions remboursées',
+            'precisions' => implode(' · ', array_filter([
+                'Total remboursé : '.formatSystemAmount((float) $dossiers->sum('montant_verse')),
+                $filtres['cite'] !== '' ? 'Cité : '.(Cite::find($filtres['cite'])?->name ?? '—') : null,
+                $filtres['recherche'] !== '' ? 'Recherche « '.$filtres['recherche'].' »' : null,
+            ])),
+            'entetes' => $entetes,
+            'lignes' => $lignes,
+            'resume' => 'remboursement(s)',
+            'vide' => 'Aucune caution remboursée dans cette liste.',
+            'pied' => 'Dossiers de remboursement de caution versés aux étudiants, les plus récents d’abord.',
         ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf');
     }
 
@@ -274,6 +335,14 @@ class RemboursementCautionController extends Controller
      */
     private function listeDossiers(array $filtres, \Closure $url): LengthAwarePaginator
     {
+        return $this->requeteDossiers($filtres)
+            ->paginate(15)->withQueryString()
+            ->through(fn (RemboursementCaution $r) => $this->ligne($r, $url));
+    }
+
+    /** Dossiers de l'onglet « Cautions remboursées » ou « Demandes des étudiants », filtrés et triés (liste et export). */
+    private function requeteDossiers(array $filtres): \Illuminate\Database\Eloquent\Builder
+    {
         $rembourses = $filtres['onglet'] === 'rembourses';
 
         return RemboursementCaution::query()
@@ -288,9 +357,7 @@ class RemboursementCautionController extends Controller
                 $rembourses,
                 fn ($q) => $q->latest('date_versement'),
                 fn ($q) => $q->orderByRaw("CASE statut WHEN 'a_verifier' THEN 0 WHEN 'valide' THEN 1 WHEN 'a_confirmer' THEN 2 WHEN 'demande' THEN 3 ELSE 4 END")->latest('date_demande'),
-            )
-            ->paginate(15)->withQueryString()
-            ->through(fn (RemboursementCaution $r) => $this->ligne($r, $url));
+            );
     }
 
     public function valider(Request $request, string $id): RedirectResponse

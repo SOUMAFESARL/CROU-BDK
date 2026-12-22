@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Cite;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as Query;
@@ -10,9 +11,25 @@ use Illuminate\Support\Facades\DB;
 
 class AccesCitesAdministrateur
 {
+    /** Clé de session de la cité choisie dans la barre du haut : ['user' => id_user, 'cite' => id_cite]. */
+    public const SESSION = 'admin_cite_active';
+
+    /**
+     * Cités dont les données sont affichées ([] = aucune restriction) : la cité choisie
+     * dans la barre du haut, sinon toutes les cités autorisées de l'utilisateur.
+     */
     public function cites(): array
     {
-        if (!request()->routeIs('admin.*', 'security.disciplinary-reports.*')) {
+        $autorisees = $this->citesAutorisees();
+        $active = $this->citeActive($autorisees);
+
+        return $active !== null ? [$active] : $autorisees;
+    }
+
+    /** Cités autorisées par le compte ([] = toutes), sans tenir compte du choix de la barre du haut. */
+    public function citesAutorisees(): array
+    {
+        if (!$this->routeConcernee()) {
             return [];
         }
 
@@ -21,9 +38,76 @@ class AccesCitesAdministrateur
         return $user instanceof User ? ($user->accesCitesConfigure() ?? []) : [];
     }
 
+    /** Cité choisie dans la barre du haut, si elle fait toujours partie des cités autorisées (null = toutes). */
+    public function citeActive(?array $autorisees = null): ?string
+    {
+        $request = request();
+        if (!$this->routeConcernee() || !$request->hasSession() || !($user = $request->user('admin')) instanceof User) {
+            return null;
+        }
+
+        $choix = $request->session()->get(self::SESSION);
+        if (!is_array($choix) || ($choix['user'] ?? null) !== $user->getKey() || !is_string($choix['cite'] ?? null)) {
+            return null;
+        }
+
+        $autorisees ??= $this->citesAutorisees();
+
+        return $autorisees === [] || in_array($choix['cite'], $autorisees, true) ? $choix['cite'] : null;
+    }
+
+    /** Enregistre la cité affichée (null = toutes les cités de l'utilisateur). */
+    public function choisirCite(User $user, ?string $cite): void
+    {
+        $cite === null
+            ? request()->session()->forget(self::SESSION)
+            : request()->session()->put(self::SESSION, ['user' => $user->getKey(), 'cite' => $cite]);
+    }
+
+    /**
+     * Sélecteur de cité de la barre du haut : proposé seulement à un utilisateur qui voit au moins deux cités.
+     *
+     * @return array{cites: list<array{id: string, nom: string}>, active: ?string, url: string}|null
+     */
+    public function selecteur(?User $user): ?array
+    {
+        if (!$user instanceof User) {
+            return null;
+        }
+
+        $autorisees = $user->accesCitesConfigure() ?? [];
+        $cites = Cite::withoutGlobalScope('acces_cites_administrateur')
+            ->when($autorisees !== [], fn ($query) => $query->whereIn('id_cite', $autorisees))
+            ->orderBy('name')
+            ->get(['id_cite', 'name']);
+
+        if ($cites->count() < 2) {
+            return null;
+        }
+
+        $active = $this->citeActive();
+        if ($active !== null && !$cites->contains('id_cite', $active)) {
+            // Cité supprimée depuis le choix : retour à toutes les cités.
+            $this->choisirCite($user, null);
+            $active = null;
+        }
+
+        return [
+            'cites' => $cites->map(fn (Cite $cite) => ['id' => (string) $cite->id_cite, 'nom' => (string) $cite->name])->values()->all(),
+            'active' => $active,
+            'url' => route('admin.cite-active.update'),
+        ];
+    }
+
+    private function routeConcernee(): bool
+    {
+        return request()->routeIs('admin.*', 'security.disciplinary-reports.*');
+    }
+
     public function verifierModification(Request $request): void
     {
-        if ($request->isMethodSafe() || !($cites = $this->cites())) {
+        // Contrôle de sécurité sur les cités autorisées du compte (pas sur la cité affichée).
+        if ($request->isMethodSafe() || !($cites = $this->citesAutorisees())) {
             return;
         }
 

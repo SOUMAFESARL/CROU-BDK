@@ -74,6 +74,8 @@ Route::prefix('list')->group(function () {
 Route::middleware(['admin'])->group(function () {
     Route::get('/mon-profil', [\App\Http\Controllers\admin\users\ProfileController::class, 'show'])->name('profile.show');
     Route::put('/mon-profil/mot-de-passe', [\App\Http\Controllers\admin\users\ProfileController::class, 'updatePassword'])->middleware('throttle:6,1')->name('profile.password');
+    // Cité affichée dans la barre du haut (utilisateur qui voit au moins deux cités).
+    Route::post('/cite-active', [\App\Http\Controllers\admin\CiteActiveController::class, 'update'])->name('cite-active.update');
 
     Route::get('/journal-activite', [ActivityLogController::class, 'index'])->name('activity-logs.index');
     Route::get('/journal-activite/export', [ActivityLogController::class, 'export'])->name('activity-logs.export');
@@ -688,6 +690,7 @@ Route::middleware(['admin'])->group(function () {
 
     Route::prefix('utilisateur')->name('users.')->controller(usersController::class)->group(function () {
         Route::get('/liste',           'index')  ->name('index');
+        Route::get('/export',          'export') ->name('export');
         Route::get('/create',          'create') ->name('create');
         Route::post('/store',          'store')  ->name('store');
         Route::get('/{id_user}',       'show')   ->name('show');

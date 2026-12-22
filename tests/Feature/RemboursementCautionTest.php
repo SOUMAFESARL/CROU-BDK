@@ -434,6 +434,18 @@ class RemboursementCautionTest extends TestCase
         $this->assertStringContainsString('<v>15000</v>', $feuille);
 
         $this->assertStringStartsWith('%PDF', $exporter('pdf', ['statut' => 'rembourse'])->getContent());
+
+        // Onglet « Cautions remboursées » : export des dossiers versés (l'ancien et le dernier de e2).
+        $props = $this->page(['onglet' => 'rembourses', 'recherche' => 'Yao']);
+        $this->assertStringContainsString('/export/excel?onglet=rembourses&recherche=Yao', $props['exports']['excel']);
+        $this->assertNull($this->page(['onglet' => 'rembourses', 'recherche' => 'Inconnu'])['exports']);
+        [$feuille, $lignes] = $lire($exporter('excel', ['onglet' => 'rembourses']));
+        $this->assertSame(3, $lignes); // en-têtes + 2 dossiers versés
+        $this->assertStringContainsString('RC-ANCIEN', $feuille);
+        $this->assertStringContainsString('<v>15000</v>', $feuille);
+        [, $lignes] = $lire($exporter('excel', ['onglet' => 'rembourses', 'recherche' => 'Awa']));
+        $this->assertSame(1, $lignes);
+        $this->assertStringStartsWith('%PDF', $exporter('pdf', ['onglet' => 'rembourses'])->getContent());
     }
 
     public function test_l_etudiant_valide_un_dossier_ouvert_par_le_service(): void

@@ -278,7 +278,7 @@ export default function VieEtudianteIndex({ etudiants, compteurs, filters, statu
                                 {exports && (
                                     <DropdownMenu modal={false}>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="outline" size="sm" className="h-9 px-4">
+                                            <Button variant="outline" size="sm" className="h-10 px-4">
                                                 <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                             </Button>
                                         </DropdownMenuTrigger>

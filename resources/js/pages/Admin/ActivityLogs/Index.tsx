@@ -1,9 +1,10 @@
 import { router, usePage } from '@inertiajs/react';
-import { Download, FileSpreadsheet, Printer, Search, X } from 'lucide-react';
+import { ChevronDown, Download, FileSpreadsheet, Printer, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { VariantProps } from 'class-variance-authority';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { AdminLayout } from '@/components/layout/admin-layout';
+import { ICON } from '@/components/layout/app-sidebar';
 import { Badge, type badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -163,9 +164,10 @@ export default function ActivityLogsIndex({ logs, filters, profils, actions, can
                     <h1 className="page-title text-xl font-medium text-gray-900">{canViewAll ? 'Activités de tous les utilisateurs' : 'Mes activités'}</h1>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="secondary" disabled={logs.total === 0}>
-                                <Download className="size-4" aria-hidden />
+                            <Button variant="outline" size="sm" className="h-10 px-4" disabled={logs.total === 0}>
+                                <Download {...ICON} aria-hidden />
                                 Exporter
+                                <ChevronDown {...ICON} aria-hidden />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-48">

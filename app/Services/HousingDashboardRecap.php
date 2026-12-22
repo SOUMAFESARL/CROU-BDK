@@ -2,9 +2,9 @@
 
 namespace App\Services;
 
+use App\Http\Services\AttributionRules;
 use App\Http\Services\DemandeParDerogation;
 use App\Http\Services\Eligibilite\RecevabiliteDemandes;
-use App\Http\Services\Eligibilite\ResultatsAdmission;
 use App\Http\Services\LoyerService;
 use App\Models\AbsenceEtudiant;
 use App\Models\AdmissionDerogation;
@@ -12,22 +12,20 @@ use App\Models\Annonce;
 use App\Models\AssignationChambre;
 use App\Models\Campagne;
 use App\Models\Chambre;
-use App\Models\Cite;
 use App\Models\DemandeEtudiant;
 use App\Models\DepartureRequest;
 use App\Models\DisciplinaryReport;
 use App\Models\Equipement;
 use App\Models\Etudiant;
+use App\Models\Genre;
 use App\Models\OrdreTravail;
 use App\Models\ProcesVerbal;
 use App\Models\ProcesVerbalImport;
 use App\Models\Reaffectation;
-use App\Models\Reclamation;
 use App\Models\User;
 use App\Repositories\EtudiantRepository;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -39,8 +37,12 @@ use Illuminate\Support\Facades\Schema;
  */
 class HousingDashboardRecap
 {
-    /** Modules de configuration ou de synthèse : pas de chiffres d'activité à récapituler. */
-    private const EXCLUS = ['admin.hebergement.reporting.index', 'admin.hebergement.parametrage-herb.index'];
+    /**
+     * Modules sans carte : configuration ou synthèse (pas de chiffres d'activité à récapituler), et « Résultats
+     * d'admission », « Réclamations » et « Vie résidentielle », retirés du tableau de bord à la demande de l'utilisateur (2026-12-21).
+     */
+    private const EXCLUS = ['admin.hebergement.reporting.index', 'admin.hebergement.parametrage-herb.index', 'admin.hebergement.resultats.index',
+        'admin.hebergement.reclamations.index', 'admin.hebergement.vie_residentielle.index'];
 
     /**
      * Ordre des cartes, par priorité pour la direction : finances, admissions, occupation, incidents, puis le suivi courant.
@@ -49,17 +51,14 @@ class HousingDashboardRecap
     private const ORDRE = [
         'admin.hebergement.paiements.index',
         'admin.hebergement.campagnes_admission.campagnes',
-        'admin.hebergement.resultats.index',
         'admin.hebergement.parc-immobilier.index',
         'admin.hebergement.residents_contrat.admission',
         'admin.hebergement.maintenance.index',
         'admin.hebergement.vie_residentielle.incidents.index',
-        'admin.hebergement.reclamations.index',
         'admin.hebergement.depart_etat_des_lieux.depart',
         'admin.hebergement.reaffectations.index',
         'admin.hebergement.absences.index',
         'admin.hebergement.equipements.index',
-        'admin.hebergement.vie_residentielle.index',
         'admin.hebergement.annonce.index',
         'admin.hebergement.proces_verbaux.index',
     ];
@@ -69,14 +68,11 @@ class HousingDashboardRecap
         'admin.hebergement.parc-immobilier.index' => 'parc',
         'admin.hebergement.equipements.index' => 'stocks',
         'admin.hebergement.campagnes_admission.campagnes' => 'campagnes',
-        'admin.hebergement.resultats.index' => 'resultats',
-        'admin.hebergement.reclamations.index' => 'reclamations',
         'admin.hebergement.proces_verbaux.index' => 'procesVerbaux',
         'admin.hebergement.residents_contrat.admission' => 'residents',
         'admin.hebergement.reaffectations.index' => 'reaffectations',
         'admin.hebergement.absences.index' => 'absences',
         'admin.hebergement.paiements.index' => 'paiements',
-        'admin.hebergement.vie_residentielle.index' => 'vieResidentielle',
         'admin.hebergement.annonce.index' => 'annonces',
         'admin.hebergement.vie_residentielle.incidents.index' => 'discipline',
         'admin.hebergement.maintenance.index' => 'maintenance',
@@ -141,9 +137,11 @@ class HousingDashboardRecap
 
     /**
      * Graphique d'un module. `donut` : anneau, total au centre et légende ; `bars` : barres horizontales par catégorie ;
-     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe des six derniers mois.
+     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe des six derniers mois ; `pie` : camembert plein,
+     * libellé et nombre dans chaque part (shadcn « Pie Chart - Label List ») ; `breakdown` : anneau et
+     * tableau (nombre, lien), complété par l'appelant (`period`).
      *
-     * @param  list<array{0: string, 1: int|float, 2: string, 3?: string}>  $items  [libellé, valeur, couleur, affichage]
+     * @param  list<array{0: string, 1: int|float, 2: ?string, 3?: ?string, 4?: array<string, mixed>}>  $items  [libellé, valeur, couleur, affichage, clés en plus]
      */
     private function chart(string $kind, string $title, array $items, ?string $center = null, ?string $caption = null, ?string $attention = null): array
     {
@@ -152,12 +150,13 @@ class HousingDashboardRecap
             'title' => $title,
             'center' => $center,
             'caption' => $caption,
+            // `$item[4]` : clés propres à un type de graphique (ex. `href`, `overlap` du type `breakdown`).
             'items' => array_map(fn (array $item) => [
                 'label' => $item[0],
                 'value' => (float) $item[1],
                 'display' => $item[3] ?? $this->nombre($item[1]),
                 'color' => $item[2],
-            ], $items),
+            ] + ($item[4] ?? []), $items),
             'attention' => $attention,
         ];
     }
@@ -258,24 +257,18 @@ class HousingDashboardRecap
             : $population;
         $classement = $recevabilite->classer($populationCampagne);
         $voir = fn (string $etat) => $permissions->url($user, $etat) !== null;
+        // Ligne du tableau : lien vers l'onglet de la page Admissions (le rôle peut l'ouvrir, sinon la ligne est absente).
+        $lien = fn (string $etat, array $plus = []) => ['href' => $permissions->url($user, $etat)] + $plus;
 
         $items = [];
         if ($voir('recevables')) {
-            $items[] = ['Recevables', count($classement['recevables']), self::VERT_CLAIR];
+            $items[] = ['Recevables', count($classement['recevables']), self::VERT_CLAIR, null, $lien('recevables')];
         }
         if ($voir('rejetees')) {
-            $items[] = ['Non recevables', count($classement['rejetees']), self::GRIS];
+            $items[] = ['Non recevables', count($classement['rejetees']), self::GRIS, null, $lien('rejetees')];
         }
         if ($voir('refusees')) {
-            $items[] = ['Refusées', count($classement['refusees']), self::ROUGE];
-        }
-        if ($voir('toutes') && $campagne) {
-            $items[] = ['Par dérogation', $this->demandesParDerogation($repository, $campagne), self::ORANGE];
-        }
-        $commission = $permissions->sections($user, 'validees');
-        if ($commission !== []) {
-            $items[] = ['Rapport de la commission', (isset($commission['validees']) ? count($classement['validees']) : 0)
-                + (isset($commission['attente']) ? count($classement['en_attente']) : 0), self::VERT_PALE];
+            $items[] = ['Refusées', count($classement['refusees']), self::ROUGE, null, $lien('refusees')];
         }
         $definitives = $permissions->sections($user, 'definitives');
         if ($definitives !== []) {
@@ -284,14 +277,42 @@ class HousingDashboardRecap
             $retenus = $recevabilite->classer($populationDefinitives)['definitives'];
             $items[] = ['Listes définitives', count($definitives) === 2 ? count($retenus) : $populationDefinitives->whereIn('id_etudiant', $retenus)
                 ->filter(fn (Etudiant $etudiant) => isset($definitives[$etudiant->derniereDemande?->liste_approbation_commission === 'attente' ? 'attente' : 'validees']))
-                ->count(), self::VERT];
+                ->count(), self::VERT, null, $lien('definitives')];
         }
         $toutes = $voir('toutes') ? ($campagne ? $repository->demandesCampagne((string) $campagne->getKey())->count() : $populationCampagne->count()) : null;
+        if ($toutes !== null) {
+            // L'anneau fait le tour du total : les demandes d'aucune catégorie affichée (à compléter, catégorie que le
+            // rôle ne voit pas…) forment « Autres demandes ».
+            $autres = $toutes - array_sum(array_column($items, 1));
+            if ($autres > 0) {
+                $items[] = ['Autres demandes', $autres, self::GRIS_CLAIR, null, $lien('toutes')];
+            }
+            if ($campagne) {
+                // Déjà comptées dans les catégories ci-dessus : ligne « dont » du tableau, hors de l'anneau.
+                $items[] = ['Par dérogation', $this->demandesParDerogation($repository, $campagne), self::ORANGE, null,
+                    $lien('toutes', ['overlap' => true])];
+            }
+        }
         $ouvertes = Campagne::query()->admissionsOuvertes()->count();
 
-        return $this->chart('bars', 'Demandes'.($campagne?->libelle ? ' — '.$campagne->libelle : ''), $items,
+        return [...$this->chart('breakdown', 'Demandes'.($campagne?->libelle ? ' — '.$campagne->libelle : ''), $items,
             $toutes === null ? null : $this->nombre($toutes), $toutes === null ? null : ($toutes > 1 ? 'demandes au total' : 'demande au total'),
-            $ouvertes > 0 ? $this->pluriel($ouvertes, 'campagne ouverte', 'campagnes ouvertes') : null);
+            $ouvertes > 0 ? $this->pluriel($ouvertes, 'campagne ouverte', 'campagnes ouvertes') : null),
+            'period' => $this->periodeCampagne($campagne),
+        ];
+    }
+
+    /** « Campagne du 01/09/2026 au 31/08/2027 », à défaut le libellé de la campagne. */
+    private function periodeCampagne(?Campagne $campagne): ?string
+    {
+        if (! $campagne) {
+            return null;
+        }
+        if ($campagne->periode_debut && $campagne->periode_fin) {
+            return 'Campagne du '.$campagne->periode_debut->format('d/m/Y').' au '.$campagne->periode_fin->format('d/m/Y');
+        }
+
+        return $campagne->libelle ? 'Campagne '.$campagne->libelle : null;
     }
 
     /** Demandes par dérogation de la campagne (dérogation `integration` approuvée, docs/notes/demande-par-derogation.md). */
@@ -307,36 +328,6 @@ class HousingDashboardRecap
             ->pluck('etudiant_id')->unique()->count();
     }
 
-    private function resultats(): array
-    {
-        $resultats = app(ResultatsAdmission::class);
-        $compteurs = collect();
-        if ($resultats->disponible()) {
-            // Dernière campagne publiée : celle affichée par défaut sur la page Résultats.
-            $campagne = DB::table(ResultatsAdmission::TABLE)->groupBy('campagne_id')
-                ->selectRaw('campagne_id, max(publie_at) as publie_at')->orderByDesc('publie_at')->value('campagne_id');
-            $compteurs = $campagne === null ? collect() : $this->compter(DB::table(ResultatsAdmission::TABLE)->where('campagne_id', $campagne), 'resultat');
-        }
-
-        return $this->chart('bars', 'Dernière campagne publiée', [
-            ['Admis', $compteurs[ResultatsAdmission::ADMIS] ?? 0, self::VERT],
-            ['File d’attente', $compteurs[ResultatsAdmission::RECEVABLE_NON_ADMIS] ?? 0, self::ORANGE],
-            ['Non recevables', $compteurs[ResultatsAdmission::NON_RECEVABLE] ?? 0, self::ROUGE],
-        ], $this->nombre($compteurs->sum()), 'résultats publiés');
-    }
-
-    private function reclamations(): array
-    {
-        $compteurs = $this->compter(Reclamation::query());
-        $attente = $compteurs[Reclamation::EN_ATTENTE] ?? 0;
-
-        return $this->chart('columns', 'Suivi des réclamations', [
-            ['À traiter', $attente, self::ORANGE],
-            ['Acceptées', $compteurs[Reclamation::ACCEPTEE] ?? 0, self::VERT],
-            ['Rejetées', $compteurs[Reclamation::REJETEE] ?? 0, self::ROUGE],
-        ], $this->nombre($compteurs->sum()), 'réclamations', $attente > 0 ? $this->pluriel($attente, 'à traiter', 'à traiter') : null);
-    }
-
     private function procesVerbaux(): array
     {
         $listes = ProcesVerbalImport::query()->latest('created_at')->limit(6)->get(['id_import', 'titre']);
@@ -346,11 +337,23 @@ class HousingDashboardRecap
             $listes->map(fn ($liste) => [$liste->titre, $lignes[$liste->id_import] ?? 0, self::VERT])->all());
     }
 
+    /** Résidents logés (assignation active) répartis entre hommes et femmes, d'après le genre de l'étudiant. */
     private function residents(): array
     {
-        return $this->chart('area', 'Entrées des six derniers mois',
-            $this->parMois(AssignationChambre::query()->where('statut', 'confirmee'), 'date_assignation', self::VERT_CLAIR),
-            $this->nombre(AssignationChambre::actives()->distinct()->count('etudiant_id')), 'résidents logés');
+        $parGenre = $this->compter(Etudiant::query()->whereIn('id_etudiant', AssignationChambre::actives()->select('etudiant_id')), 'genre_id');
+        $genres = Genre::query()->whereIn('id', $parGenre->keys()->filter())->pluck('name', 'id');
+        $regles = app(AttributionRules::class);
+        $parSexe = ['m' => 0, 'f' => 0, '' => 0];
+        foreach ($parGenre as $genreId => $total) {
+            $parSexe[$regles->sexeGenre($genres[$genreId] ?? null) ?? ''] += $total;
+        }
+
+        return $this->chart('pie', 'Résidents logés par sexe', array_values(array_filter([
+            ['Hommes', $parSexe['m'], self::VERT],
+            ['Femmes', $parSexe['f'], self::VERT_CLAIR],
+            // Genre absent ou non reconnu : affiché seulement s'il y en a.
+            $parSexe[''] > 0 ? ['Non renseigné', $parSexe[''], self::GRIS_CLAIR] : null,
+        ])), $this->nombre(array_sum($parSexe)), 'résidents logés');
     }
 
     private function reaffectations(): array
@@ -395,16 +398,6 @@ class HousingDashboardRecap
             ['Impayés', $impaye, self::ORANGE, formatSystemAmount($impaye)],
         ], ($du > 0 ? str_replace('.', ',', (string) round(100 * $paye / $du, 1)) : '0').' %', 'taux de recouvrement',
             $enRetard > 0 ? $this->pluriel($enRetard, 'loyer en retard', 'loyers en retard') : null);
-    }
-
-    private function vieResidentielle(): array
-    {
-        $parCite = AssignationChambre::actives()->with('chambre:id_chambre,cite_id')->get(['id_assignation', 'chambre_id'])
-            ->countBy(fn ($assignation) => $assignation->chambre?->cite_id);
-        $cites = Cite::query()->orderBy('name')->get(['id_cite', 'name']);
-
-        return $this->chart('bars', 'Résidents par cité',
-            $cites->map(fn ($cite) => [$cite->name ?: 'Cité sans nom', $parCite[$cite->id_cite] ?? 0, self::VERT])->all());
     }
 
     private function annonces(): array

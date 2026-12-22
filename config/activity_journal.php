@@ -96,6 +96,7 @@ return [
         'admin.two-factor.verify' => ['login', 'Connexion à l’administration (code de vérification)', null, null],
         'admin.logout' => ['logout', 'Déconnexion de l’administration', null, null],
         'admin.profile.password' => ['update', 'Changement de son mot de passe', null, null],
+        'admin.cite-active.update' => ['action', 'Changement de la cité affichée', 'cite', 'cite_id'],
 
         // Dossiers, admissions et campagnes
         'admin.dossiers.transition' => ['update', $dossier, 'demande', 'demande'],
@@ -287,6 +288,7 @@ return [
 
         // Exports, impressions et téléchargements (requêtes GET : seules celles-ci sont enregistrées)
         'admin.activity-logs.export' => ['export', 'Export du journal d’activité', null, null],
+        'admin.users.export' => ['export', 'Export de la liste des utilisateurs', null, null],
         'admin.activity-logs.print' => ['print', 'Impression du journal d’activité', null, null],
         'admin.etudiant.admission_directe.template' => ['export', 'Téléchargement du modèle d’import des admissions directes', null, null],
         'admin.map.api.export' => ['export', ['format', 'csv' => 'Export CSV des données de la carte', '*' => 'Export des données de la carte'], null, null],

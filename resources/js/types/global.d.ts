@@ -42,6 +42,14 @@ export interface EtudiantMenuGroup {
     items: EtudiantMenuItem[];
 }
 
+/** Sélecteur de cité de la barre du haut (App\Services\AccesCitesAdministrateur::selecteur). */
+export interface SelecteurCite {
+    cites: { id: string; nom: string }[];
+    /** Cité affichée, null = toutes les cités de l'utilisateur. */
+    active: string | null;
+    url: string;
+}
+
 export interface SharedProps extends InertiaPageProps {
     errors: Errors;
     auth: {
@@ -52,6 +60,8 @@ export interface SharedProps extends InertiaPageProps {
         links: UserMenuLink[];
     };
     menu: MenuItem[];
+    /** Choix de la cité affichée (barre du haut) ; null si l'utilisateur voit moins de deux cités. */
+    selecteurCite: SelecteurCite | null;
     /** Vide hors de l'espace étudiant. */
     menuEtudiant: EtudiantMenuGroup[];
     csrfToken: string;

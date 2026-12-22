@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { ArrowLeftRight, ArrowRight, Download, Eye, FileSpreadsheet, PenLine, Plus, Printer, Search, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, ChevronDown, Download, Eye, FileSpreadsheet, PenLine, Plus, Printer, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -237,7 +237,7 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                         <Button variant="outline" size="sm" className="h-10 px-4 sm:ml-auto">
-                                            <Download {...ICON} aria-hidden /> Exporter
+                                            <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                         </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" className="w-52">

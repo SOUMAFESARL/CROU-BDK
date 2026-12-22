@@ -135,6 +135,12 @@ class AttributionRules
         return $this->sexe($student->genre?->name);
     }
 
+    /** 'm', 'f' ou null pour un libellé du référentiel `genre` (ex. « Masculin », « Féminin »). */
+    public function sexeGenre(?string $nom): ?string
+    {
+        return $this->sexe($nom);
+    }
+
     /** Reconnaît aussi les libellés du référentiel type_cite (« Uniquement Homme », « Uniquement Femme »). */
     private function sexe(?string $value): ?string
     {

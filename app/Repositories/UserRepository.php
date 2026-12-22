@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Models\User;
 use App\Repositories\Interfaces\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
 class UserRepository implements UserRepositoryInterface
@@ -18,6 +19,14 @@ class UserRepository implements UserRepositoryInterface
 
     /** Liste paginée côté serveur (recherche sur nom, e-mail, matricule, téléphone et rôle). */
     public function paginate(?string $search = null, ?string $statut = null, int $perPage = 10): LengthAwarePaginator
+    {
+        return $this->filtered($search, $statut)
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
+    /** Requête de la liste (mêmes filtres que la page), sans pagination : utilisée par l'export. */
+    public function filtered(?string $search = null, ?string $statut = null): Builder
     {
         $search = trim((string) $search);
 
@@ -33,9 +42,7 @@ class UserRepository implements UserRepositoryInterface
                 });
             })
             ->when(in_array($statut, ['active', 'inactive'], true), fn ($query) => $query->where('statut', $statut))
-            ->latest()
-            ->paginate($perPage)
-            ->withQueryString();
+            ->latest();
     }
 
     public function findById(string $id): User

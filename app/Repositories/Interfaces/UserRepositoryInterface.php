@@ -12,6 +12,8 @@ interface UserRepositoryInterface
 
     public function paginate(?string $search = null, ?string $statut = null, int $perPage = 10): LengthAwarePaginator;
 
+    public function filtered(?string $search = null, ?string $statut = null): \Illuminate\Database\Eloquent\Builder;
+
     public function findById(string $id): User;
 
     public function create(array $data): User;

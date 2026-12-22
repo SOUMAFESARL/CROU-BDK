@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { CalendarOff, Download, Eye, FileSpreadsheet, FileText, PenLine, Printer, Search, Trash2, X } from 'lucide-react';
+import { CalendarOff, ChevronDown, Download, Eye, FileSpreadsheet, FileText, PenLine, Printer, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AbsenceDetailsSheet } from '@/components/absences/details-sheet';
 import { SupprimerAbsenceDialog } from '@/components/absences/supprimer-dialog';
@@ -212,7 +212,7 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                         <Button variant="outline" size="sm" className="h-10 px-4 sm:ml-auto">
-                                            <Download {...ICON} aria-hidden /> Exporter
+                                            <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                         </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" className="w-52">

@@ -448,9 +448,7 @@ function Indicateurs({ stats, onOpen }: { stats: ParcProps['stats']; onOpen: (in
                 value={`${taux} %`}
                 extra={`${nombre.format(stats.occupants)} / ${nombre.format(stats.places)} places`}
                 onClick={() => onOpen('occupation')}
-            >
-                <OccupationBar resume={stats} />
-            </StatCard>
+            />
         </div>
     );
 }

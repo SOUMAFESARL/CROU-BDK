@@ -1,8 +1,10 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CircleAlert, Eye, EyeOff, Loader2, Lock, Mail, RotateCcw, Save, User, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Building2, CircleAlert, Eye, EyeOff, Globe, Loader2, Lock, Mail, RotateCcw, Save, User, WandSparkles, X } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ICON } from '@/components/layout/app-sidebar';
 import { Controller, useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,6 +16,9 @@ import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types/global';
 
 export type Option = { id: string; name: string };
+
+/** Libellé d'une cité encore autorisée à l'utilisateur mais supprimée depuis. */
+const CITE_INDISPONIBLE = 'Cité indisponible';
 
 export type PasswordPolicy = {
     min: number;
@@ -86,6 +91,34 @@ type FormOutput = z.output<ReturnType<typeof buildSchema>>;
 
 const DEFAULTS: FormInput = { genre_id: '', name: '', telephone_principal: '', email: '', role_id: '', acces_cites: [], password: '' };
 
+const MINUSCULES = 'abcdefghijkmnpqrstuvwxyz';
+const MAJUSCULES = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const CHIFFRES = '23456789';
+const SYMBOLES = '!@#$%&*?-_+=';
+
+/** Entier aléatoire dans [0, max[ tiré de l'aléa cryptographique du navigateur. */
+const hasard = (max: number) => crypto.getRandomValues(new Uint32Array(1))[0] % max;
+
+/**
+ * Mot de passe aléatoire respectant la politique (longueur, majuscule/minuscule, chiffre, caractère spécial) :
+ * au moins 12 caractères, un caractère de chaque famille exigée, puis mélange. Caractères ambigus (l, I, O, 0, 1) exclus.
+ */
+function genererMotDePasse(policy: PasswordPolicy): string {
+    const familles = [MINUSCULES, ...(policy.mixedCase ? [MAJUSCULES] : []), ...(policy.numbers ? [CHIFFRES] : []), ...(policy.symbols ? [SYMBOLES] : [])];
+    const tous = familles.join('') + (policy.mixedCase ? '' : MAJUSCULES) + (policy.numbers ? '' : CHIFFRES);
+    const longueur = Math.max(policy.min, 12);
+    const caracteres = familles.map((famille) => famille[hasard(famille.length)]);
+    while (caracteres.length < longueur) {
+        caracteres.push(tous[hasard(tous.length)]);
+    }
+    for (let i = caracteres.length - 1; i > 0; i--) {
+        const j = hasard(i + 1);
+        [caracteres[i], caracteres[j]] = [caracteres[j], caracteres[i]];
+    }
+
+    return caracteres.join('');
+}
+
 function passwordHint(policy: PasswordPolicy, optional: boolean) {
     const rules = [`${policy.min} caractères minimum`];
     if (policy.mixedCase) rules.push('une majuscule et une minuscule');
@@ -116,6 +149,7 @@ export function UserForm({ mode, genres, roles, cites = [], canAssignRole, telep
         control,
         handleSubmit,
         setError,
+        setValue,
         reset,
         formState: { errors, isDirty },
     } = useForm<FormInput, unknown, FormOutput>({
@@ -157,10 +191,26 @@ export function UserForm({ mode, genres, roles, cites = [], canAssignRole, telep
         ...cites,
         ...(initialValues?.acces_cites ?? [])
             .filter((id) => !cites.some((cite) => cite.id === id))
-            .map((id) => ({ id, name: 'Cité indisponible' })),
+            .map((id) => ({ id, name: CITE_INDISPONIBLE })),
     ];
     // Création : attribuer un rôle est obligatoire. Édition : le rôle actuel peut être conservé sans ce droit.
     const blocked = !canAssignRole && !isEdit;
+
+    /** Création : remplit le champ avec un mot de passe conforme, l'affiche et le copie pour le transmettre à l'utilisateur. */
+    const generer = () => {
+        const motDePasse = genererMotDePasse(passwordPolicy);
+        setValue('password', motDePasse, { shouldDirty: true, shouldValidate: true });
+        setShowPassword(true);
+        // Presse-papiers indisponible hors HTTPS / localhost : le mot de passe reste visible dans le champ.
+        if (!navigator.clipboard) {
+            toast.success('Mot de passe généré.');
+            return;
+        }
+        navigator.clipboard.writeText(motDePasse).then(
+            () => toast.success('Mot de passe généré et copié dans le presse-papiers.'),
+            () => toast.success('Mot de passe généré.'),
+        );
+    };
 
     return (
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="rounded-brand border bg-white">
@@ -280,43 +330,6 @@ export function UserForm({ mode, genres, roles, cites = [], canAssignRole, telep
                         />
                     </Field>
 
-                    <fieldset className="space-y-2" aria-describedby={citeError ? 'acces-cites-error' : undefined}>
-                        <legend className="text-sm font-medium">Accès aux cités</legend>
-                        <Controller
-                            control={control}
-                            name="acces_cites"
-                            render={({ field }) => (
-                                <div className="space-y-2 rounded-brand border p-3">
-                                    <label className="flex items-center gap-2 text-sm">
-                                        <Checkbox
-                                            checked={field.value.length === 0}
-                                            onCheckedChange={() => field.onChange([])}
-                                            disabled={submitting}
-                                        />
-                                        Toutes les cités
-                                    </label>
-                                    <div className="max-h-52 space-y-2 overflow-y-auto">
-                                        {citeOptions.map((cite) => (
-                                            <label key={cite.id} className="flex items-center gap-2 text-sm">
-                                                <Checkbox
-                                                    checked={field.value.includes(cite.id)}
-                                                    onCheckedChange={(checked) => field.onChange(
-                                                        checked === true
-                                                            ? [...field.value, cite.id]
-                                                            : field.value.filter((id) => id !== cite.id),
-                                                    )}
-                                                    disabled={submitting}
-                                                />
-                                                {cite.name}
-                                            </label>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        />
-                        {citeError && <p id="acces-cites-error" className="text-sm text-red-600">{citeError}</p>}
-                    </fieldset>
-
                     <Field
                         id="password"
                         label={isEdit ? 'Nouveau mot de passe' : 'Mot de passe'}
@@ -331,19 +344,48 @@ export function UserForm({ mode, genres, roles, cites = [], canAssignRole, telep
                             icon={<Lock />}
                             invalid={!!errors.password}
                             aria-describedby={describedBy('password', true)}
+                            className={isEdit ? undefined : 'pr-20'}
                             trailing={
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPassword((value) => !value)}
-                                    aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                                    className="inline-flex size-9 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
-                                >
-                                    {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-                                </button>
+                                <span className="flex items-center">
+                                    {!isEdit && (
+                                        <button
+                                            type="button"
+                                            onClick={generer}
+                                            disabled={submitting}
+                                            aria-label="Générer un mot de passe"
+                                            title="Générer un mot de passe"
+                                            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                                        >
+                                            <WandSparkles className="size-4" aria-hidden />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword((value) => !value)}
+                                        aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                                        className="inline-flex size-9 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                                    >
+                                        {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+                                    </button>
+                                </span>
                             }
                             {...register('password')}
                         />
                     </Field>
+
+                    <Controller
+                        control={control}
+                        name="acces_cites"
+                        render={({ field }) => (
+                            <AccesCites
+                                value={field.value}
+                                onChange={field.onChange}
+                                options={citeOptions}
+                                error={citeError}
+                                disabled={submitting}
+                            />
+                        )}
+                    />
                 </div>
             </div>
 
@@ -364,5 +406,113 @@ export function UserForm({ mode, genres, roles, cites = [], canAssignRole, telep
                 </Button>
             </div>
         </form>
+    );
+}
+
+/**
+ * Accès aux cités : « Toutes les cités » (liste vide = aucune restriction) ou une sélection de cités.
+ * Cartes de choix aux couleurs de la charte (même rendu que `ChoixCarte`), sur toute la largeur du formulaire.
+ */
+function AccesCites({
+    value,
+    onChange,
+    options,
+    error,
+    disabled,
+}: {
+    value: string[];
+    onChange: (value: string[]) => void;
+    options: Option[];
+    error?: string;
+    disabled: boolean;
+}) {
+    const global = value.length === 0;
+    const basculer = (id: string, coche: boolean) => onChange(coche ? [...value, id] : value.filter((item) => item !== id));
+
+    return (
+        <fieldset className="space-y-2 lg:col-span-2" aria-describedby={error ? 'acces_cites-error' : 'acces_cites-hint'}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <legend className="text-sm font-medium text-gray-800">Accès aux cités</legend>
+                <span
+                    className={cn(
+                        'inline-flex items-center gap-1.5 rounded-sm px-2 py-0.5 text-xs font-medium',
+                        global ? 'bg-soft text-primary' : 'bg-accent/15 text-amber-800',
+                    )}
+                >
+                    {global ? 'Accès global' : `${value.length} cité${value.length > 1 ? 's' : ''} sélectionnée${value.length > 1 ? 's' : ''}`}
+                </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                <CarteCite
+                    titre="Toutes les cités"
+                    icone={<Globe {...ICON} aria-hidden />}
+                    actif={global}
+                    onChange={() => onChange([])}
+                    disabled={disabled}
+                />
+                {options.map((cite) => (
+                    <CarteCite
+                        key={cite.id}
+                        titre={cite.name}
+                        icone={<Building2 {...ICON} aria-hidden />}
+                        actif={value.includes(cite.id)}
+                        onChange={(coche) => basculer(cite.id, coche)}
+                        disabled={disabled}
+                        indisponible={cite.name === CITE_INDISPONIBLE}
+                    />
+                ))}
+            </div>
+
+            {error ? (
+                <p id="acces_cites-error" role="alert" className="text-xs font-medium text-red-600">
+                    {error}
+                </p>
+            ) : (
+                <p id="acces_cites-hint" className="text-xs text-muted">
+                    {global
+                        ? 'L’utilisateur voit les données de toutes les cités.'
+                        : 'L’utilisateur ne voit que les données des cités cochées ; les paramétrages globaux lui sont fermés.'}
+                </p>
+            )}
+        </fieldset>
+    );
+}
+
+function CarteCite({
+    titre,
+    description,
+    icone,
+    actif,
+    onChange,
+    disabled,
+    indisponible = false,
+}: {
+    titre: string;
+    description?: string;
+    icone: ReactNode;
+    actif: boolean;
+    onChange: (coche: boolean) => void;
+    disabled: boolean;
+    indisponible?: boolean;
+}) {
+    return (
+        <label
+            className={cn(
+                'flex min-h-12 cursor-pointer items-center gap-3 rounded-brand border px-3 py-2.5 transition-colors',
+                'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-secondary',
+                actif ? 'border-primary bg-soft' : 'border-gray-300 bg-white hover:border-secondary',
+                disabled && 'cursor-not-allowed opacity-60 hover:border-gray-300',
+            )}
+        >
+            <Checkbox checked={actif} onCheckedChange={(checked) => onChange(checked === true)} disabled={disabled} className="focus-visible:ring-0" />
+            <span className={cn('shrink-0', actif ? 'text-primary' : 'text-muted')}>{icone}</span>
+            <span className="min-w-0 flex-1">
+                <span className={cn('block truncate text-sm', actif ? 'font-medium text-primary' : 'text-gray-800', indisponible && 'text-amber-800')}>
+                    {titre}
+                </span>
+                {description && <span className="block text-xs text-muted">{description}</span>}
+            </span>
+        </label>
     );
 }

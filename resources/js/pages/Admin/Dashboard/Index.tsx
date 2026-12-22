@@ -99,13 +99,26 @@ type DashboardProps = {
 type ModuleChart = {
     /**
      * `donut` : anneau et légende ; `bars` : barres horizontales par catégorie ;
-     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe des six derniers mois.
+     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe des six derniers mois ;
+     * `pie` : camembert plein, libellé et nombre dans chaque part (shadcn « Pie Chart - Label List ») ;
+     * `breakdown` : anneau et tableau (nombre, lien vers l’onglet).
      */
-    kind: "donut" | "bars" | "columns" | "area";
+    kind: "donut" | "bars" | "columns" | "area" | "pie" | "breakdown";
     title: string;
     center: string | null;
     caption: string | null;
-    items: { label: string; value: number; display: string; color: string }[];
+    items: {
+        label: string;
+        value: number;
+        display: string;
+        color: string;
+        /** `breakdown` : onglet de la page du module ouvert par la ligne. */
+        href?: string | null;
+        /** `breakdown` : déjà compté dans les autres catégories (ligne « dont », hors de l’anneau). */
+        overlap?: boolean;
+    }[];
+    /** `breakdown` : période affichée en pied de carte. */
+    period?: string | null;
 };
 
 type ModuleRecap = Pick<
@@ -260,7 +273,6 @@ export default function DashboardIndex({
     modules,
     links,
 }: DashboardProps) {
-    const showTrend = access.admissions || access.finance;
     const hasIndicators =
         access.housing ||
         access.admissions ||
@@ -309,21 +321,9 @@ export default function DashboardIndex({
                     </Card>
                 )}
 
-                {(showTrend || access.housing || modules.length > 0) && (
+                {(access.finance || access.housing || modules.length > 0) && (
                     <ModulesRecap
                         leading={[
-                            ...(access.admissions
-                                ? [
-                                      {
-                                          key: "requests-trend",
-                                          node: (
-                                              <RequestsTrendChart
-                                                  trend={trend}
-                                              />
-                                          ),
-                                      },
-                                  ]
-                                : []),
                             ...(access.finance
                                 ? [
                                       {
@@ -535,10 +535,10 @@ function Panel({
         >
             <div className="mb-4 flex items-start justify-between gap-4">
                 <div>
-                    <p className="text-xs font-semibold tracking-wider text-secondary uppercase">
+                    <p className="text-xs font-medium tracking-wider text-secondary uppercase">
                         {kicker}
                     </p>
-                    <h2 className="mt-1 font-semibold text-gray-900">
+                    <h2 className="mt-1 text-sm font-normal text-gray-700">
                         {title}
                     </h2>
                 </div>
@@ -546,50 +546,6 @@ function Panel({
             </div>
             {children}
         </section>
-    );
-}
-
-function RequestsTrendChart({ trend }: { trend: DashboardProps["trend"] }) {
-    const data = trend.labels.map((label, index) => ({
-        label,
-        demandes: trend.requests[index] ?? 0,
-    }));
-    const config = {
-        demandes: { label: "Nouvelles demandes", color: COLORS.secondary },
-    } satisfies ChartConfig;
-
-    return (
-        <Panel kicker="Admissions" title="Évolution des nouvelles demandes">
-            <ChartContainer config={config} className="aspect-auto h-64 w-full">
-                <AreaChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="4 4" />
-                    <XAxis
-                        dataKey="label"
-                        tickLine={false}
-                        axisLine={false}
-                        tickMargin={8}
-                        minTickGap={16}
-                    />
-                    <YAxis
-                        allowDecimals={false}
-                        tickLine={false}
-                        axisLine={false}
-                        width={32}
-                    />
-                    <ChartTooltip
-                        content={<ChartTooltipContent indicator="dot" />}
-                    />
-                    <Area
-                        type="monotone"
-                        dataKey="demandes"
-                        stroke="var(--color-demandes)"
-                        strokeWidth={2}
-                        fill="var(--color-demandes)"
-                        fillOpacity={0.15}
-                    />
-                </AreaChart>
-            </ChartContainer>
-        </Panel>
     );
 }
 
@@ -851,8 +807,40 @@ const PRIORITY = [
     "occupancy",
     "residences",
     "admin.hebergement.campagnes_admission.campagnes",
-    "requests-trend",
 ];
+
+/** Cartes affichées sur deux colonnes de la grille (elles comptent pour deux cases de la page). */
+const WIDE_CARDS = ["admin.hebergement.campagnes_admission.campagnes"];
+
+/** Cases d’une page : deux lignes de trois cartes sur écran large (trois lignes de deux en dessous). */
+const SLOTS_PER_PAGE = 6;
+
+/**
+ * Répartit les cartes en pages de `SLOTS_PER_PAGE` cases, dans l’ordre de priorité. Une carte large qui ne tient
+ * plus dans la page passe à la suivante, et une carte simple qui la suit comble la case restée libre.
+ */
+function paginate(cards: DashboardCard[]): DashboardCard[][] {
+    const pages: DashboardCard[][] = [];
+    let rest = cards;
+    while (rest.length > 0) {
+        const page: DashboardCard[] = [];
+        const left: DashboardCard[] = [];
+        let free = SLOTS_PER_PAGE;
+        for (const card of rest) {
+            const size = WIDE_CARDS.includes(card.key) ? 2 : 1;
+            if (size <= free) {
+                page.push(card);
+                free -= size;
+            } else {
+                left.push(card);
+            }
+        }
+        pages.push(page);
+        rest = left;
+    }
+
+    return pages;
+}
 
 function byPriority(cards: DashboardCard[]) {
     const rank = (card: DashboardCard) => {
@@ -897,18 +885,29 @@ function ModulesRecap({
             : []),
         ...modules.map((module) => ({
             key: module.key,
-            node: <ModuleChartPanel module={module} />,
+            node: (
+                <ModuleChartPanel
+                    module={module}
+                    className={
+                        WIDE_CARDS.includes(module.key)
+                            ? "lg:col-span-2"
+                            : undefined
+                    }
+                />
+            ),
         })),
     ]);
 
     const [page, setPage] = useState(1);
     const top = useRef<HTMLDivElement>(null);
-    const lastPage = Math.max(1, Math.ceil(cards.length / CARDS_PER_PAGE));
+    const pages = paginate(cards);
+    const lastPage = Math.max(1, pages.length);
     const current = Math.min(page, lastPage);
-    const visible = cards.slice(
-        (current - 1) * CARDS_PER_PAGE,
-        current * CARDS_PER_PAGE,
-    );
+    const visible = pages[current - 1] ?? [];
+    // Rang de la première carte de la page, pour « Cartes x à y sur z ».
+    const before = pages
+        .slice(0, current - 1)
+        .reduce((total, cardsOfPage) => total + cardsOfPage.length, 0);
 
     // Un changement de période recharge les modules : retour à la première page.
     useEffect(() => setPage(1), [modules]);
@@ -920,7 +919,8 @@ function ModulesRecap({
 
     return (
         <div ref={top} className="flex scroll-mt-40 flex-col gap-4">
-            <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            {/* `dense` : une carte suivante comble la case laissée libre par une carte sur deux colonnes. */}
+            <div className="grid gap-4 lg:grid-flow-row-dense lg:grid-cols-2 xl:grid-cols-3">
                 {visible.map((card) => (
                     <div key={card.key} className="contents">
                         {card.node}
@@ -931,6 +931,8 @@ function ModulesRecap({
                 <CardsPagination
                     page={current}
                     lastPage={lastPage}
+                    first={before + 1}
+                    last={before + visible.length}
                     total={cards.length}
                     onChange={goTo}
                 />
@@ -939,23 +941,22 @@ function ModulesRecap({
     );
 }
 
-/** Nombre de cartes du récapitulatif affichées par page. */
-const CARDS_PER_PAGE = 6;
-
 /** Pagination locale des cartes : « Précédent », numéros de page, « Suivant ». */
 function CardsPagination({
     page,
     lastPage,
+    first,
+    last,
     total,
     onChange,
 }: {
     page: number;
     lastPage: number;
+    first: number;
+    last: number;
     total: number;
     onChange: (page: number) => void;
 }) {
-    const first = (page - 1) * CARDS_PER_PAGE + 1;
-    const last = Math.min(page * CARDS_PER_PAGE, total);
     const base =
         "inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-brand border px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-transparent";
     const idle =
@@ -1018,11 +1019,18 @@ function CardsPagination({
     );
 }
 
-function ModuleChartPanel({ module }: { module: ModuleRecap }) {
+function ModuleChartPanel({
+    module,
+    className,
+}: {
+    module: ModuleRecap;
+    className?: string;
+}) {
     const chart = module.chart;
 
     return (
         <Panel
+            className={className}
             kicker={module.label}
             title={chart?.title ?? module.description ?? module.label}
             action={
@@ -1057,6 +1065,10 @@ function ModuleChartPanel({ module }: { module: ModuleRecap }) {
                 <DonutChart chart={chart} />
             ) : chart.kind === "area" ? (
                 <TrendChart chart={chart} />
+            ) : chart.kind === "pie" ? (
+                <PieLabelChart chart={chart} />
+            ) : chart.kind === "breakdown" ? (
+                <BreakdownChart chart={chart} />
             ) : (
                 <BarsChart chart={chart} />
             )}
@@ -1118,6 +1130,158 @@ function DonutChart({ chart }: { chart: ModuleChart }) {
     );
 }
 
+/**
+ * Camembert plein, libellé et nombre écrits dans chaque part (modèle shadcn « Pie Chart - Label List »),
+ * total en en-tête. Les parts vides sont retirées du camembert ; sans aucune valeur, une part grise le remplace.
+ */
+function PieLabelChart({ chart }: { chart: ModuleChart }) {
+    const filled = chart.items.filter((item) => item.value > 0);
+    const total = filled.reduce((sum, item) => sum + item.value, 0);
+    const data =
+        filled.length > 0
+            ? filled.map((item) => ({
+                  name: item.label,
+                  value: item.value,
+                  display: item.display,
+                  share: Math.round((100 * item.value) / total),
+                  fill: item.color,
+              }))
+            : [
+                  {
+                      name: "Aucune donnée",
+                      value: 1,
+                      display: "0",
+                      share: 0,
+                      fill: "#E5E7EB",
+                  },
+              ];
+    const config = Object.fromEntries(
+        chart.items.map((item) => [
+            item.label,
+            { label: item.label, color: item.color },
+        ]),
+    ) satisfies ChartConfig;
+
+    return (
+        <>
+            <Headline chart={chart} />
+            <ChartContainer
+                config={config}
+                className="mx-auto aspect-square h-60"
+            >
+                <PieChart>
+                    <ChartTooltip
+                        content={
+                            <ChartTooltipContent hideLabel nameKey="name" />
+                        }
+                    />
+                    <Pie
+                        data={data}
+                        dataKey="value"
+                        nameKey="name"
+                        stroke="#fff"
+                        strokeWidth={2}
+                        isAnimationActive={false}
+                    >
+                        {data.map((entry) => (
+                            <Cell key={entry.name} fill={entry.fill} />
+                        ))}
+                        {filled.length > 0 && (
+                            <LabelList
+                                dataKey="name"
+                                content={<PieSliceLabel data={data} />}
+                            />
+                        )}
+                    </Pie>
+                </PieChart>
+            </ChartContainer>
+            <ul className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                {chart.items.map((item) => (
+                    <li
+                        key={item.label}
+                        className="flex min-w-0 items-center gap-2 rounded-brand px-2.5 py-1.5 text-muted"
+                        style={{ background: legendBackground(item.color) }}
+                    >
+                        <span
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{ background: item.color }}
+                        />
+                        <span className="truncate" title={item.label}>
+                            {item.label}
+                        </span>
+                        <strong className="ml-auto shrink-0 text-gray-900">
+                            {item.display}
+                            {total > 0 && (
+                                <span className="ml-1 font-normal text-muted">
+                                    ({Math.round((100 * item.value) / total)} %)
+                                </span>
+                            )}
+                        </strong>
+                    </li>
+                ))}
+            </ul>
+        </>
+    );
+}
+
+/**
+ * Libellé d’une part du camembert : catégorie puis nombre (et part en %), en blanc au milieu de la part.
+ * Recharts 3 ne transmet que la géométrie polaire de la part (`viewBox`) : la position est calculée ici.
+ */
+function PieSliceLabel({
+    data,
+    viewBox,
+    index,
+}: {
+    data: { name: string; display: string; share: number }[];
+    viewBox?: {
+        cx?: number;
+        cy?: number;
+        innerRadius?: number;
+        outerRadius?: number;
+        startAngle?: number;
+        endAngle?: number;
+    };
+    index?: number;
+}) {
+    const entry = data[index ?? -1];
+    // Part trop fine pour y écrire : le nombre reste dans la légende et l’infobulle.
+    if (!entry || !viewBox || entry.share < 8) {
+        return null;
+    }
+    const {
+        cx = 0,
+        cy = 0,
+        innerRadius = 0,
+        outerRadius = 0,
+        startAngle = 0,
+        endAngle = 0,
+    } = viewBox;
+    // Part unique (100 %) : au centre ; sinon aux trois cinquièmes du rayon, au milieu de l’arc.
+    const radius = entry.share >= 100 ? 0 : innerRadius + (outerRadius - innerRadius) * 0.6;
+    const angle = (-(startAngle + endAngle) / 2) * (Math.PI / 180);
+    const x = cx + radius * Math.cos(angle);
+    const y = cy + radius * Math.sin(angle);
+
+    return (
+        <text
+            x={x}
+            y={y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="#fff"
+            fontSize={12}
+        >
+            <tspan x={x} dy="-0.6em" fontWeight={500}>
+                {entry.name}
+            </tspan>
+            <tspan x={x} dy="1.3em" fontSize={13} fontWeight={600}>
+                {entry.display} · {entry.share} %
+            </tspan>
+        </text>
+    );
+}
+
 /** Barres par catégorie (`bars`, horizontales) ou colonnes par mois (`columns`). */
 function BarsChart({ chart }: { chart: ModuleChart }) {
     if (chart.items.length === 0) {
@@ -1153,7 +1317,12 @@ function BarsChart({ chart }: { chart: ModuleChart }) {
                     data={data}
                     layout={horizontal ? "vertical" : "horizontal"}
                     // À droite, la place du nombre affiché au bout des barres horizontales.
-                    margin={{ left: 0, right: horizontal ? 48 : 16, top: 8 }}
+                    // En colonnes, en haut, la place du nombre affiché au-dessus de la plus haute colonne.
+                    margin={{
+                        left: 0,
+                        right: horizontal ? 48 : 16,
+                        top: horizontal ? 8 : 22,
+                    }}
                 >
                     <CartesianGrid
                         vertical={!horizontal}
@@ -1185,7 +1354,9 @@ function BarsChart({ chart }: { chart: ModuleChart }) {
                                 axisLine={false}
                                 tickMargin={8}
                                 interval={0}
-                                fontSize={11}
+                                // Libellés longs (ex. « Rapport de la commission ») sur deux lignes.
+                                height={36}
+                                tick={<WrappedTick />}
                             />
                             <YAxis
                                 allowDecimals={false}
@@ -1207,19 +1378,218 @@ function BarsChart({ chart }: { chart: ModuleChart }) {
                         {data.map((entry) => (
                             <Cell key={entry.label} fill={entry.fill} />
                         ))}
-                        {horizontal && (
-                            <LabelList
-                                dataKey="affichage"
-                                position="right"
-                                offset={8}
-                                className="fill-gray-900"
-                                fontSize={13}
-                                fontWeight={500}
-                            />
-                        )}
+                        {/* Nombre au bout de chaque barre, « 0 » compris. */}
+                        <LabelList
+                            dataKey="affichage"
+                            position={horizontal ? "right" : "top"}
+                            offset={horizontal ? 8 : 6}
+                            className="fill-gray-900"
+                            fontSize={13}
+                            fontWeight={500}
+                        />
                     </Bar>
                 </BarChart>
             </ChartContainer>
+        </>
+    );
+}
+
+/**
+ * Libellé de l'axe des colonnes, coupé sur deux lignes au plus (au-delà : « … ») selon la place de chaque
+ * colonne : sur une carte large, les libellés tiennent sur une ligne ; sur une carte étroite, six catégories
+ * passent sans se chevaucher.
+ */
+function WrappedTick({
+    x = 0,
+    y = 0,
+    payload,
+    width,
+    visibleTicksCount,
+}: {
+    x?: number | string;
+    y?: number | string;
+    payload?: { value: string | number };
+    width?: number | string;
+    visibleTicksCount?: number;
+}) {
+    // Environ 6,5 px par caractère en 11 px ; au moins 10 caractères par ligne.
+    const column = Number(width) / Math.max(visibleTicksCount ?? 1, 1);
+    const max = Number.isFinite(column)
+        ? Math.max(10, Math.floor((column - 8) / 6.5))
+        : 13;
+    const lines: string[] = [];
+    for (const word of String(payload?.value ?? "").split(" ")) {
+        const last = lines.length - 1;
+        if (last >= 0 && `${lines[last]} ${word}`.length <= max) {
+            lines[last] = `${lines[last]} ${word}`;
+        } else {
+            lines.push(word);
+        }
+    }
+    const shown = lines.slice(0, 2);
+    if (lines.length > 2 || (shown[1]?.length ?? 0) > max) {
+        shown[1] = `${(shown[1] ?? "").slice(0, max - 1)}…`;
+    }
+
+    return (
+        <g transform={`translate(${x},${y})`}>
+            <text textAnchor="middle" fontSize={11} fill="#54595F">
+                {shown.map((line, index) => (
+                    <tspan key={index} x={0} dy={index === 0 ? 10 : 13}>
+                        {line}
+                    </tspan>
+                ))}
+            </text>
+        </g>
+    );
+}
+
+/**
+ * Anneau et tableau côte à côte (`breakdown`) : l’anneau répartit le total entre les catégories (couleurs pleines,
+ * parts séparées), le tableau donne pour chacune le nombre et un lien vers l’onglet du module. Une catégorie `overlap` (déjà comptée ailleurs) n’est que dans le tableau, en ligne « dont ».
+ */
+function BreakdownChart({ chart }: { chart: ModuleChart }) {
+    if (chart.items.length === 0) {
+        return <EmptyChart text="Aucune donnée pour le moment." />;
+    }
+    const parts = chart.items.filter((item) => !item.overlap);
+    const sum = parts.reduce((total, item) => total + item.value, 0);
+    const filled = parts.filter((item) => item.value > 0);
+    const data =
+        filled.length > 0
+            ? filled.map((item) => ({
+                  name: item.label,
+                  value: item.value,
+                  fill: item.color,
+              }))
+            : [{ name: "Aucune demande", value: 1, fill: "#E5E7EB" }];
+
+    return (
+        <>
+            <div className="grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                <div className="flex items-center justify-center rounded-md border p-4">
+                    <div className="relative aspect-square h-56">
+                        <ChartContainer
+                            config={{}}
+                            className="aspect-square h-full"
+                        >
+                            <PieChart>
+                                <ChartTooltip
+                                    content={
+                                        <ChartTooltipContent
+                                            hideLabel
+                                            nameKey="name"
+                                        />
+                                    }
+                                />
+                                <Pie
+                                    data={data}
+                                    dataKey="value"
+                                    nameKey="name"
+                                    innerRadius="74%"
+                                    outerRadius="98%"
+                                    paddingAngle={data.length > 1 ? 2 : 0}
+                                    stroke="none"
+                                    startAngle={90}
+                                    endAngle={-270}
+                                >
+                                    {data.map((entry) => (
+                                        <Cell key={entry.name} fill={entry.fill} />
+                                    ))}
+                                </Pie>
+                            </PieChart>
+                        </ChartContainer>
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <strong className="text-3xl leading-9 font-bold text-gray-900">
+                                {chart.center ?? nombre.format(sum)}
+                            </strong>
+                            {chart.caption && (
+                                <small className="text-xs text-muted">
+                                    {chart.caption}
+                                </small>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                <div className="min-w-0 overflow-x-auto rounded-md border">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className="border-b text-left text-xs text-muted">
+                                <th className="px-4 py-2.5 font-normal">
+                                    Statut
+                                </th>
+                                <th className="px-2 py-2.5 text-right font-normal">
+                                    Nombre
+                                </th>
+                                <th className="w-10" aria-label="Ouvrir" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {chart.items.map((item) => (
+                                    <tr
+                                        key={item.label}
+                                        className="border-b last:border-b-0 hover:bg-[#F8F8F8]"
+                                    >
+                                        <td
+                                            className={cn(
+                                                "px-4 py-2.5",
+                                                item.overlap &&
+                                                    "pl-9 text-muted",
+                                            )}
+                                        >
+                                            <span className="flex min-w-0 items-center gap-2">
+                                                {!item.overlap && (
+                                                    <span
+                                                        className="size-2.5 shrink-0 rounded-full"
+                                                        style={{
+                                                            background:
+                                                                item.color,
+                                                        }}
+                                                    />
+                                                )}
+                                                <span className="truncate">
+                                                    {item.overlap
+                                                        ? `dont ${item.label.toLowerCase()}`
+                                                        : item.label}
+                                                </span>
+                                            </span>
+                                        </td>
+                                        <td className="px-2 py-2.5 text-right font-medium text-gray-900 tabular-nums">
+                                            {item.display}
+                                        </td>
+                                        <td className="pr-3 text-right">
+                                            {item.href && (
+                                                <a
+                                                    href={item.href}
+                                                    aria-label={`Ouvrir : ${item.label}`}
+                                                    className="inline-flex size-7 items-center justify-center rounded-brand text-muted hover:bg-soft hover:text-primary"
+                                                >
+                                                    <ChevronRight
+                                                        {...ICON}
+                                                        className="size-4"
+                                                    />
+                                                </a>
+                                            )}
+                                        </td>
+                                    </tr>
+                            ))}
+                        </tbody>
+                        <tfoot>
+                            <tr className="border-t bg-[#F8F8F8] font-medium text-gray-900">
+                                <td className="px-4 py-2.5">Total</td>
+                                <td className="px-2 py-2.5 text-right tabular-nums">
+                                    {chart.center ?? nombre.format(sum)}
+                                </td>
+                                <td />
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+            {chart.period && (
+                <p className="mt-3 text-xs text-muted">{chart.period}</p>
+            )}
         </>
     );
 }

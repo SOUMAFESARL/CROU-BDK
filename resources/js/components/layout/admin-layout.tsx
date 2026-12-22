@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect } from 'react';
 import { toast } from 'sonner';
 import { AppSidebar } from '@/components/layout/app-sidebar';
+import { CiteSelector } from '@/components/layout/cite-selector';
 import { UserMenu } from '@/components/layout/user-menu';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import type { MenuItem, SharedProps } from '@/types/global';
@@ -74,7 +75,8 @@ export function AdminLayout({ title, breadcrumbs, parent, children }: AdminLayou
                             })}
                         </ol>
                     </nav>
-                    <div className="ml-auto">
+                    <div className="ml-auto flex items-center gap-3">
+                        <CiteSelector />
                         <UserMenu />
                     </div>
                 </header>

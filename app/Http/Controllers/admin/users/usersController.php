@@ -10,6 +10,8 @@ use App\Models\Role;
 use App\Http\Services\UserService;
 use App\Models\User;
 use App\Services\AdminAccess;
+use App\Support\SimpleXlsx;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
@@ -31,10 +33,7 @@ class usersController extends Controller
     public function index(Request $request, AdminAccess $access): Response
     {
         $actor = $request->user('admin');
-        $filters = [
-            'search' => trim((string) $request->query('search', '')),
-            'statut' => in_array($request->query('statut'), ['active', 'inactive'], true) ? $request->query('statut') : '',
-        ];
+        $filters = $this->filters($request);
         // Sans « utilisateurs.personal », e-mail et téléphone ne sont pas envoyés au navigateur.
         $personal = $actor->hasPermission('utilisateurs.personal');
         $can = [
@@ -72,7 +71,46 @@ class usersController extends Controller
             'filters' => $filters,
             'showPersonal' => $personal,
             'createUrl' => $can['create'] ? route('admin.users.create') : null,
+            'exportUrl' => $access->allows($actor, 'admin.users.export') ? route('admin.users.export') : null,
         ]);
+    }
+
+    // ─────────────────────────────────────────────
+    //  Export Excel (filtres de la liste en cours)
+    // ─────────────────────────────────────────────
+    public function export(Request $request): BinaryFileResponse
+    {
+        $filters = $this->filters($request);
+        // Sans « utilisateurs.personal », e-mail et téléphone ne sont pas exportés (comme dans la liste).
+        $personal = $request->user('admin')->hasPermission('utilisateurs.personal');
+        $dateFormat = systemConfig('date_format', 'd/m/Y');
+
+        $headers = array_merge(
+            ['Nom complet', 'Civilité', 'Matricule', 'Rôle'],
+            $personal ? ['Adresse e-mail', 'Téléphone'] : [],
+            ['Statut', 'Date de création'],
+        );
+        $query = $this->userService->filteredUsers($filters['search'], $filters['statut']);
+        $rows = (function () use ($query, $personal, $dateFormat) {
+            foreach ($query->lazy(200) as $user) {
+                yield array_merge(
+                    [(string) $user->name, (string) $user->genre?->name, (string) $user->matricule, (string) $user->role?->name],
+                    $personal ? [(string) $user->email, (string) $user->telephone_principal] : [],
+                    [$user->statut === 'active' ? 'Actif' : 'Inactif', $user->created_at?->format($dateFormat) ?? ''],
+                );
+            }
+        })();
+
+        return SimpleXlsx::download('utilisateurs-'.now()->format('Y-m-d-His').'.xlsx', 'Utilisateurs', $headers, $rows);
+    }
+
+    /** Filtres de la liste (recherche, statut), partagés par la page et l'export. */
+    private function filters(Request $request): array
+    {
+        return [
+            'search' => trim((string) $request->query('search', '')),
+            'statut' => in_array($request->query('statut'), ['active', 'inactive'], true) ? $request->query('statut') : '',
+        ];
     }
 
     // ─────────────────────────────────────────────

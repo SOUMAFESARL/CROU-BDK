@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, router } from "@inertiajs/react";
+import { router } from "@inertiajs/react";
 import {
-    ArrowLeft,
     BadgeCheck,
     Ban,
     Banknote,
@@ -215,7 +214,7 @@ type Props = {
     /** Statuts filtrables de l'onglet ouvert. */
     statuts: Option[];
     cites: { id: string; name: string }[];
-    urls: { index: string; paiements: string | null };
+    urls: { index: string };
     /** Export de la liste des cautions encaissées, filtres en cours appliqués (null : rien à exporter). */
     exports: { excel: string; pdf: string } | null;
 };
@@ -837,26 +836,7 @@ export default function RemboursementsCaution({
 
     return (
         <AdminLayout title="Remboursement de caution">
-            <PageHeader
-                title="Remboursement de caution"
-                actions={
-                    urls.paiements && (
-                        <Link
-                            href={urls.paiements}
-                            className={cn(
-                                buttonVariants({
-                                    variant: "outline",
-                                    size: "sm",
-                                }),
-                                "h-10 px-4",
-                            )}
-                        >
-                            <ArrowLeft {...ICON} aria-hidden /> Paiements des
-                            loyers
-                        </Link>
-                    )
-                }
-            />
+            <PageHeader title="Remboursement de caution" />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {filters.onglet === "cautions" && (

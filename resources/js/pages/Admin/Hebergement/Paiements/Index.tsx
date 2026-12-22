@@ -315,8 +315,8 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                                             </Button>
                                         )}
                                         {urls.export && (
-                                            <a href={urls.export} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-9 px-3')}>
-                                                <Download {...ICON} aria-hidden /> Exporter (CSV)
+                                            <a href={urls.export} title="Export CSV" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
+                                                <Download {...ICON} aria-hidden /> Exporter
                                             </a>
                                         )}
                                     </div>

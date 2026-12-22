@@ -1,5 +1,5 @@
-import { Link, router } from '@inertiajs/react';
-import { ArrowLeft, CircleCheck, Search, X } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { CircleCheck, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { colonnesNomPrenoms, type NomPrenoms } from '@/components/etudiant/colonnes-nom';
@@ -7,13 +7,12 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { type CampagneOption, ChoixCampagne, fcfa, libelleLogement } from '@/components/paiements/shared';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard } from '@/components/ui/stat-card';
 import { dateFr, nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 /** Résident ayant au moins un loyer impayé (`EtudiantPaiements::impayesDesResidents`). */
@@ -40,7 +39,7 @@ type Props = {
     /** Mois de loyer (`aaaa-mm`) ayant au moins un impayé dans la campagne. */
     mois: { value: string; label: string }[];
     filters: Filtres;
-    urls: { index: string; paiements: string | null };
+    urls: { index: string };
 };
 
 const TOUS = 'tous';
@@ -118,13 +117,6 @@ export default function LoyersImpayes({ residents, kpis, campagnes, mois, filter
         <AdminLayout title="Loyers impayés">
             <PageHeader
                 title="Loyers impayés"
-                aside={
-                    urls.paiements && (
-                        <Link href={urls.paiements} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
-                            <ArrowLeft {...ICON} aria-hidden /> Paiements des loyers
-                        </Link>
-                    )
-                }
                 // Les mois proposés dépendent de la campagne : en changer remet « Tous les mois ».
                 actions={campagnes.length > 0 && <ChoixCampagne campagnes={campagnes} valeur={filters.campagne} onChange={(valeur) => appliquer({ campagne: valeur, mois: '' })} />}
             />

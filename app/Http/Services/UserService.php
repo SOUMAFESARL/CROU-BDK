@@ -30,6 +30,12 @@ class UserService
         return $this->userRepository->paginate($search, $statut, $perPage);
     }
 
+    /** Utilisateurs correspondant aux filtres de la liste, pour l'export. */
+    public function filteredUsers(?string $search = null, ?string $statut = null): \Illuminate\Database\Eloquent\Builder
+    {
+        return $this->userRepository->filtered($search, $statut);
+    }
+
     public function getUserById(string $id): User
     {
         return $this->userRepository->findById($id);

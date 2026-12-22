@@ -8,6 +8,7 @@ return [
     'routes' => [
         'admin.profile.show' => [],
         'admin.profile.password' => [],
+        'admin.cite-active.update' => [],
         'admin.activity-logs.index' => 'activity.view',
         'admin.activity-logs.export' => 'activity.view',
         'admin.activity-logs.print' => 'activity.view',
@@ -332,6 +333,7 @@ return [
         'admin.users.delete' => 'utilisateurs.delete',
         'admin.users.edit' => 'utilisateurs.update',
         'admin.users.index' => 'utilisateurs.view',
+        'admin.users.export' => 'utilisateurs.view',
         'admin.users.show' => 'utilisateurs.view',
         'admin.users.store' => 'utilisateurs.create',
         'admin.users.update' => 'utilisateurs.update',

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\AccesCitesAdministrateur;
 use App\Services\AdminMenu;
 use App\Services\EtudiantMenu;
 use Illuminate\Http\Request;
@@ -25,6 +26,8 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'auth' => fn () => $espaceEtudiant ? $this->etudiant($request) : $this->admin(),
             'menu' => fn () => $espaceEtudiant ? [] : app(AdminMenu::class)->forUser(Auth::guard('admin')->user(), $request),
+            // Sélecteur de cité de la barre du haut (null : l'utilisateur voit moins de deux cités).
+            'selecteurCite' => fn () => $espaceEtudiant ? null : app(AccesCitesAdministrateur::class)->selecteur(Auth::guard('admin')->user()),
             // Espace étudiant : menu en groupes (Principal / Gestion), commun avec <x-etudiant-shell>.
             'menuEtudiant' => fn () => $espaceEtudiant ? app(EtudiantMenu::class)->groupes($request) : [],
             // Jeton à jour pour les formulaires POST classiques (déconnexion) : la session peut être régénérée sans rechargement.
