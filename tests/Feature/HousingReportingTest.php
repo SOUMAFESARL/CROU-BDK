@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\HousingReportingService;
+use App\Services\ParkReportingService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -77,8 +78,22 @@ class HousingReportingTest extends TestCase
     {
         $tables = $this->report('parc-immobilier')[0]['tables'];
 
-        $this->assertSame(['distribution', 'comparison', 'distribution', 'comparison'], array_column($tables, 'kind'));
+        $this->assertSame(['breakdown', 'comparison', 'comparison', 'breakdown'], array_column($tables, 'kind'));
         $this->assertFileExists(resource_path('js/pages/Admin/Hebergement/Reporting/Index.tsx'));
+    }
+
+    public function test_rooms_are_broken_down_by_admitted_gender(): void
+    {
+        DB::table('type_cite')->insert([['id_type_cite' => 'h', 'name' => 'Garçons'], ['id_type_cite' => 'x', 'name' => 'Inconnu']]);
+        DB::table('chambre')->where('id_chambre', 'r1')->update(['type_occupation_id' => 'h']);
+        $table = collect($this->report('parc-immobilier')[0]['tables'])->firstWhere('title', 'Chambres par genre');
+
+        $this->assertSame([['Hommes', 1], ['Femmes', 0], ['Mixte', 1]], $table['rows']);
+
+        // « À vérifier » n'apparaît que s'il y a une chambre au paramétrage incomplet ou incohérent.
+        DB::table('chambre')->where('id_chambre', 'r2')->update(['type_occupation_id' => 'x']);
+        $table = collect($this->report('parc-immobilier')[0]['tables'])->firstWhere('title', 'Chambres par genre');
+        $this->assertSame([['Hommes', 1], ['Femmes', 0], ['Mixte', 0], ['À vérifier', 1]], $table['rows']);
     }
 
     private function assignment(string $id, string $status = 'confirmee', string $date = '2026-09-01', string $room = 'r1'): void
@@ -107,12 +122,155 @@ class HousingReportingTest extends TestCase
         DB::table('chambre')->where('id_chambre', 'r1')->update(['pmr' => true]);
         $this->assignment('resident');
 
-        $availability = collect($this->report('parc-immobilier'))->firstWhere('tab', 'availability');
-
-        $this->assertSame([['Cité A', 'Double · PMR', 'Femmes', 3]], $availability['tables'][0]['rows']);
+        $this->assertSame(3, $this->report('parc-immobilier')[0]['metrics']['Places libres utilisables']);
+        $this->assertSame(['Double · PMR', 1, 3], array_values(array_intersect_key($this->ligne('r1'), array_flip(['type', 'occupants', 'libres']))));
     }
 
-    public function test_park_shows_open_work_orders_and_upcoming_preventive_controls(): void
+    /** Ligne d'une chambre dans la liste de l'onglet « Chambres » (sans filtre). */
+    private function ligne(string $chambre): array
+    {
+        return collect($this->chambres())->firstWhere('id', $chambre);
+    }
+
+    private function chambres(array $filtres = []): array
+    {
+        $service = app(ParkReportingService::class);
+        $user = auth('admin')->user();
+
+        return $service->lignesChambres($service->requeteChambres($user, $service->filtresChambres($filtres))->get(), $user);
+    }
+
+    public function test_rooms_tab_replaces_availability_and_out_of_order_tabs(): void
+    {
+        $tabs = array_column($this->report('parc-immobilier'), 'tab');
+
+        $this->assertContains('chambres', $tabs);
+        $this->assertEmpty(array_intersect(['availability', 'maintenance', 'hors_service'], $tabs));
+    }
+
+    public function test_rooms_list_shows_every_configured_room_with_its_state(): void
+    {
+        $this->assignment('resident');
+        $this->assignment('reservation', 'en_attente');
+
+        $lignes = $this->chambres();
+
+        // Les deux cités, rangées par cité puis numéro ; la chambre non configurée est absente.
+        $this->assertSame(['r1', 'r2', 'r3'], array_column($lignes, 'id'));
+        $this->assertSame(['Cité A', 'Bâtiment A', '101', 'Mixte', 4, 1, 2, 'Disponible'], [
+            $lignes[0]['cite'], $lignes[0]['batiment'], $lignes[0]['numero'], $lignes[0]['genre'],
+            $lignes[0]['capacite'], $lignes[0]['occupants'], $lignes[0]['libres'], $lignes[0]['etat_label'],
+        ]);
+        // Chambre en maintenance : pas de places libres annoncées.
+        $this->assertNull($lignes[1]['libres']);
+        $this->assertSame('En maintenance', $lignes[1]['etat_label']);
+    }
+
+    public function test_rooms_list_filters_ignore_unknown_values(): void
+    {
+        $this->assertSame(['r2'], array_column($this->chambres(['etat' => 'maintenance']), 'id'));
+        $this->assertSame(['r3'], array_column($this->chambres(['residence' => 'B']), 'id'));
+        $this->assertSame(['r2'], array_column($this->chambres(['recherche' => '102']), 'id'));
+        $this->assertSame([], array_column($this->chambres(['type' => 'inconnu']), 'id'));
+        // État inconnu ou recherche « % » : pas d'effet de filtre ni de joker SQL.
+        $this->assertCount(3, $this->chambres(['etat' => 'n_importe_quoi']));
+        $this->assertSame([], $this->chambres(['recherche' => '%']));
+    }
+
+    public function test_rooms_list_filters_by_pmr_and_admitted_gender(): void
+    {
+        DB::table('type_cite')->insert([
+            ['id_type_cite' => 'h', 'name' => 'Uniquement Homme'],
+            ['id_type_cite' => 'f', 'name' => 'Uniquement Femme'],
+        ]);
+        DB::table('batiment')->insert(['id_batiment' => 'b2', 'cite_id' => 'B', 'name' => 'Bâtiment B']);
+        DB::table('chambre')->where('id_chambre', 'r1')->update(['pmr' => true]);
+        // r1 : pour hommes (chambre) ; r2 : conflit (chambre pour femmes dans un bâtiment pour hommes)…
+        DB::table('chambre')->where('id_chambre', 'r1')->update(['type_occupation_id' => 'h']);
+        DB::table('chambre')->where('id_chambre', 'r2')->update(['type_occupation_id' => 'f', 'batiment_id' => 'b2']);
+        DB::table('batiment')->where('id_batiment', 'b2')->update(['type_occupation_id' => 'h']);
+        // … r3 : pour femmes par sa cité ; r5 : type d'occupation inconnu du référentiel.
+        DB::table('cite')->where('id_cite', 'B')->update(['type_cite_id' => 'f']);
+        DB::table('chambre')->insert(['id_chambre' => 'r5', 'cite_id' => 'A', 'numero_chambre' => '103', 'type_chambre_id' => 't', 'capacite_max' => 1, 'etat' => 'disponible', 'type_occupation_id' => 'inconnu']);
+
+        $this->assertSame(['r1'], array_column($this->chambres(['pmr' => 'oui']), 'id'));
+        $this->assertSame(['r5', 'r2', 'r3'], array_column($this->chambres(['pmr' => 'non']), 'id'));
+        $this->assertSame(['r1'], array_column($this->chambres(['genre' => 'hommes']), 'id'));
+        $this->assertSame(['r3'], array_column($this->chambres(['genre' => 'femmes']), 'id'));
+        $this->assertSame([], array_column($this->chambres(['genre' => 'mixte']), 'id'));
+        $this->assertSame(['r5', 'r2'], array_column($this->chambres(['genre' => 'a_verifier']), 'id'));
+        // Le filtre suit la colonne « Genre admis » ; une valeur inconnue est ignorée.
+        $this->assertSame(['À vérifier', 'À vérifier'], array_column($this->chambres(['genre' => 'a_verifier']), 'genre'));
+        $this->assertCount(4, $this->chambres(['genre' => 'autre', 'pmr' => 'peut-etre']));
+
+        DB::table('chambre')->where('id_chambre', 'r5')->update(['type_occupation_id' => 'mixte']);
+        $this->assertSame(['r5'], array_column($this->chambres(['genre' => 'mixte']), 'id'));
+    }
+
+    public function test_room_filters_cascade_from_city_to_building_and_present_values(): void
+    {
+        $service = app(ParkReportingService::class);
+        $user = auth('admin')->user();
+        $ids = fn (array $options, string $liste) => array_column($options[$liste]->all(), 'id');
+
+        // Deux cités et aucune choisie : pas de choix de bâtiment (un bâtiment passé dans l'URL est abandonné).
+        ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions($user, ['batiment' => 'b1']);
+        $this->assertSame(['A', 'B'], $ids($options, 'cites'));
+        $this->assertSame([], $ids($options, 'batiments'));
+        $this->assertSame('', $filtres['batiment']);
+        // Seules les valeurs présentes sont proposées : toutes les chambres sont mixtes et non PMR.
+        $this->assertSame(['disponible', 'maintenance'], $ids($options, 'etats'));
+        $this->assertSame(['mixte'], $ids($options, 'genres'));
+        $this->assertSame(['non'], $ids($options, 'pmr'));
+
+        // Cité A choisie : ses bâtiments ; un état absent de la cité B est abandonné quand on passe à B.
+        ['options' => $options] = $service->filtresEtOptions($user, ['residence' => 'A']);
+        $this->assertSame(['b1'], $ids($options, 'batiments'));
+        ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions($user, ['residence' => 'B', 'etat' => 'maintenance', 'genre' => 'mixte']);
+        $this->assertSame(['disponible'], $ids($options, 'etats'));
+        $this->assertSame(['', 'mixte'], [$filtres['etat'], $filtres['genre']]);
+        // Cité inconnue ou inaccessible : ignorée.
+        $this->assertSame('', $service->filtresEtOptions($user, ['residence' => 'Z'])['filtres']['residence']);
+    }
+
+    public function test_rooms_tab_reloads_only_the_list_and_links_exports_with_the_same_filters(): void
+    {
+        $request = \Illuminate\Http\Request::create('/admin/gestion-hebergement/reporting/parc-immobilier', 'GET', ['etat' => 'disponible', 'onglet' => 'chambres']);
+        $request->headers->set('X-Inertia', 'true');
+        // Rechargement partiel (`router.get(..., { only: ['chambres'] })`) : le rapport n'est pas recalculé.
+        $request->headers->set('X-Inertia-Partial-Component', 'Admin/Hebergement/Reporting/Index');
+        $request->headers->set('X-Inertia-Partial-Data', 'chambres');
+        $request->setUserResolver(fn ($guard = null) => auth('admin')->user());
+        $this->app->instance('request', $request);
+
+        $props = app()->call([app(\App\Http\Controllers\admin\immobilier\ReportingHebergementController::class), 'index'], ['request' => $request, 'module' => 'parc-immobilier'])->getData(true)['props'];
+
+        $this->assertArrayNotHasKey('reports', $props);
+        $this->assertSame(['r1', 'r3'], array_column($props['chambres']['liste']['data'], 'id'));
+        $this->assertStringContainsString('onglet=chambres', $props['chambres']['liste']['first_page_url']);
+        $this->assertStringContainsString('/reporting/parc-immobilier/chambres/pdf?etat=disponible', $props['chambres']['exports']['pdf']);
+
+        $pdf = $this->get($props['chambres']['exports']['pdf'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        $excel = $this->get($props['chambres']['exports']['excel'])->assertOk();
+        $this->assertStringEndsWith('.xlsx', (string) $excel->headers->get('Content-Disposition'));
+        $lignes = \App\Support\SimpleXlsx::read(new \Illuminate\Http\UploadedFile($excel->baseResponse->getFile()->getPathname(), 'chambres.xlsx', null, null, true));
+        $this->assertSame(['101', '201'], array_column($lignes, 'Chambre'));
+    }
+
+    public function test_rooms_export_has_one_row_per_filtered_room(): void
+    {
+        $service = app(ParkReportingService::class);
+        $export = $service->exportChambres(auth('admin')->user(), $service->filtresChambres(['residence' => 'A']));
+
+        $this->assertSame(['Cité', 'Bâtiment', 'Chambre', 'Type', 'Genre admis', 'Nombre de lits', 'Occupants', 'Places libres', 'État'], $export['entetes']);
+        $this->assertSame([
+            ['Cité A', 'Bâtiment A', '101', 'Double', 'Mixte', 4, 0, 4, 'Disponible'],
+            ['Cité A', 'Bâtiment A', '102', 'Double', 'Mixte', 2, 0, '—', 'En maintenance'],
+        ], $export['lignes']);
+    }
+
+    public function test_park_rooms_show_open_work_orders_without_equipment_or_preventive_tabs(): void
     {
         Schema::create('ordres_travail', function (Blueprint $table) {
             $table->string('id_ordres_travail'); $table->string('numero_ot'); $table->string('cite_id');
@@ -137,10 +295,18 @@ class HousingReportingTest extends TestCase
             ['id_ordres_travail' => 'd', 'numero_ot' => 'OT-4', 'statut' => 'termine', 'date_resolution' => '2026-09-22'] + $order,
         ]);
 
-        $sections = collect($this->report('parc-immobilier'))->keyBy('tab');
+        $tabs = array_column($this->report('parc-immobilier'), 'tab');
 
-        $this->assertSame([['Cité A', 'Bâtiment A', '102', 'OT-1', 'Fuite', 5]], $sections['maintenance']['tables'][0]['rows']);
-        $this->assertSame(['OT-2'], array_column($sections['preventive']['tables'][0]['rows'], 4));
+        // OT correctif ouvert d'une chambre en maintenance : dans sa ligne de la liste des chambres.
+        $this->assertSame('OT-1 · Fuite · depuis 5 j', $this->ligne('r2')['intervention']);
+        $this->assertNull($this->ligne('r1')['intervention']);
+        // L'intervention s'affiche à l'écran, pas dans les exports.
+        $service = app(ParkReportingService::class);
+        $export = $service->exportChambres(auth('admin')->user(), $service->filtresChambres([]));
+        $this->assertNotContains('Intervention en cours', $export['entetes']);
+        $this->assertCount(9, $export['lignes'][0]);
+        // Onglets « État des équipements » et « Contrôles préventifs » retirés du parc à la demande du CROU.
+        $this->assertSame(['overview', 'chambres'], $tabs);
 
         $maintenance = $this->report('maintenance')[0]['metrics'];
         $this->assertSame(3, $maintenance['Interventions']);
@@ -157,6 +323,18 @@ class HousingReportingTest extends TestCase
         $this->assertSame(2, $metrics['Chambres']);
         $this->assertSame(6, $metrics['Capacité totale']);
         $this->assertSame(0, $metrics['Places occupées']);
+    }
+
+    public function test_park_counts_rooms_for_every_state(): void
+    {
+        $metrics = $this->report('parc-immobilier')[0]['metrics'];
+
+        $expected = ['Chambres disponibles' => 1, 'Chambres occupées' => 0, 'Chambres réservées' => 0,
+            'Chambres en maintenance' => 1, 'Chambres hors service' => 0, 'Chambres fermées' => 0];
+        foreach ($expected as $label => $count) {
+            $this->assertSame($count, $metrics[$label], $label);
+            $this->assertSame($count * 50.0, $metrics[$label.' (%)'], $label);
+        }
     }
 
     public function test_finance_uses_validated_payments_and_non_cancelled_rents_in_the_selected_period(): void

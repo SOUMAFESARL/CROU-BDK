@@ -11,6 +11,7 @@ use App\Services\AdminAccess;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use App\Http\Controllers\Controller;
+use App\Support\CsvExport;
 
 class MapController extends Controller
 {
@@ -363,43 +364,15 @@ class MapController extends Controller
      */
     private function exportCSV($campuses, $cites, $batiments)
     {
-        $csv = "Type,Code,Nom,Latitude,Longitude,Adresse\n";
+        $ligne = fn (string $type, $lieu, $code, $adresse) => [
+            // Virgule décimale : avec un point, Excel en français prend « 7.05 » pour une date.
+            $type, $code, $lieu->name, str_replace('.', ',', (string) $lieu->latitude), str_replace('.', ',', (string) $lieu->longitude), $adresse,
+        ];
 
-        foreach ($campuses as $campus) {
-            $csv .= sprintf(
-                'Campus,%s,"%s",%s,%s,"%s"' . "\n",
-                $campus->code_campus,
-                str_replace('"', '""', $campus->name),
-                $campus->latitude,
-                $campus->longitude,
-                str_replace('"', '""', $campus->adresse)
-            );
-        }
-
-        foreach ($cites as $cite) {
-            $csv .= sprintf(
-                'Cité,%s,"%s",%s,%s,"%s"' . "\n",
-                $cite->code_cite,
-                str_replace('"', '""', $cite->name),
-                $cite->latitude,
-                $cite->longitude,
-                str_replace('"', '""', $cite->adresse)
-            );
-        }
-
-        foreach ($batiments as $bat) {
-            $csv .= sprintf(
-                'Bâtiment,%s,"%s",%s,%s,"%s"' . "\n",
-                $bat->code_batiment,
-                str_replace('"', '""', $bat->name),
-                $bat->latitude,
-                $bat->longitude,
-                str_replace('"', '""', $bat->adresse ?? 'N/A')
-            );
-        }
-
-        return response($csv, 200)
-            ->header('Content-Type', 'text/csv; charset=utf-8')
-            ->header('Content-Disposition', 'attachment; filename="map-data.csv"');
+        return CsvExport::download('map-data.csv', ['Type', 'Code', 'Nom', 'Latitude', 'Longitude', 'Adresse'], [
+            ...$campuses->map(fn ($campus) => $ligne('Campus', $campus, $campus->code_campus, $campus->adresse)),
+            ...$cites->map(fn ($cite) => $ligne('Cité', $cite, $cite->code_cite, $cite->adresse)),
+            ...$batiments->map(fn ($bat) => $ligne('Bâtiment', $bat, $bat->code_batiment, $bat->adresse ?? 'N/A')),
+        ]);
     }
 }

@@ -172,6 +172,7 @@ class PaiementsPageTest extends TestCase
         $paiements->shouldReceive('getPaiementsPaginated')->andReturnUsing(fn () => new LengthAwarePaginator(
             Paiement::with(['resident', 'chambre', 'cite'])->get(), 1, 20, 1, ['path' => '/admin/gestion-hebergement/paiements']
         ));
+        $paiements->shouldReceive('exporterPaiements')->andReturnUsing(fn () => Paiement::with(['resident', 'chambre', 'cite'])->get());
         $paiements->shouldReceive('getKPIs')->andReturn([['label' => 'Nombre de paiements', 'value' => 7]]);
 
         $loyers = Mockery::mock(LoyerService::class);
@@ -244,6 +245,19 @@ class PaiementsPageTest extends TestCase
         $this->assertNull($props['urls']['store']);
         $this->assertNull($props['urls']['export']);
         $this->assertNull($ligne['urls']['valider']);
+    }
+
+    public function test_export_des_paiements_lisible_dans_excel(): void
+    {
+        $reponse = $this->controleur()->export(Request::create('/admin/gestion-hebergement/paiements/export', 'GET'));
+        ob_start();
+        $reponse->sendContent();
+        $csv = ob_get_clean();
+
+        // BOM UTF-8 et « ; » : Excel en français affiche les accents et répartit les colonnes.
+        $this->assertStringStartsWith("\xEF\xBB\xBF\"N° Paiement\";Date;Résident;Cité;Chambre;", $csv);
+        $this->assertStringContainsString('PAY-001;-;"Awa Koné";"Cité Bondoukou";A-12;', $csv);
+        $this->assertStringContainsString(';25000;0;', $csv);
     }
 
     public function test_classement_des_paiements_par_campagne(): void

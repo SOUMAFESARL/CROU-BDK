@@ -7,6 +7,7 @@ use App\Http\Services\AbsenceService;
 use App\Models\AbsenceEtudiant;
 use App\Models\Cite;
 use App\Services\AdminAccess;
+use App\Support\CsvExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -135,25 +136,15 @@ class AbsenceController extends Controller
     /** @param  Collection<int, AbsenceEtudiant>  $absences */
     private function exportCsv(Collection $absences): StreamedResponse
     {
-        // Textes saisis par les utilisateurs : une valeur qui commence comme une formule n'est pas interprétée par le tableur.
-        $texte = fn (?string $valeur) => preg_match('/^[=+\-@\t\r]/', (string) $valeur) ? "'".$valeur : $valeur;
-
-        return response()->streamDownload(function () use ($absences, $texte) {
-            $flux = fopen('php://output', 'w');
-            fwrite($flux, "\xEF\xBB\xBF");
-            fputcsv($flux, ['Numéro', 'Date de la demande', 'Étudiant', 'Matricule / N° de table', 'Chambre', 'Cité', 'Type', 'Départ', 'Retour', 'Durée',
-                'Motif', 'Statut', 'Décision par', 'Date de la décision', 'Commentaire'], ';', escape: '');
-            foreach ($absences as $absence) {
-                fputcsv($flux, [
-                    $absence->numero, $absence->created_at?->format('d/m/Y'), $texte($absence->etudiant?->name), $texte($this->identifiant($absence)),
-                    $absence->chambre?->numero_chambre, $absence->cite?->name, AbsenceEtudiant::TYPES[$absence->type],
-                    $absence->date_depart->format('d/m/Y H:i'), $absence->date_retour->format('d/m/Y H:i'), $absence->duree(),
-                    $texte($absence->motif), AbsenceEtudiant::STATUTS[$absence->statut], $absence->decideur_nom,
-                    $absence->decide_at?->format('d/m/Y H:i'), $texte($absence->commentaire_decision),
-                ], ';', escape: '');
-            }
-            fclose($flux);
-        }, 'absences-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        // CsvExport : lisible dans Excel (BOM UTF-8, « ; ») ; un texte qui commence comme une formule n'est pas interprété.
+        return CsvExport::download('absences-'.now()->format('Y-m-d').'.csv', ['Numéro', 'Date de la demande', 'Étudiant', 'Matricule / N° de table', 'Chambre', 'Cité', 'Type', 'Départ', 'Retour', 'Durée',
+            'Motif', 'Statut', 'Décision par', 'Date de la décision', 'Commentaire'], $absences->map(fn (AbsenceEtudiant $absence) => [
+                $absence->numero, $absence->created_at?->format('d/m/Y'), $absence->etudiant?->name, $this->identifiant($absence),
+                $absence->chambre?->numero_chambre, $absence->cite?->name, AbsenceEtudiant::TYPES[$absence->type],
+                $absence->date_depart->format('d/m/Y H:i'), $absence->date_retour->format('d/m/Y H:i'), $absence->duree(),
+                $absence->motif, AbsenceEtudiant::STATUTS[$absence->statut], $absence->decideur_nom,
+                $absence->decide_at?->format('d/m/Y H:i'), $absence->commentaire_decision,
+            ]));
     }
 
     /** @param  Collection<int, AbsenceEtudiant>  $absences */

@@ -23,6 +23,7 @@ use App\Http\Services\Eligibilite\ListeDefinitivePubliee;
 use App\Models\TypeChambre;
 use App\Services\AdminAccess;
 use App\Services\CalendrierLoyer;
+use App\Support\CsvExport;
 use Inertia\Inertia;
 
 class PaiementController extends Controller
@@ -439,35 +440,23 @@ class PaiementController extends Controller
         }
         $paiements = $this->paiementService->exporterPaiements($filters);
 
-        $headers = [
-            'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="paiements_' . date('Y-m-d') . '.csv"',
-        ];
-
-        $callback = function() use ($paiements) {
-            $file = fopen('php://output', 'w');
-            fputcsv($file, ['N° Paiement', 'Date', 'Résident', 'Cité', 'Chambre', 'Type', 'Montant', 'Montant Dû', 'Méthode', 'Statut', 'Date Échéance']);
-
-            foreach ($paiements as $paiement) {
-                fputcsv($file, [
-                    $paiement->numero_paiement,
-                    $paiement->date_paiement ? $paiement->date_paiement->format('d/m/Y') : '-',
-                    $paiement->resident->nom_complet ?? 'N/A',
-                    $paiement->cite->name ?? 'N/A',
-                    $paiement->chambre->numero ?? 'N/A',
-                    $paiement->type_label,
-                    $paiement->montant,
-                    $paiement->montant_du ?? 0,
-                    $paiement->methode_label,
-                    $paiement->statut_label,
-                    $paiement->date_echeance ? $paiement->date_echeance->format('d/m/Y') : '-',
-                ]);
-            }
-
-            fclose($file);
-        };
-
-        return response()->stream($callback, 200, $headers);
+        return CsvExport::download(
+            'paiements_'.date('Y-m-d').'.csv',
+            ['N° Paiement', 'Date', 'Résident', 'Cité', 'Chambre', 'Type', 'Montant', 'Montant Dû', 'Méthode', 'Statut', 'Date Échéance'],
+            $paiements->map(fn ($paiement) => [
+                $paiement->numero_paiement,
+                $paiement->date_paiement ? $paiement->date_paiement->format('d/m/Y') : '-',
+                $paiement->resident->nom_complet ?? 'N/A',
+                $paiement->cite->name ?? 'N/A',
+                $paiement->chambre->numero_chambre ?? 'N/A',
+                $paiement->type_label,
+                CsvExport::montant($paiement->montant),
+                CsvExport::montant($paiement->montant_du ?? 0),
+                $paiement->methode_label,
+                $paiement->statut_label,
+                $paiement->date_echeance ? $paiement->date_echeance->format('d/m/Y') : '-',
+            ]),
+        );
     }
 
     /**

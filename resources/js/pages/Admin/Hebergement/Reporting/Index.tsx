@@ -1,7 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
-    ArrowLeft,
     ArrowRight,
     BedDouble,
     Building2,
@@ -10,7 +9,6 @@ import {
     KeyRound,
     LayoutGrid,
     Package,
-    Printer,
     Search,
     Settings2,
     Users,
@@ -20,14 +18,13 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
+import { DISPOSITIONS, KpiGroupes, type Disposition } from '@/components/reporting/kpi-groupes';
+import { ListeChambres, type ChambresProps } from '@/components/reporting/liste-chambres';
 import { nombre, ReportChartCard, type ReportTable } from '@/components/reporting/report-charts';
-import { Button } from '@/components/ui/button';
-import { DatePicker } from '@/components/ui/date-picker';
 import { PageHeader } from '@/components/ui/page-header';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { sansAccents } from '@/lib/text';
@@ -52,17 +49,17 @@ type ReportingProps = {
     filters: { periode: Periode; debut: string; fin: string; cite: string | null };
     cites: { id: string; name: string }[];
     synthese: string;
+    /** Onglet « Chambres » du parc immobilier (null pour les autres modules). */
+    chambres: ChambresProps | null;
     canExport: boolean;
     generatedAt: string;
 };
 
-const PERIODES: { value: Periode; label: string }[] = [
-    { value: 'week', label: 'Cette semaine' },
-    { value: 'month', label: 'Ce mois' },
-    { value: 'quarter', label: 'Ce trimestre' },
-    { value: 'year', label: 'Cette année' },
-    { value: 'custom', label: 'Dates personnalisées' },
-];
+/** « 2026-12-01 » → « 01/12/2026 ». */
+function dateFr(iso: string) {
+    const [annee, mois, jour] = iso.split('-');
+    return `${jour}/${mois}/${annee}`;
+}
 
 /** Icône et description de chaque module (clés de HousingReportingService::MODULES). */
 const MODULES: Record<string, { icon: LucideIcon; description: string }> = {
@@ -90,7 +87,13 @@ function metrique(label: string, value: number) {
     return { label, value: nombre.format(value), percent: null };
 }
 
-export default function ReportingIndex({ module, modules, reports, filters, cites, synthese, canExport, generatedAt }: ReportingProps) {
+/** Onglet ouvert au chargement : `?onglet=` (liens de pagination et filtres de la liste des chambres), sinon la vue générale. */
+function ongletInitial(onglets: string[]) {
+    const demande = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('onglet');
+    return demande && onglets.includes(demande) ? demande : 'overview';
+}
+
+export default function ReportingIndex({ module, modules, reports, filters, chambres, generatedAt }: ReportingProps) {
     const { errors } = usePage<SharedProps>().props;
     const courant = modules.find((item) => item.key === module);
     const titre = courant?.label ?? 'Statistiques par module';
@@ -101,17 +104,7 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
     return (
         <AdminLayout title={`Statistiques — ${courant?.label ?? 'Hébergement'}`}>
             <div className="max-w-[1600px]">
-                <PageHeader
-                    title={titre}
-                    actions={
-                        module !== 'synthese' && canExport ? (
-                            <Button variant="secondary" size="sm" className="h-10 px-4 print:hidden" onClick={() => window.print()}>
-                                <Printer {...ICON} />
-                                Imprimer / PDF
-                            </Button>
-                        ) : undefined
-                    }
-                />
+                <PageHeader title={titre} />
 
                 <div className="flex flex-col gap-5">
                     {Object.keys(errors).length > 0 && (
@@ -125,13 +118,8 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
                         <Annuaire modules={modules} />
                     ) : (
                         <>
-                            <Link href={synthese} className="inline-flex w-fit items-center gap-2 text-sm font-medium text-primary hover:underline print:hidden">
-                                <ArrowLeft {...ICON} className="size-4" />
-                                Tous les modules
-                            </Link>
-                            <Filtres key={module} filters={filters} cites={cites} showCite={module !== 'audit'} />
                             {overview || details.length > 1 ? (
-                                <Tabs key={module} defaultValue="overview">
+                                <Tabs key={module} defaultValue={ongletInitial(details.map((section) => section.tab ?? section.title))}>
                                     <TabsList aria-label="Statistiques du module" className="print:hidden">
                                         <TabsTrigger value="overview">Vue générale</TabsTrigger>
                                         {details.map((section) => (
@@ -140,123 +128,25 @@ export default function ReportingIndex({ module, modules, reports, filters, cite
                                     </TabsList>
                                     <TabsContent value="overview" className="flex flex-col gap-5">
                                         {(overview ? [overview] : sections).map((section) => (
-                                            <SectionRapport key={section.title} section={section} />
+                                            <SectionRapport key={section.title} section={section} disposition={section.tab === 'overview' ? DISPOSITIONS[module] : undefined} />
                                         ))}
                                     </TabsContent>
                                     {details.map((section) => (
                                         <TabsContent key={section.title} value={section.tab ?? section.title}>
-                                            <SectionRapport section={section} detail />
+                                            {section.tab === 'chambres' && chambres ? <ListeChambres chambres={chambres} /> : <SectionRapport section={section} detail />}
                                         </TabsContent>
                                     ))}
                                 </Tabs>
                             ) : sections.map((section) => <SectionRapport key={section.title} section={section} />)}
 
                             <p className="text-xs text-muted">
-                                Rapport généré le {generatedAt}. Les états et soldes correspondent aux données actuelles, même pour une période passée.
+                                Rapport généré le {generatedAt}. Mouvements du {dateFr(filters.debut)} au {dateFr(filters.fin)} ; états et soldes à la date du jour.
                             </p>
                         </>
                     )}
                 </div>
             </div>
         </AdminLayout>
-    );
-}
-
-/** Filtres GET (période, dates, cité) ; modifier une date bascule sur « Dates personnalisées ». */
-function Filtres({ filters, cites, showCite }: Pick<ReportingProps, 'filters' | 'cites'> & { showCite: boolean }) {
-    const [periode, setPeriode] = useState<Periode>(filters.periode);
-    const [debut, setDebut] = useState(filters.debut);
-    const [fin, setFin] = useState(filters.fin);
-    const [cite, setCite] = useState(filters.cite ?? '');
-    const [erreur, setErreur] = useState<string | null>(null);
-
-    const appliquer = (event: FormEvent) => {
-        event.preventDefault();
-        if (periode === 'custom' && (!debut || !fin)) return setErreur('Renseignez les dates de début et de fin.');
-        if (periode === 'custom' && fin < debut) return setErreur('La date de fin doit être postérieure ou égale à la date de début.');
-        setErreur(null);
-        router.get(
-            window.location.pathname,
-            { periode, ...(periode === 'custom' ? { debut, fin } : {}), ...(cite ? { cite } : {}) },
-            { preserveScroll: true, preserveState: true },
-        );
-    };
-
-    return (
-        <form onSubmit={appliquer} className="flex flex-col gap-3 rounded-md border bg-white p-4 print:hidden" noValidate>
-            <div className={cn('grid gap-3 sm:grid-cols-2 lg:items-end', showCite ? 'lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]' : 'lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]')}>
-                <Champ label="Période" id="report-period">
-                    <Select value={periode} onValueChange={(value) => setPeriode(value as Periode)}>
-                        <SelectTrigger id="report-period" className="h-11">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {PERIODES.map((option) => (
-                                <SelectItem key={option.value} value={option.value}>
-                                    {option.label}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </Champ>
-                <Champ label="Début" id="report-start">
-                    <DatePicker
-                        id="report-start"
-                        value={debut}
-                        max={fin}
-                        invalid={!!erreur}
-                        onChange={(value) => {
-                            setDebut(value);
-                            setPeriode('custom');
-                        }}
-                    />
-                </Champ>
-                <Champ label="Fin" id="report-end">
-                    <DatePicker
-                        id="report-end"
-                        value={fin}
-                        min={debut}
-                        invalid={!!erreur}
-                        onChange={(value) => {
-                            setFin(value);
-                            setPeriode('custom');
-                        }}
-                    />
-                </Champ>
-                {showCite && <Champ label="Cité" id="report-cite">
-                    <Select value={cite || 'all'} onValueChange={(value) => setCite(value === 'all' ? '' : value)}>
-                        <SelectTrigger id="report-cite" className="h-11">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">Toutes les cités</SelectItem>
-                            {cites.map((item) => (
-                                <SelectItem key={item.id} value={item.id}>
-                                    {item.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                </Champ>}
-                <Button type="submit">Appliquer</Button>
-            </div>
-            {erreur && (
-                <p role="alert" className="text-xs font-medium text-red-600">
-                    {erreur}
-                </p>
-            )}
-        </form>
-    );
-}
-
-function Champ({ label, id, children }: { label: string; id: string; children: ReactNode }) {
-    return (
-        <div className="space-y-1.5">
-            <label htmlFor={id} className="block text-sm font-medium text-gray-800">
-                {label}
-            </label>
-            {children}
-        </div>
     );
 }
 
@@ -305,11 +195,11 @@ function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
                                 <Icon {...ICON} />
                             </span>
                             <span className="flex min-w-0 flex-1 flex-col gap-1">
-                                <strong className="font-semibold text-gray-900">{item.label}</strong>
-                                <small className="text-sm text-muted">{meta?.description}</small>
-                                <span className="mt-2 flex items-center gap-1 text-sm font-medium text-primary">
+                                <strong className="text-sm font-semibold text-gray-900">{item.label}</strong>
+                                <small className="text-xs leading-relaxed text-muted">{meta?.description}</small>
+                                <span className="mt-1.5 flex items-center gap-1 text-xs font-medium text-primary">
                                     Consulter les statistiques
-                                    <ArrowRight {...ICON} className="size-4 transition-transform group-hover:translate-x-0.5" />
+                                    <ArrowRight {...ICON} className="size-3.5 transition-transform group-hover:translate-x-0.5" />
                                 </span>
                             </span>
                         </Link>
@@ -364,7 +254,7 @@ function RechercheModules({ value, onChange, premier }: { value: string; onChang
                     }
                 }}
                 placeholder="Rechercher un module (parc immobilier, finances, départs…)"
-                className="h-14 w-full rounded-brand border border-gray-200 bg-white pr-24 pl-14 text-base text-gray-900 shadow-sm transition-colors outline-none placeholder:text-gray-400 hover:border-gray-300 focus:border-primary focus:ring-2 focus:ring-secondary/40 [&::-webkit-search-cancel-button]:hidden"
+                className="h-14 w-full rounded-brand border border-gray-200 bg-white pr-24 pl-14 text-base text-gray-900 shadow-sm transition-colors outline-none placeholder:text-sm placeholder:text-gray-400 hover:border-gray-300 focus:border-primary focus:ring-2 focus:ring-secondary/40 [&::-webkit-search-cancel-button]:hidden"
             />
             <div className="absolute top-1/2 right-4 flex -translate-y-1/2 items-center gap-2">
                 {value ? (
@@ -387,17 +277,21 @@ function RechercheModules({ value, onChange, premier }: { value: string; onChang
     );
 }
 
-function SectionRapport({ section, detail = false }: { section: Section; detail?: boolean }) {
+function SectionRapport({ section, detail = false, disposition }: { section: Section; detail?: boolean; disposition?: Disposition }) {
     const metrics = Object.entries(section.metrics).map(([label, value]) => metrique(label, value));
     // Un seul tableau prend toute la largeur ; deux ou plus se partagent la ligne.
     const pleine = section.tables.length === 1;
+    const repartitions = !detail && section.tables.some((table) => table.kind === 'breakdown');
 
     return (
         <section className="flex flex-col gap-4 rounded-md border bg-white p-5 break-inside-avoid">
-            <header>
-                <h2 className="font-semibold text-gray-900">{section.title}</h2>
-                <p className="mt-1 text-xs leading-5 text-muted">{section.note}</p>
-            </header>
+            {/* Vue générale organisée par thèmes : le titre de l’onglet suffit, pas d’en-tête de section. */}
+            {!disposition && (
+                <header>
+                    <h2 className="font-semibold text-gray-900">{section.title}</h2>
+                    <p className="mt-1 text-xs leading-5 text-muted">{section.note}</p>
+                </header>
+            )}
 
             {section.unavailable ? (
                 <p role="status" className="flex gap-2 rounded-brand border border-[#F9D98A] bg-[#FEEBC0] p-3 text-sm text-[#6B3F00]">
@@ -406,7 +300,8 @@ function SectionRapport({ section, detail = false }: { section: Section; detail?
                 </p>
             ) : (
                 <>
-                    {metrics.length > 0 && (
+                    {metrics.length > 0 && disposition && <KpiGroupes metrics={section.metrics} disposition={disposition} />}
+                    {metrics.length > 0 && !disposition && (
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                             {metrics.map((metric, index) => (
                                 <StatCard key={metric.label} label={metric.label} value={metric.value} tone={TONES[index % TONES.length]}>
@@ -420,7 +315,9 @@ function SectionRapport({ section, detail = false }: { section: Section; detail?
                         </div>
                     )}
                     {section.tables.length > 0 && (
-                        <div className={cn('grid gap-4', !pleine && 'lg:grid-cols-2 2xl:grid-cols-3')}>
+                        // Avec des répartitions (anneau et tableau), deux colonnes seulement, dans l'ordre du serveur : pour le parc,
+                        // « Chambres par type » et « Comparatif des cités », puis « Occupation et disponibilité par cité » et « Chambres par genre ».
+                        <div className={cn('grid gap-4', !pleine && 'lg:grid-cols-2', !pleine && !repartitions && '2xl:grid-cols-3')}>
                             {section.tables.map((table) => (
                                 <ReportChartCard key={table.title} table={detail ? { ...table, kind: 'detail' } : table} className="bg-white" />
                             ))}

@@ -11,6 +11,7 @@ use App\Models\Chambre;
 use App\Models\Reaffectation;
 use App\Services\AdminAccess;
 use App\Services\ComparaisonChambres;
+use App\Support\CsvExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -152,24 +153,16 @@ class ReaffectationController extends Controller
             return $this->exportPdf($lignes, $filtres);
         }
 
-        return response()->streamDownload(function () use ($lignes) {
-            $flux = fopen('php://output', 'w');
-            fwrite($flux, "\xEF\xBB\xBF");
-            fputcsv($flux, ['Numéro', 'Date de la demande', 'Type', 'Motif', 'Origine', 'Prise en charge souhaitée', 'Statut', 'Étudiant', 'Matricule',
-                'Chambre de départ', 'Cité de départ', 'Chambre d’arrivée', 'Cité d’arrivée', 'Second étudiant', 'Matricule du second étudiant',
-                'Date d’exécution', 'Traitée par', 'Commentaire'], ';');
-            foreach ($lignes as $r) {
-                fputcsv($flux, [
-                    $r->numero, $r->created_at?->format('d/m/Y'), Reaffectation::TYPES[$r->type] ?? $r->type,
-                    ReaffectationService::libelleMotif($r), $r->origine === 'admin' ? 'Service' : 'Étudiant', ReaffectationService::libellePriseEnCharge($r),
-                    Reaffectation::STATUTS[$r->statut] ?? $r->statut, $r->etudiant?->name, $r->etudiant?->matricule,
-                    $r->chambreOrigine?->numero_chambre, $r->citeOrigine?->name ?? $r->chambreOrigine?->cite?->name,
-                    $r->chambreDestination?->numero_chambre, $r->chambreDestination?->cite?->name,
-                    $r->tiers?->name, $r->tiers?->matricule, $r->execute_at?->format('d/m/Y'), $r->traite_par, $r->commentaire_decision,
-                ], ';');
-            }
-            fclose($flux);
-        }, 'reaffectations-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        return CsvExport::download('reaffectations-'.now()->format('Y-m-d').'.csv', ['Numéro', 'Date de la demande', 'Type', 'Motif', 'Origine', 'Prise en charge souhaitée', 'Statut', 'Étudiant', 'Matricule',
+            'Chambre de départ', 'Cité de départ', 'Chambre d’arrivée', 'Cité d’arrivée', 'Second étudiant', 'Matricule du second étudiant',
+            'Date d’exécution', 'Traitée par', 'Commentaire'], $lignes->map(fn ($r) => [
+                $r->numero, $r->created_at?->format('d/m/Y'), Reaffectation::TYPES[$r->type] ?? $r->type,
+                ReaffectationService::libelleMotif($r), $r->origine === 'admin' ? 'Service' : 'Étudiant', ReaffectationService::libellePriseEnCharge($r),
+                Reaffectation::STATUTS[$r->statut] ?? $r->statut, $r->etudiant?->name, $r->etudiant?->matricule,
+                $r->chambreOrigine?->numero_chambre, $r->citeOrigine?->name ?? $r->chambreOrigine?->cite?->name,
+                $r->chambreDestination?->numero_chambre, $r->chambreDestination?->cite?->name,
+                $r->tiers?->name, $r->tiers?->matricule, $r->execute_at?->format('d/m/Y'), $r->traite_par, $r->commentaire_decision,
+            ]));
     }
 
     /**

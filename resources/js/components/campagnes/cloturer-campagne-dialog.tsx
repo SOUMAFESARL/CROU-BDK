@@ -146,11 +146,11 @@ export function CloturerCampagneDialog({ campagne, motifs, onClose }: Props) {
                                         />
                                     </Field>
                                 </div>
-                                <Encadre icone={<Info {...ICON} />}>
-                                    {nombre > 0
-                                        ? 'Une libération de chambre, approuvée d’office, est enregistrée pour chaque résident. Le séjour prend fin et la chambre est libérée à l’état des lieux de sortie (décompte de la caution).'
-                                        : 'Aucun résident n’est en séjour au titre de cette campagne : elle sera seulement marquée comme clôturée.'}
-                                </Encadre>
+                                {nombre === 0 && (
+                                    <Encadre icone={<Info {...ICON} />}>
+                                        Aucun résident n’est en séjour au titre de cette campagne : elle sera seulement marquée comme clôturée.
+                                    </Encadre>
+                                )}
                             </>
                         )}
 

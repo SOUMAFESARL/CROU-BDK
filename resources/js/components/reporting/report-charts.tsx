@@ -1,12 +1,12 @@
-import { BarChart3, Table2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { BarChart3 } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, XAxis, YAxis } from 'recharts';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
 import { cn } from '@/lib/utils';
 
 export type ReportTable = {
-    kind?: 'distribution' | 'monthly' | 'comparison' | 'detail';
+    /** `breakdown` : anneau et tableau (modèle « Campagnes & admission » du tableau de bord), sur une grille de deux colonnes. */
+    kind?: 'distribution' | 'breakdown' | 'monthly' | 'comparison' | 'detail';
     title: string;
     headers: string[];
     rows: (string | number)[][];
@@ -43,36 +43,31 @@ const cellule = (value: string | number, index: number, kind?: ReportTable['kind
         const date = mois(value);
         return date ? libelle(moisLong.format(date)) : value;
     }
-    return kind === 'distribution' && index === 0 ? libelle(value) : value;
+    return (kind === 'distribution' || kind === 'breakdown') && index === 0 ? libelle(value) : value;
 };
 
-/** Carte d’un graphique avec bascule vers la vue tableau (accessibilité, impression, valeurs exactes). */
+/**
+ * Carte d’un graphique, sans bascule vers une vue tableau (retirée à la demande du CROU).
+ * Les tableaux `detail` restent des tableaux ; à l’impression, les valeurs exactes accompagnent le graphique.
+ */
 export function ReportChartCard({ table, className }: { table: ReportTable; className?: string }) {
-    const [vue, setVue] = useState<'graphique' | 'tableau'>('graphique');
     const vide = table.rows.length === 0;
 
     return (
         <section className={cn('flex min-w-0 flex-col rounded-md border bg-white p-4', className)}>
             <header className="mb-3 flex items-center justify-between gap-3">
                 <h4 className="text-sm font-semibold text-gray-900">{table.title}</h4>
-                {!vide && table.kind !== 'detail' && (
-                    <div className="flex shrink-0 rounded-brand border bg-surface p-0.5 print:hidden" role="group" aria-label={`Affichage : ${table.title}`}>
-                        <ToggleButton active={vue === 'graphique'} onClick={() => setVue('graphique')} label="Graphique">
-                            <BarChart3 {...ICON} className="size-4" />
-                        </ToggleButton>
-                        <ToggleButton active={vue === 'tableau'} onClick={() => setVue('tableau')} label="Tableau">
-                            <Table2 {...ICON} className="size-4" />
-                        </ToggleButton>
-                    </div>
-                )}
             </header>
             {vide ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-brand bg-surface py-10 text-sm text-muted">
                     <BarChart3 {...ICON} />
-                    Aucune donnée pour cette sélection.
+                    Aucune donnée disponible.
                 </div>
-            ) : vue === 'tableau' || table.kind === 'detail' ? (
+            ) : table.kind === 'detail' ? (
                 <DataTable table={table} />
+            ) : table.kind === 'breakdown' ? (
+                // Le tableau accompagne déjà l’anneau, y compris à l’impression.
+                <BreakdownChart table={table} />
             ) : (
                 <>
                     <Chart table={table} />
@@ -83,24 +78,6 @@ export function ReportChartCard({ table, className }: { table: ReportTable; clas
                 </>
             )}
         </section>
-    );
-}
-
-function ToggleButton({ active, onClick, label, children }: { active: boolean; onClick: () => void; label: string; children: ReactNode }) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-pressed={active}
-            title={label}
-            aria-label={label}
-            className={cn(
-                'grid h-7 w-8 cursor-pointer place-items-center rounded-sm text-muted transition-colors',
-                active ? 'bg-white text-primary shadow-sm' : 'hover:text-primary',
-            )}
-        >
-            {children}
-        </button>
     );
 }
 
@@ -229,6 +206,96 @@ function DonutChart({ table }: { table: ReportTable }) {
                     </li>
                 ))}
             </ul>
+        </div>
+    );
+}
+
+/**
+ * Anneau et tableau côte à côte (modèle de la carte « Campagnes & admission » du tableau de bord) : l’anneau répartit
+ * le total (parts séparées, total au centre), le tableau donne le nombre et la part de chaque catégorie, puis le total.
+ * Au-delà de six catégories, les suivantes prennent le gris « autres » dans l’anneau.
+ */
+function BreakdownChart({ table }: { table: ReportTable }) {
+    const rows = table.rows.map(([name, value], index) => ({ name: libelle(name), value: Number(value), fill: SERIES[index] ?? OTHER }));
+    const total = rows.reduce((sum, row) => sum + row.value, 0);
+    const filled = rows.filter((row) => row.value > 0);
+    const data = filled.length > 0 ? filled : [{ name: 'Aucune donnée', value: 1, fill: '#E5E7EB' }];
+    const part = (value: number) => (total ? `${nombre.format((100 * value) / total)} %` : '—');
+
+    return (
+        // Requête de conteneur : anneau au-dessus du tableau quand la carte est étroite (grille de deux colonnes).
+        <div className="@container flex-1">
+            <div className="grid gap-3 @lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+                <div className="flex items-center justify-center rounded-md border p-4">
+                    <div className="relative aspect-square w-full max-w-56">
+                        <ChartContainer config={{}} className="aspect-square h-full w-full">
+                            <PieChart>
+                                <ChartTooltip content={<ChartTooltipContent hideLabel nameKey="name" />} />
+                                <Pie
+                                    data={data}
+                                    dataKey="value"
+                                    nameKey="name"
+                                    innerRadius="74%"
+                                    outerRadius="98%"
+                                    paddingAngle={data.length > 1 ? 2 : 0}
+                                    stroke="none"
+                                    startAngle={90}
+                                    endAngle={-270}
+                                >
+                                    {data.map((entry) => (
+                                        <Cell key={entry.name} fill={entry.fill} />
+                                    ))}
+                                </Pie>
+                            </PieChart>
+                        </ChartContainer>
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <strong className="text-3xl leading-9 font-bold text-gray-900 tabular-nums">{nombre.format(total)}</strong>
+                            <small className="text-xs text-muted">{(table.headers[1] ?? 'total').toLowerCase()}</small>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="min-w-0 overflow-x-auto rounded-md border">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className="border-b text-left text-xs text-muted">
+                                <th scope="col" className="px-4 py-2.5 font-normal">
+                                    {table.headers[0]}
+                                </th>
+                                <th scope="col" className="px-2 py-2.5 text-right font-normal">
+                                    {table.headers[1] ?? 'Nombre'}
+                                </th>
+                                <th scope="col" className="px-4 py-2.5 text-right font-normal">
+                                    Part
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((row) => (
+                                <tr key={row.name} className="border-b last:border-b-0 hover:bg-[#F8F8F8]">
+                                    <td className="px-4 py-2.5">
+                                        <span className="flex min-w-0 items-center gap-2">
+                                            <span className="size-2.5 shrink-0 rounded-full" style={{ background: row.fill }} />
+                                            <span className="truncate" title={row.name}>
+                                                {row.name}
+                                            </span>
+                                        </span>
+                                    </td>
+                                    <td className="px-2 py-2.5 text-right font-medium text-gray-900 tabular-nums">{nombre.format(row.value)}</td>
+                                    <td className="px-4 py-2.5 text-right text-muted tabular-nums">{part(row.value)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        <tfoot>
+                            <tr className="border-t bg-[#F8F8F8] font-medium text-gray-900">
+                                <td className="px-4 py-2.5">Total</td>
+                                <td className="px-2 py-2.5 text-right tabular-nums">{nombre.format(total)}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{total ? '100 %' : '—'}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
         </div>
     );
 }

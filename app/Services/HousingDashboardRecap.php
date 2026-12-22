@@ -309,11 +309,8 @@ class HousingDashboardRecap
                     $lien('toutes', ['overlap' => true])];
             }
         }
-        $ouvertes = Campagne::query()->admissionsOuvertes()->count();
-
         return [...$this->chart('breakdown', 'Demandes'.($campagne?->libelle ? ' — '.$campagne->libelle : ''), $items,
-            $toutes === null ? null : $this->nombre($toutes), $toutes === null ? null : ($toutes > 1 ? 'demandes au total' : 'demande au total'),
-            $ouvertes > 0 ? $this->pluriel($ouvertes, 'campagne ouverte', 'campagnes ouvertes') : null),
+            $toutes === null ? null : $this->nombre($toutes), $toutes === null ? null : ($toutes > 1 ? 'demandes au total' : 'demande au total')),
             'period' => $this->periodeCampagne($campagne),
         ];
     }
