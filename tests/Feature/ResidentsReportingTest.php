@@ -152,6 +152,30 @@ class ResidentsReportingTest extends TestCase
         $this->assertSame(1, $this->sections('c25')[0]['metrics']['Résidents']);
     }
 
+    public function test_resident_pmr_and_blood_group_filters_combine_and_apply_to_exports(): void
+    {
+        Schema::table('etudiants', function (Blueprint $t) {
+            $t->boolean('pmr_confirme')->default(false);
+            $t->integer('groupe_sanguin_id')->nullable();
+        });
+        Schema::create('groupe_sanguins', function (Blueprint $t) {
+            $t->integer('id'); $t->string('name');
+        });
+        DB::table('groupe_sanguins')->insert([['id' => 1, 'name' => 'A+'], ['id' => 2, 'name' => 'O-']]);
+        DB::table('etudiants')->whereIn('id_etudiant', ['h1', 'f1'])->update(['groupe_sanguin_id' => 1]);
+        DB::table('etudiants')->where('id_etudiant', 'h1')->update(['pmr_confirme' => true]);
+        $service = app(ResidentReportingService::class);
+        $filtrer = fn ($data) => $service->filtresEtOptions($data, 'c26')['filtres'];
+        $this->assertSame(['A+', 'Non renseigné'], $service->filtresEtOptions([], 'c26')['options']['groupes_sanguins']->pluck('name')->all());
+        $this->assertSame('', $filtrer(['groupe_sanguin' => '2'])['groupe_sanguin']);
+        foreach (['oui' => 'h1', 'non' => 'f1'] as $pmr => $id) {
+            $filtres = $filtrer(['pmr' => $pmr, 'groupe_sanguin' => '1']);
+            $this->assertSame([$id], $service->filtrer('c26', $filtres)->pluck('id')->all());
+            $this->assertCount(1, $service->export('c26', $filtres)['lignes']);
+        }
+        $this->assertSame(['x1'], $service->filtrer('c26', $filtrer(['groupe_sanguin' => 'inconnu']))->pluck('id')->all());
+    }
+
     public function test_residents_list_filters_and_options(): void
     {
         $service = app(ResidentReportingService::class);

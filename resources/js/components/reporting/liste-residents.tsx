@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { BedDouble, BookOpen, Building, Building2, FileSignature, GraduationCap, HandCoins, RotateCcw, Search, Users, X } from 'lucide-react';
+import { Accessibility, Droplet, BedDouble, BookOpen, Building, Building2, FileSignature, GraduationCap, HandCoins, RotateCcw, Search, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
@@ -43,6 +43,8 @@ type Filtres = {
     volet: string;
     niveau: string;
     filiere: string;
+    pmr: string;
+    groupe_sanguin: string;
     boursier: string;
     contrat: string;
 };
@@ -55,6 +57,8 @@ export type ResidentsProps = {
         batiments: OptionFiltre[];
         types: OptionFiltre[];
         genres: OptionFiltre[];
+        pmr: OptionFiltre[];
+        groupes_sanguins: OptionFiltre[];
         volets: OptionFiltre[];
         niveaux: OptionFiltre[];
         filieres: OptionFiltre[];
@@ -102,13 +106,15 @@ const colonnes = (toutes: boolean): DataTableColumn<LigneResident>[] => [
 ];
 
 /** Filtres rangés dans le tiroir (la recherche reste dans la barre de la liste ; pas de filtre de date d’entrée). */
-const FILTRES_TIROIR = ['residence', 'batiment', 'type', 'genre', 'volet', 'niveau', 'filiere', 'boursier', 'contrat'] as const;
+const FILTRES_TIROIR = ['residence', 'batiment', 'type', 'genre', 'pmr', 'groupe_sanguin', 'volet', 'niveau', 'filiere', 'boursier', 'contrat'] as const;
 const VIDES: Filtres = {
     recherche: '',
     residence: '',
     batiment: '',
     type: '',
     genre: '',
+    pmr: '',
+    groupe_sanguin: '',
     volet: '',
     niveau: '',
     filiere: '',
@@ -217,6 +223,12 @@ export function ListeResidents({ residents, campagne }: { residents: ResidentsPr
                 )}
                 <ChoixFiltre id="filtre-type" valeur={filtres.type} onChange={choisir('type')} label="Type de chambre" tous="Tous les types" options={options.types} icone={BedDouble} />
                 <ChoixFiltre id="filtre-genre" valeur={filtres.genre} onChange={choisir('genre')} label="Genre" tous="Hommes et femmes" options={options.genres} icone={Users} />
+                {options.pmr.length > 0 && (
+                    <ChoixFiltre id="filtre-pmr" valeur={filtres.pmr} onChange={choisir('pmr')} label="PMR confirmé" tous="Tous les résidents" options={options.pmr} icone={Accessibility} />
+                )}
+                {options.groupes_sanguins.length > 0 && (
+                    <ChoixFiltre id="filtre-groupe-sanguin" valeur={filtres.groupe_sanguin} onChange={choisir('groupe_sanguin')} label="Groupe sanguin" tous="Tous les groupes" options={options.groupes_sanguins} icone={Droplet} />
+                )}
                 <ChoixFiltre id="filtre-volet" valeur={filtres.volet} onChange={choisir('volet')} label="Type de demande" tous="Tous les types" options={options.volets} icone={RotateCcw} />
                 <ChoixFiltre id="filtre-niveau" valeur={filtres.niveau} onChange={choisir('niveau')} label="Niveau d’étude" tous="Tous les niveaux" options={options.niveaux} icone={GraduationCap} />
                 {options.filieres.length > 0 && (
