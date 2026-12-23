@@ -335,9 +335,18 @@ export const DISPOSITIONS_VIE_CITE: Record<string, Disposition> = {
         contexte: [],
         groupes: [
             {
-                titre: 'Avancement des interventions',
+                titre: 'Demandes de maintenance des étudiants',
                 cartes: [
-                    { label: 'Interventions', valeur: 'Interventions', tone: 'blue', detail: () => 'Créées pendant la période' },
+                    { label: 'Demandes reçues', valeur: 'Demandes de maintenance', tone: 'blue', detail: (m) => 'Étudiants distincts : ' + f(m['Étudiants demandeurs']) },
+                    { label: 'Demandes ouvertes', valeur: 'Demandes de maintenance ouvertes', tone: 'amber' },
+                    { label: 'Demandes résolues', valeur: 'Demandes de maintenance résolues', tone: 'green' },
+                    { label: 'Demandes annulées', valeur: 'Demandes de maintenance annulées', tone: 'neutral' },
+                ],
+            },
+            {
+                titre: 'Tous les ordres de travail',
+                cartes: [
+                    { label: 'Ordres de travail', valeur: 'Interventions', tone: 'blue', detail: (m) => 'Dont ' + f(m['OT administratifs']) + ' à l’initiative de l’administration' },
                     { label: 'Interventions ouvertes', valeur: 'Interventions ouvertes', tone: 'amber', detail: (m) => (m['Interventions en retard'] ? `dont ${f(m['Interventions en retard'])} en retard` : 'Aucune en retard') },
                     { label: 'Ordres de travail résolus', valeur: 'OT résolus', tone: 'green', pastille: { cle: 'Taux d’OT résolus (%)', suffixe: 'des interventions' } },
                     { label: 'Délai de résolution', valeur: 'Délai moyen de résolution (j)', tone: 'neutral', detail: () => 'En moyenne, de la création à la résolution' },
@@ -352,7 +361,7 @@ export const DISPOSITIONS_VIE_CITE: Record<string, Disposition> = {
                 ],
             },
         ],
-        masquees: ['Interventions en retard'],
+        masquees: ['Interventions en retard', 'Étudiants demandeurs', 'OT administratifs'],
     },
     departs: {
         contexte: [],
@@ -365,11 +374,32 @@ export const DISPOSITIONS_VIE_CITE: Record<string, Disposition> = {
                     { label: 'Départs finalisés', valeur: 'Demandes clôturées', tone: 'green', detail: () => 'Demandes de la période clôturées' },
                 ],
             },
-            {
-                titre: 'États des lieux',
+            ...(['d’entrée', 'de sortie'] as const).map((type): Groupe => ({
+                titre: 'États des lieux ' + type,
                 cartes: [
-                    { label: 'États des lieux d’entrée', valeur: 'États des lieux d’entrée', tone: 'blue' },
-                    { label: 'États des lieux de sortie', valeur: 'États des lieux de sortie', tone: 'plum' },
+                    {
+                        label: 'Résidents distincts',
+                        valeur: 'Résidents avec état des lieux ' + type,
+                        tone: 'blue',
+                        detail: (m) => 'Fiches établies : ' + f(m['États des lieux ' + type]),
+                    },
+                    {
+                        label: 'Résidents · validation complète',
+                        valeur: 'Résidents avec tous les constats ' + type + ' signés',
+                        tone: 'green',
+                        detail: (m) => 'Fiches signées par le CROU : ' + f(m['Constats ' + type + ' signés']),
+                    },
+                    {
+                        label: 'Résidents · en attente de signature',
+                        valeur: 'Résidents en attente de signature ' + type,
+                        tone: 'amber',
+                        detail: (m) => 'Fiches sans signature du CROU : ' + f(m['États des lieux ' + type] - m['Constats ' + type + ' signés']),
+                    },
+                ],
+            })),
+            {
+                titre: 'Délai de sortie',
+                cartes: [
                     { label: 'Délai après approbation', valeur: 'Délai moyen après approbation (j)', tone: 'neutral', detail: () => 'En moyenne, jusqu’à l’état des lieux de sortie' },
                 ],
             },
@@ -382,7 +412,10 @@ export const DISPOSITIONS_VIE_CITE: Record<string, Disposition> = {
                 ],
             },
         ],
-        masquees: ['Sorties en retard', 'Décomptes', 'Retenues pour dégradations (F CFA)'],
+        masquees: [
+            'Sorties en retard', 'Décomptes', 'Retenues pour dégradations (F CFA)',
+            'États des lieux d’entrée', 'États des lieux de sortie', 'Constats d’entrée signés', 'Constats de sortie signés',
+        ],
     },
     discipline: {
         contexte: [],

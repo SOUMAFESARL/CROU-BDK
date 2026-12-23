@@ -569,6 +569,9 @@ class HousingReportingService
         return [$this->section('Maintenance', 'Cohorte des OT ouverts pendant la période. La résolution et le coût reflètent leur état actuel ; les OT supprimés sont exclus.', [OrdreTravail::class], function () use ($orders) {
             $query = $orders();
             $total = (clone $query)->count();
+            // Même distinction que dans EtudiantMaintenance : les signalements étudiants sont déjà des OT.
+            $demandes = (clone $query)->whereNotNull('etudiant_id');
+            $signalees = (clone $demandes)->count();
             $closed = (clone $query)->where('statut', 'termine');
             $resolved = (clone $closed)->count();
             $corrective = (clone $query)->where('type_intervention', 'corrective')->count();
@@ -579,6 +582,12 @@ class HousingReportingService
                 ->sum(fn ($rows) => $rows->count() - 1);
 
             return ['metrics' => array_filter([
+                'Demandes de maintenance' => $signalees,
+                'Étudiants demandeurs' => (clone $demandes)->distinct()->count('etudiant_id'),
+                'Demandes de maintenance ouvertes' => (clone $demandes)->whereNotIn('statut', ['termine', 'annule'])->count(),
+                'Demandes de maintenance résolues' => (clone $demandes)->where('statut', 'termine')->count(),
+                'Demandes de maintenance annulées' => (clone $demandes)->where('statut', 'annule')->count(),
+                'OT administratifs' => $total - $signalees,
                 'Interventions' => $total,
                 'Interventions en retard' => (clone $query)->whereNotIn('statut', ['termine', 'annule'])->whereDate('date_echeance', '<', today())->count(),
                 'Interventions ouvertes' => (clone $query)->whereNotIn('statut', ['termine', 'annule'])->count(),
@@ -653,7 +662,24 @@ class HousingReportingService
             }),
             $this->section('États des lieux', 'Constats établis dans la période, selon leur date d’état des lieux.', [EtatDesLieux::class], function () use ($period, $cite) {
                 $q = $this->scope(EtatDesLieux::query(), $cite, 'id_cite')->whereBetween('date_etat', $period);
-                $metrics = ['États des lieux d’entrée' => (clone $q)->where('type_etat', 'entree')->count(), 'États des lieux de sortie' => (clone $q)->where('type_etat', 'sortie')->count()];
+                // Un résident reste en attente tant qu’au moins un constat du même type n’est pas signé par le CROU.
+                $bilans = (clone $q)->select('type_etat')
+                    ->selectRaw('COUNT(*) AS fiches')
+                    ->selectRaw("COUNT(DISTINCT NULLIF(TRIM(id_etudiant), '')) AS residents")
+                    ->selectRaw("SUM(CASE WHEN NULLIF(TRIM(signature_crou), '') IS NOT NULL THEN 1 ELSE 0 END) AS signes")
+                    ->selectRaw("COUNT(DISTINCT CASE WHEN NULLIF(TRIM(signature_crou), '') IS NULL THEN NULLIF(TRIM(id_etudiant), '') END) AS attente")
+                    ->groupBy('type_etat')->toBase()->get()->keyBy('type_etat');
+                $metrics = [];
+                foreach (['entree' => 'd’entrée', 'sortie' => 'de sortie'] as $type => $libelle) {
+                    $bilan = $bilans->get($type);
+                    $residents = (int) ($bilan->residents ?? 0);
+                    $attente = (int) ($bilan->attente ?? 0);
+                    $metrics["États des lieux $libelle"] = (int) ($bilan->fiches ?? 0);
+                    $metrics["Constats $libelle signés"] = (int) ($bilan->signes ?? 0);
+                    $metrics["Résidents avec état des lieux $libelle"] = $residents;
+                    $metrics["Résidents avec tous les constats $libelle signés"] = $residents - $attente;
+                    $metrics["Résidents en attente de signature $libelle"] = $attente;
+                }
                 if (Schema::hasTable((new DepartureSettlement)->getTable()) && Schema::hasTable((new DepartureRequest)->getTable())) {
                     $timeline = (clone $q)->where('type_etat', 'sortie')
                         ->join('departure_settlements', 'departure_settlements.etat_des_lieux_id', '=', 'etat_des_lieux.etat_des_lieux_id')

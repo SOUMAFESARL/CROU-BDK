@@ -301,7 +301,7 @@ class HousingReportingTest extends TestCase
     public function test_park_rooms_show_open_work_orders_without_equipment_or_preventive_tabs(): void
     {
         Schema::create('ordres_travail', function (Blueprint $table) {
-            $table->string('id_ordres_travail'); $table->string('numero_ot'); $table->string('cite_id');
+            $table->string('etudiant_id')->nullable(); $table->string('id_ordres_travail'); $table->string('numero_ot'); $table->string('cite_id');
             $table->string('batiment_id')->nullable(); $table->string('chambre_id')->nullable();
             $table->string('type_intervention'); $table->string('statut'); $table->string('titre');
             $table->string('cause')->nullable(); $table->date('date_echeance')->nullable();
@@ -311,7 +311,7 @@ class HousingReportingTest extends TestCase
         });
 
         $order = [
-            'cite_id' => 'A', 'batiment_id' => 'b1', 'chambre_id' => 'r2', 'statut' => 'en_cours',
+            'etudiant_id' => 'e1', 'cite_id' => 'A', 'batiment_id' => 'b1', 'chambre_id' => 'r2', 'statut' => 'en_cours',
             'titre' => 'Réparation', 'type_intervention' => 'corrective', 'created_at' => '2026-09-20',
             'cause' => 'Fuite', 'date_echeance' => null, 'deleted_at' => null,
             'date_resolution' => null, 'categorie' => 'plomberie',
@@ -338,6 +338,10 @@ class HousingReportingTest extends TestCase
 
         $maintenance = collect($this->report('vie-cite'))->firstWhere('tab', 'maintenance')['metrics'];
         $this->assertSame(3, $maintenance['Interventions']);
+        $this->assertSame(3, $maintenance['Demandes de maintenance']);
+        $this->assertSame(1, $maintenance['Étudiants demandeurs']);
+        $this->assertSame(2, $maintenance['Demandes de maintenance ouvertes']);
+        $this->assertSame(1, $maintenance['Demandes de maintenance résolues']);
         $this->assertSame(33.3, $maintenance['Taux d’OT résolus (%)']);
         $this->assertSame(2.0, $maintenance['Délai moyen de résolution (j)']);
     }
@@ -809,6 +813,35 @@ class HousingReportingTest extends TestCase
         $sections = array_values(array_filter($this->report('vie-cite'), fn ($section) => $section['tab'] === 'departs'));
         $this->assertTrue($sections[0]['unavailable']);
         $this->assertSame([], $sections[0]['metrics']);
+    }
+
+    public function test_inspections_count_distinct_residents_and_only_crou_signatures_by_type(): void
+    {
+        Schema::create('etat_des_lieux', function (Blueprint $t) {
+            $t->string('id_etudiant'); $t->string('id_cite'); $t->string('type_etat');
+            $t->dateTime('date_etat'); $t->text('signature_crou')->nullable(); $t->text('signature_etudiant')->nullable();
+        });
+        $ajouter = fn ($id, $type, $signature, $cite = 'A', $date = '2026-09-10') =>
+            DB::table('etat_des_lieux')->insert([
+                'id_etudiant' => $id, 'type_etat' => $type, 'signature_crou' => $signature,
+                'signature_etudiant' => $signature ? null : 'étudiant', 'id_cite' => $cite, 'date_etat' => $date,
+            ]);
+        $ajouter('1', 'entree', 'CROU');
+        $ajouter('1', 'entree', null);
+        $ajouter('2', 'entree', 'CROU');
+        $ajouter('3', 'entree', '  ');
+        $ajouter('1', 'sortie', 'CROU');
+        $ajouter('2', 'sortie', '');
+        $ajouter('4', 'entree', 'CROU', 'B');
+        $ajouter('5', 'sortie', 'CROU', 'A', '2026-08-31');
+
+        $m = collect($this->report('vie-cite'))->firstWhere('tab', 'departs')['metrics'];
+        foreach (['d’entrée' => [4, 2, 3, 1, 2], 'de sortie' => [2, 1, 2, 1, 1]] as $type => $attendu) {
+            $this->assertSame($attendu, [
+                $m["États des lieux $type"], $m["Constats $type signés"], $m["Résidents avec état des lieux $type"],
+                $m["Résidents avec tous les constats $type signés"], $m["Résidents en attente de signature $type"],
+            ]);
+        }
     }
 
     public function test_residential_life_gathers_maintenance_and_departures(): void
