@@ -72,7 +72,7 @@ export function EtatsDesLieuxRealises({ inspections, cites }: { inspections: Ins
             key: 'actions',
             header: <span className="sr-only">Actions</span>,
             className: 'text-right',
-            cell: (i) => <RowActions>{i.pdf && <RowAction label="État des lieux PDF" icon={FileDown} href={i.pdf} newTab />}</RowActions>,
+            cell: (i) => <RowActions>{i.pdf && <RowAction label="État des lieux PDF" icon={FileDown} href={i.pdf} apercuPdf="État des lieux" />}</RowActions>,
         },
     ];
 

@@ -9,13 +9,14 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { CampagnesVisiblesDialog, type CampagneResultats } from '@/components/resultats/campagnes-visibles-dialog';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { envoyer } from '@/lib/inertia-form';
 import { dateFr, nombre } from '@/lib/text';
 import type { Paginated } from '@/types/global';
@@ -51,20 +52,21 @@ type Props = {
     campagnes: CampagneResultats[];
     /** `visible` : au moins une campagne visible ; `url` : changement de visibilité (null sans le droit). */
     visibilite: { visible: boolean; url: string | null };
-    /** Téléchargement de l'onglet affiché (filtres compris) ; null sans le droit ou sans demande. */
+    /** Téléchargement du statut affiché (filtres compris) ; null sans le droit ou sans demande. */
     exports: { excel: string; pdf: string } | null;
     urls: { index: string };
 };
 
 const TOUS = 'tous';
 
-const ONGLETS: { cle: Statut; label: string }[] = [
-    { cle: 'validees', label: 'Demandes validées' },
-    { cle: 'attente', label: 'File d’attente' },
-    { cle: 'non_recevables', label: 'Non recevables / rejetées' },
+/** Indicateurs par statut : un clic affiche les demandes correspondantes dans la liste. */
+const INDICATEURS: { cle: Statut; label: string; tone: KpiTone }[] = [
+    { cle: 'validees', label: 'Demandes validées', tone: 'green' },
+    { cle: 'attente', label: 'File d’attente', tone: 'amber' },
+    { cle: 'non_recevables', label: 'Non recevables / rejetées', tone: 'red' },
 ];
 
-/** Résultats d'admission publiés, un onglet par statut, et visibilité de la page publique `/resultats`. */
+/** Résultats d'admission publiés, un indicateur cliquable par statut, et visibilité de la page publique `/resultats`. */
 export default function ResultatsIndex({ resultats, compteurs, filters, campagnes, visibilite, exports, urls }: Props) {
     const [recherche, setRecherche] = useState(filters.q);
     const [aConfirmer, setAConfirmer] = useState(false);
@@ -175,22 +177,24 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
                     visibilite.url && (
                         <Button size="sm" className="h-10 px-4" onClick={() => (visibilite.visible ? setAConfirmer(true) : setChoixCampagnes(true))}>
                             {visibilite.visible ? <EyeOff {...ICON} aria-hidden /> : <Eye {...ICON} aria-hidden />}
-                            {visibilite.visible ? 'Masquer la page' : 'Rendre la page visible'}
+                            {visibilite.visible ? 'Rendre les résultats privés' : 'Rendre les résultats publics'}
                         </Button>
                     )
                 }
             />
 
-            <Tabs value={filters.statut} onValueChange={(valeur) => filtrer({ statut: valeur as Statut })} className="mb-4">
-                <TabsList aria-label="Demandes par statut">
-                    {ONGLETS.map((onglet) => (
-                        <TabsTrigger key={onglet.cle} value={onglet.cle} aria-controls="liste-resultats" className="focus-visible:ring-0">
-                            {onglet.label}
-                            <span className="rounded-sm bg-soft px-1.5 py-0.5 text-xs text-primary tabular-nums">{nombre(compteurs[onglet.cle])}</span>
-                        </TabsTrigger>
-                    ))}
-                </TabsList>
-            </Tabs>
+            <div role="group" aria-label="Demandes par statut" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {INDICATEURS.map((indicateur) => (
+                    <StatCard
+                        key={indicateur.cle}
+                        tone={indicateur.tone}
+                        label={indicateur.label}
+                        value={nombre(compteurs[indicateur.cle])}
+                        selected={filters.statut === indicateur.cle}
+                        onClick={() => filtrer({ statut: indicateur.cle })}
+                    />
+                ))}
+            </div>
 
             <div id="liste-resultats">
                 <DataTable
@@ -200,19 +204,21 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
                     rowHref={(r) => r.url_dossier}
                     toolbar={
                         <>
-                            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
-                                <Input
-                                    type="search"
-                                    aria-label="Rechercher une demande"
-                                    placeholder="Nom, matricule, n° de table ou de demande"
-                                    icon={<Search />}
-                                    value={recherche}
-                                    onChange={(event) => setRecherche(event.target.value)}
-                                    className="h-10"
-                                />
+                            <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:flex-wrap xl:flex-nowrap">
+                                <div className="min-w-0 sm:w-64">
+                                    <Input
+                                        type="search"
+                                        aria-label="Rechercher une demande"
+                                        placeholder="Nom, matricule ou numéro"
+                                        icon={<Search />}
+                                        value={recherche}
+                                        onChange={(event) => setRecherche(event.target.value)}
+                                        className="h-10"
+                                    />
+                                </div>
                                 {campagnes.length > 0 && (
                                     <Select value={filters.campagne} onValueChange={(valeur) => filtrer({ campagne: valeur })}>
-                                        <SelectTrigger className="h-10" aria-label="Campagne">
+                                        <SelectTrigger className="h-10 min-w-0 sm:w-60" aria-label="Campagne">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -225,7 +231,7 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
                                     </Select>
                                 )}
                                 <Select value={filters.type || TOUS} onValueChange={(valeur) => filtrer({ type: valeur === TOUS ? '' : valeur })}>
-                                    <SelectTrigger className="h-10" aria-label="Filtrer par type de demande">
+                                    <SelectTrigger className="h-10 min-w-0 sm:w-60" aria-label="Filtrer par type de demande">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -251,7 +257,7 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
                             {exports && (
                                 <DropdownMenu modal={false}>
                                     <DropdownMenuTrigger asChild>
-                                        <Button variant="outline" size="sm" className="h-10 shrink-0 px-4">
+                                        <Button variant="secondary" size="sm" className="h-10 shrink-0 px-4">
                                             <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                         </Button>
                                     </DropdownMenuTrigger>
@@ -262,9 +268,9 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
                                             </a>
                                         </DropdownMenuItem>
                                         <DropdownMenuItem asChild className="cursor-pointer">
-                                            <a href={exports.pdf} target="_blank" rel="noreferrer">
+                                            <LienPdf href={exports.pdf} titre="Résultats">
                                                 <FileText {...ICON} aria-hidden /> PDF
-                                            </a>
+                                            </LienPdf>
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
@@ -287,9 +293,9 @@ export default function ResultatsIndex({ resultats, compteurs, filters, campagne
             <ConfirmDialog
                 open={aConfirmer}
                 onOpenChange={setAConfirmer}
-                title="Masquer la page des résultats ?"
+                title="Rendre les résultats privés ?"
                 description="Les étudiants ne pourront plus consulter leur résultat et le lien disparaîtra de la page de connexion."
-                confirmLabel="Masquer la page"
+                confirmLabel="Rendre privés"
                 confirmIcon={<EyeOff {...ICON} aria-hidden />}
                 onConfirm={masquer}
                 processing={envoi}

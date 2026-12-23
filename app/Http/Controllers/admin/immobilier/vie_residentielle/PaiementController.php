@@ -56,7 +56,7 @@ class PaiementController extends Controller
     $filters['campagne'] = $campagne?->id_campagne;
     $choixCampagne = $campagne ? (string) $campagne->id_campagne : self::TOUTES_CAMPAGNES;
 
-    $paiements = $this->paiementService->getPaiementsPaginated($filters, 20);
+    $paiements = $this->paiementService->getPaiementsPaginated($filters, 10);
     $residences = Cite::orderBy('name')->get();
     $residents = $this->etudiantService->getAll('name', 'asc');
     

@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { LienOuPdf } from '@/components/pdf/lien-pdf';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
@@ -8,8 +9,8 @@ type RowActionProps = {
     icon: LucideIcon;
     /** Lien classique (écrans Blade non migrés : rechargement complet). */
     href?: string;
-    /** Ouvre le lien dans un nouvel onglet (PDF…). */
-    newTab?: boolean;
+    /** Le lien est un PDF : ouvert dans la fenêtre d'aperçu, sous ce titre. */
+    apercuPdf?: string;
     onClick?: () => void;
     tone?: Tone;
 };
@@ -29,7 +30,7 @@ const base =
     'inline-flex size-8 cursor-pointer items-center justify-center rounded-brand transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary';
 
 /** Bouton d'action d'une ligne de tableau : icône seule + info-bulle (le libellé sert aussi d'aria-label). */
-export function RowAction({ label, icon: Icon, href, newTab, onClick, tone = 'default' }: RowActionProps) {
+export function RowAction({ label, icon: Icon, href, apercuPdf, onClick, tone = 'default' }: RowActionProps) {
     const className = cn(base, tones[tone]);
     const content = <Icon className="size-4.5" strokeWidth={1.5} aria-hidden />;
 
@@ -37,9 +38,9 @@ export function RowAction({ label, icon: Icon, href, newTab, onClick, tone = 'de
         <Tooltip>
             <TooltipTrigger asChild>
                 {href ? (
-                    <a href={href} aria-label={label} className={className} {...(newTab && { target: '_blank', rel: 'noopener' })}>
+                    <LienOuPdf href={href} apercuPdf={apercuPdf} aria-label={label} className={className}>
                         {content}
-                    </a>
+                    </LienOuPdf>
                 ) : (
                     <button type="button" aria-label={label} onClick={onClick} className={className}>
                         {content}

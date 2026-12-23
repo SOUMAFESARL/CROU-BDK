@@ -44,6 +44,7 @@ import {
 } from "@/components/etudiant/signalement-equipement";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { LienOuPdf } from "@/components/pdf/lien-pdf";
 import {
     Accordion,
     AccordionContent,
@@ -326,14 +327,14 @@ function VueChambre({
         icone: LucideIcon;
         titre: string;
         detail: string;
-        nouvelOnglet?: boolean;
+        apercuPdf?: string;
     }[] = [
         {
             href: urls.contrat,
             icone: FileText,
             titre: "Mon contrat",
             detail: "Consulter et télécharger",
-            nouvelOnglet: true,
+            apercuPdf: "Mon contrat de logement",
         },
         {
             href: urls.etatDesLieux,
@@ -636,14 +637,9 @@ function VueChambre({
                 <ul className="-mx-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-4">
                     {actions.map((action) => (
                         <li key={action.titre}>
-                            <a
+                            <LienOuPdf
                                 href={action.href}
-                                {...(action.nouvelOnglet
-                                    ? {
-                                          target: "_blank",
-                                          rel: "noopener noreferrer",
-                                      }
-                                    : {})}
+                                apercuPdf={action.apercuPdf}
                                 className="group flex min-h-14 items-start gap-3 rounded-brand px-2 py-2.5 hover:bg-surface focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
                             >
                                 <IconeLigne icone={action.icone} />
@@ -659,7 +655,7 @@ function VueChambre({
                                     {...ICON}
                                     className="mt-2.5 shrink-0 text-muted group-hover:text-primary"
                                 />
-                            </a>
+                            </LienOuPdf>
                         </li>
                     ))}
                 </ul>

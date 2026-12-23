@@ -30,6 +30,7 @@ import {
 } from "@/components/etudiant/colonnes-nom";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { ApercuPdfDialog } from "@/components/pdf/apercu-pdf-dialog";
+import { LienPdf } from "@/components/pdf/lien-pdf";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { ICON } from "@/components/layout/app-sidebar";
 import { fcfa } from "@/components/paiements/shared";
@@ -486,7 +487,7 @@ export default function RemboursementsCaution({
                     label="Reçu de remboursement"
                     icon={Printer}
                     href={r.urls.recu}
-                    newTab
+                    apercuPdf="Reçu de remboursement"
                 />
             )}
         </>
@@ -795,7 +796,7 @@ export default function RemboursementsCaution({
                 <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                         <Button
-                            variant="outline"
+                            variant="secondary"
                             size="sm"
                             className="h-10 shrink-0 px-4"
                         >
@@ -811,13 +812,12 @@ export default function RemboursementsCaution({
                             </a>
                         </DropdownMenuItem>
                         <DropdownMenuItem asChild className="cursor-pointer">
-                            <a
+                            <LienPdf
                                 href={exports.pdf}
-                                target="_blank"
-                                rel="noreferrer"
+                                titre="Remboursements de caution"
                             >
                                 <Printer {...ICON} aria-hidden /> Imprimer (PDF)
-                            </a>
+                            </LienPdf>
                         </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
@@ -1169,10 +1169,9 @@ function DetailRemboursement({
                                 </Button>
                             )}
                             {dossier.urls.recu && (
-                                <a
+                                <LienPdf
                                     href={dossier.urls.recu}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                    titre="Reçu de remboursement"
                                     className={cn(
                                         buttonVariants({ size: "sm" }),
                                         "h-10",
@@ -1180,7 +1179,7 @@ function DetailRemboursement({
                                 >
                                     <Printer {...ICON} aria-hidden /> Reçu de
                                     remboursement
-                                </a>
+                                </LienPdf>
                             )}
                             {dossier.urls.decompte && (
                                 <Button

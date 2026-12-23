@@ -1,5 +1,5 @@
-import { Link, router } from '@inertiajs/react';
-import { ArrowLeft, Eye, MessageSquareWarning, PenLine, Search, X } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { Eye, HourglassCog, MessageSquareWarning, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -7,14 +7,13 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { STATUTS_RECLAMATION, StatutReclamationBadge, TraiterReclamationDialog, type Reclamation, type StatutReclamation } from '@/components/reclamations/shared';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Ligne = Reclamation & {
@@ -39,20 +38,20 @@ type Props = {
     compteurs: Record<StatutReclamation | '', number>;
     filters: Filtres;
     campagnes: { id: string; libelle: string }[];
-    /** `index` : cette liste ; `accueil` : page « Réclamations » (cartes). */
-    urls: { index: string; accueil: string };
+    urls: { index: string };
 };
 
 const TOUS = 'tous';
 
-const ONGLETS: { cle: StatutReclamation | ''; label: string }[] = [
-    { cle: '', label: 'Toutes' },
-    { cle: 'en_attente', label: STATUTS_RECLAMATION.en_attente.label },
-    { cle: 'acceptee', label: 'Favorables' },
-    { cle: 'rejetee', label: 'Non recevables' },
+/** Indicateurs par statut : un clic affiche les réclamations correspondantes dans la liste. */
+const INDICATEURS: { cle: StatutReclamation | ''; label: string; tone: KpiTone }[] = [
+    { cle: '', label: 'Toutes', tone: 'blue' },
+    { cle: 'en_attente', label: STATUTS_RECLAMATION.en_attente.label, tone: 'amber' },
+    { cle: 'acceptee', label: 'Favorables', tone: 'green' },
+    { cle: 'rejetee', label: 'Non recevables', tone: 'red' },
 ];
 
-/** Réclamations des étudiants sur leur demande d'hébergement : un onglet par statut. */
+/** Réclamations des étudiants sur leur demande d'hébergement : un indicateur cliquable par statut. */
 export default function ReclamationsListe({ reclamations, compteurs, filters, campagnes, urls }: Props) {
     const [aTraiter, setATraiter] = useState<Ligne | null>(null);
     const [recherche, setRecherche] = useState(filters.q);
@@ -125,7 +124,7 @@ export default function ReclamationsListe({ reclamations, compteurs, filters, ca
             cell: (r) => (
                 <RowActions>
                     {r.url_dossier && <RowAction label="Voir les détails de la demande" icon={Eye} tone="view" onClick={() => router.visit(r.url_dossier!)} />}
-                    {r.url_traiter && <RowAction label="Traiter la réclamation" icon={PenLine} tone="edit" onClick={() => setATraiter(r)} />}
+                    {r.url_traiter && <RowAction label="Traiter la réclamation" icon={HourglassCog} tone="edit" onClick={() => setATraiter(r)} />}
                 </RowActions>
             ),
         },
@@ -133,25 +132,20 @@ export default function ReclamationsListe({ reclamations, compteurs, filters, ca
 
     return (
         <AdminLayout title="Liste des réclamations">
-            <PageHeader
-                title="Liste des réclamations"
-                actions={
-                    <Link href={urls.accueil} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
-                        <ArrowLeft {...ICON} aria-hidden /> Retour aux réclamations
-                    </Link>
-                }
-            />
+            <PageHeader title="Liste des réclamations" />
 
-            <Tabs value={filters.statut || TOUS} onValueChange={(valeur) => filtrer({ statut: valeur === TOUS ? '' : (valeur as StatutReclamation) })} className="mb-4">
-                <TabsList aria-label="Réclamations par statut">
-                    {ONGLETS.map((onglet) => (
-                        <TabsTrigger key={onglet.cle || TOUS} value={onglet.cle || TOUS} aria-controls="liste-reclamations" className="focus-visible:ring-0">
-                            {onglet.label}
-                            <span className="rounded-sm bg-soft px-1.5 py-0.5 text-xs text-primary tabular-nums">{nombre(compteurs[onglet.cle])}</span>
-                        </TabsTrigger>
-                    ))}
-                </TabsList>
-            </Tabs>
+            <div role="group" aria-label="Réclamations par statut" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {INDICATEURS.map((indicateur) => (
+                    <StatCard
+                        key={indicateur.cle || 'toutes'}
+                        tone={indicateur.tone}
+                        label={indicateur.label}
+                        value={nombre(compteurs[indicateur.cle])}
+                        selected={filters.statut === indicateur.cle}
+                        onClick={() => filtrer({ statut: indicateur.cle })}
+                    />
+                ))}
+            </div>
 
             <div id="liste-reclamations">
                 <DataTable

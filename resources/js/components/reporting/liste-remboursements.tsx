@@ -3,7 +3,7 @@ import { Building, Building2, CircleDot, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
-import { BoutonFiltres, ChoixFiltre, TiroirFiltres, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
+import { ChoixFiltre, FiltresListe, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
 import { CelluleLogement } from '@/components/reporting/cellule-logement';
 import { nombre } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
@@ -120,8 +120,8 @@ const colonnes: DataTableColumn<LigneRemboursement>[] = [
     },
 ];
 
-/** Filtres rangés dans le tiroir (la recherche reste dans la barre de la liste). */
-const FILTRES_TIROIR = ['residence', 'batiment', 'etape'] as const;
+/** Filtres de `FiltresListe` (la recherche reste dans la barre de la liste). */
+const CLES_FILTRES = ['residence', 'batiment', 'etape'] as const;
 const VIDES: Filtres = { recherche: '', residence: '', batiment: '', etape: '' };
 
 /**
@@ -133,7 +133,6 @@ const VIDES: Filtres = { recherche: '', residence: '', batiment: '', etape: '' }
 export function ListeRemboursements({ remboursements, campagne }: { remboursements: RemboursementsProps; campagne: string }) {
     const { liste, filtres, options, exports } = remboursements;
     const [recherche, setRecherche] = useState(filtres.recherche);
-    const [tiroir, setTiroir] = useState(false);
     const premierRendu = useRef(true);
 
     useEffect(() => setRecherche(filtres.recherche), [filtres.recherche]);
@@ -164,72 +163,64 @@ export function ListeRemboursements({ remboursements, campagne }: { remboursemen
     }
 
     const actifs = (Object.keys(VIDES) as (keyof Filtres)[]).some((cle) => (filtres[cle] ?? '') !== '');
-    const nombreFiltres = FILTRES_TIROIR.filter((cle) => filtres[cle] !== '').length;
+    const nombreFiltres = CLES_FILTRES.filter((cle) => filtres[cle] !== '').length;
     // Changer de cité remet le bâtiment à « Tous » (la liste des bâtiments suit la cité).
     const choisir = (cle: keyof Filtres) => (value: string) => appliquer({ [cle]: value, ...(cle === 'residence' ? { batiment: '' } : {}) });
     const plusieursCites = options.cites.length > 1;
 
     return (
-        <>
-            <DataTable
-                columns={colonnes}
-                data={liste}
-                rowKey={(ligne) => ligne.id}
-                emptyMessage={actifs ? 'Aucun remboursement ne correspond à ces filtres.' : 'Aucun remboursement de caution pour cette campagne.'}
-                toolbar={
-                    <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                        <div className="w-full sm:max-w-72">
-                            <Input
-                                type="search"
-                                value={recherche}
-                                onChange={(event) => setRecherche(event.target.value)}
-                                placeholder="Nom, matricule, référence…"
-                                aria-label="Rechercher un remboursement par nom, matricule, téléphone, référence du dossier ou du versement"
-                                icon={<Search />}
-                                className="h-10"
-                            />
-                        </div>
-                        <BoutonFiltres actifs={nombreFiltres} onClick={() => setTiroir(true)} />
-                        {actifs && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-10 self-start sm:self-auto"
-                                onClick={() => {
-                                    setRecherche('');
-                                    appliquer(VIDES);
-                                }}
-                            >
-                                <X className="size-4" aria-hidden />
-                                Réinitialiser
-                            </Button>
-                        )}
-                        <div className="sm:ml-auto">
-                            <MenuExport exports={exports} vide={liste.total === 0} />
-                        </div>
+        <DataTable
+            columns={colonnes}
+            data={liste}
+            rowKey={(ligne) => ligne.id}
+            emptyMessage={actifs ? 'Aucun remboursement ne correspond à ces filtres.' : 'Aucun remboursement de caution pour cette campagne.'}
+            toolbar={
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="w-full sm:max-w-72">
+                        <Input
+                            type="search"
+                            value={recherche}
+                            onChange={(event) => setRecherche(event.target.value)}
+                            placeholder="Nom, matricule, référence…"
+                            aria-label="Rechercher un remboursement par nom, matricule, téléphone, référence du dossier ou du versement"
+                            icon={<Search />}
+                            className="h-10"
+                        />
                     </div>
-                }
-            />
-
-            <TiroirFiltres
-                ouvert={tiroir}
-                onOpenChange={setTiroir}
-                sujet="Liste des remboursements"
-                actifs={nombreFiltres}
-                onEffacer={() => appliquer(Object.fromEntries(FILTRES_TIROIR.map((cle) => [cle, ''])))}
-                voir={`Voir ${nombre.format(liste.total)} remboursement${liste.total > 1 ? 's' : ''}`}
-            >
-                {plusieursCites && (
-                    <ChoixFiltre id="filtre-rb-residence" valeur={filtres.residence} onChange={choisir('residence')} label="Cité" tous="Toutes les cités" options={options.cites} icone={Building2} />
-                )}
-                {/* Bâtiment : seulement une fois la cité choisie (ou d'emblée avec une seule cité). */}
-                {options.batiments.length > 0 ? (
-                    <ChoixFiltre id="filtre-rb-batiment" valeur={filtres.batiment} onChange={choisir('batiment')} label="Bâtiment" tous="Tous les bâtiments" options={options.batiments} icone={Building} />
-                ) : (
-                    plusieursCites && !filtres.residence && <p className="text-xs text-muted">Choisissez une cité pour filtrer par bâtiment.</p>
-                )}
-                <ChoixFiltre id="filtre-rb-etape" valeur={filtres.etape} onChange={choisir('etape')} label="Étape" tous="Toutes les étapes" options={options.etapes} icone={CircleDot} />
-            </TiroirFiltres>
-        </>
+                    <FiltresListe
+                        sujet="Liste des remboursements"
+                        actifs={nombreFiltres}
+                        onEffacer={() => appliquer(Object.fromEntries(CLES_FILTRES.map((cle) => [cle, ''])))}
+                        voir={`Voir ${nombre.format(liste.total)} remboursement${liste.total > 1 ? 's' : ''}`}
+                    >
+                        {plusieursCites && (
+                            <ChoixFiltre id="filtre-rb-residence" valeur={filtres.residence} onChange={choisir('residence')} label="Cité" tous="Toutes les cités" options={options.cites} icone={Building2} />
+                        )}
+                        {/* Bâtiment : seulement une fois la cité choisie (ou d'emblée avec une seule cité). */}
+                        {options.batiments.length > 0 && (
+                            <ChoixFiltre id="filtre-rb-batiment" valeur={filtres.batiment} onChange={choisir('batiment')} label="Bâtiment" tous="Tous les bâtiments" options={options.batiments} icone={Building} />
+                        )}
+                        <ChoixFiltre id="filtre-rb-etape" valeur={filtres.etape} onChange={choisir('etape')} label="Étape" tous="Toutes les étapes" options={options.etapes} icone={CircleDot} />
+                    </FiltresListe>
+                    {actifs && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-10 self-start sm:self-auto"
+                            onClick={() => {
+                                setRecherche('');
+                                appliquer(VIDES);
+                            }}
+                        >
+                            <X className="size-4" aria-hidden />
+                            Réinitialiser
+                        </Button>
+                    )}
+                    <div className="sm:ml-auto">
+                        <MenuExport exports={exports} vide={liste.total === 0} />
+                    </div>
+                </div>
+            }
+        />
     );
 }

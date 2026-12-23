@@ -10,11 +10,11 @@ import {
     FolderOpen,
     Gauge,
     History,
+    HourglassCog,
     Info,
     ListChecks,
     Loader2,
     MessageSquareWarning,
-    PenLine,
     Printer,
     Scale,
     ShieldAlert,
@@ -28,6 +28,7 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { StatutReclamationBadge, TraiterReclamationDialog, type Reclamation } from '@/components/reclamations/shared';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
@@ -438,9 +439,9 @@ function Documents({ documents }: { documents: Document[] }) {
                                     </span>
                                     <div className="min-w-0">
                                         <p className="font-medium text-gray-900">{document.type}</p>
-                                        <a href={document.url} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                                        <LienPdf href={document.url} titre={document.type} fichierDepose className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                                             <ExternalLink className="size-3.5" aria-hidden /> Ouvrir le document
-                                        </a>
+                                        </LienPdf>
                                     </div>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
@@ -509,7 +510,7 @@ function MotifsReclamation({ reclamations }: { reclamations: Reclamation[] }) {
                                 <StatutReclamationBadge statut={reclamation.statut} />
                                 {reclamation.url_traiter && (
                                     <Button variant="secondary" size="sm" onClick={() => setATraiter(reclamation)}>
-                                        <PenLine className="size-4" aria-hidden /> Traiter
+                                        <HourglassCog className="size-4" aria-hidden /> Traiter
                                     </Button>
                                 )}
                             </div>
@@ -687,7 +688,7 @@ function Profil({ etudiant, profil, documents }: { etudiant: Props['etudiant']; 
                 <Ligne terme="Filière">{valeur(etudes.filiere, 'Non renseignée')}</Ligne>
                 {etudes.bachelier ? (
                     <>
-                        <Ligne terme="Type de bac">{valeur(etudes.type_bac)}</Ligne>
+                        <Ligne terme="Type d’enseignement">{valeur(etudes.type_bac)}</Ligne>
                         <Ligne terme="Note au bac">
                             {etudes.note_bac !== null ? (
                                 <>

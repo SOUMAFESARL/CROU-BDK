@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { libelleLogement, StatutPaiementBadge } from '@/components/paiements/shared';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -79,9 +80,9 @@ export default function PaiementShow({ paiement, urls }: Props) {
                             </Link>
                         )}
                         {urls.recu && (
-                            <a href={urls.recu} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
+                            <LienPdf href={urls.recu} titre="Reçu de paiement" className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
                                 <Printer {...ICON} aria-hidden /> Imprimer le reçu
-                            </a>
+                            </LienPdf>
                         )}
                         {urls.valider && (
                             <Button size="sm" className="h-10 px-4" onClick={() => setConfirmation(true)}>

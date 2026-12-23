@@ -15,7 +15,7 @@
         ->take(2)
         ->map(fn ($mot) => mb_strtoupper(mb_substr($mot, 0, 1)))
         ->implode('');
-    $avatar = $adminUser ? ($adminUser->photo ?: asset('files/assets/images/avatar-4.jpg')) : null;
+    $avatar = $adminUser?->urlDeSaPhoto(); // sans photo : initiales
     $selecteurCite = app(\App\Services\AccesCitesAdministrateur::class)->selecteur($adminUser);
 
     // Fil d'Ariane de la barre du haut (écrans larges) : [libellé => lien|null].

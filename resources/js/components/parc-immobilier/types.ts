@@ -46,6 +46,8 @@ export type BatimentItem = Base & {
     localisation: string | null;
     niveaux: number;
     resume: Resume;
+    /** Faux tant que le bâtiment contient des chambres, même non configurées. */
+    supprimable: boolean;
 };
 
 export type ChambreItem = Base & {
@@ -104,6 +106,8 @@ export type ParcProps = {
         /** Export de la liste affichée (niveau et filtres en cours). */
         exports: { excel?: string; pdf?: string } | null;
         updateChambre: string | null;
+        /** Suppression des bâtiments ou des chambres cochés (cité ou bâtiment ouvert, avec le droit de supprimer). */
+        destroySelection: string | null;
         create: Partial<Record<Niveau, string>>;
     };
 };

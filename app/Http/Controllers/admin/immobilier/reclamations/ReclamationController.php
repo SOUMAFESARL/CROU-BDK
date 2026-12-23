@@ -86,7 +86,6 @@ class ReclamationController extends Controller
             'campagnes' => $this->campagnes(Reclamation::query()->distinct()->pluck('campagne_id')->all()),
             'urls' => [
                 'index' => route(self::ROUTE.'liste'),
-                'accueil' => route(self::ROUTE.'index'),
             ],
         ]);
     }
@@ -128,7 +127,6 @@ class ReclamationController extends Controller
             ]),
             'campagnes' => $this->campagnes(),
             'urls' => [
-                'index' => route(self::ROUTE.'index'),
                 'store' => route(self::ROUTE.'periodes.store'),
             ],
         ]);

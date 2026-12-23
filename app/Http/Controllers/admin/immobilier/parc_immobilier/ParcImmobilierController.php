@@ -166,6 +166,14 @@ class ParcImmobilierController extends Controller
                 'hebergement' => route('admin.hebergement.index'),
                 'exports' => $exports ?: null,
                 'updateChambre' => $can['updateChambre'] ? route('admin.hebergement.parc-immobilier.updateChambre') : null,
+                // Suppression des éléments cochés : bâtiments de la cité ouverte ou chambres du bâtiment ouvert.
+                'destroySelection' => match (true) {
+                    $niveau === 'batiment' && $access->allows($admin, 'admin.hebergement.parc-immobilier.destroyBatiments')
+                        => route('admin.hebergement.parc-immobilier.destroyBatiments', $cite->getKey()),
+                    $niveau === 'chambre' && $access->allows($admin, 'admin.hebergement.parc-immobilier.destroyChambres')
+                        => route('admin.hebergement.parc-immobilier.destroyChambres', $batiment->getKey()),
+                    default => null,
+                },
                 'create' => array_filter([
                     'cite' => $createUrl('cite'),
                     'batiment' => $createUrl('batiment'),
@@ -484,8 +492,10 @@ class ParcImmobilierController extends Controller
         $batiments = $this->queryBatiments($cite, $search, $statut)->paginate(10)->withQueryString();
 
         [$agregats, $niveauxParBatiment] = $this->indicateursBatiments($batiments->getCollection()->modelKeys());
+        // Toutes les chambres, même non configurées : un bâtiment qui en contient ne peut pas être supprimé.
+        $avecChambres = Chambre::whereIn('batiment_id', $batiments->getCollection()->modelKeys())->distinct()->pluck('batiment_id')->flip();
 
-        return $batiments->through(function (Batiment $batiment) use ($cite, $agregats, $niveauxParBatiment, $can) {
+        return $batiments->through(function (Batiment $batiment) use ($cite, $agregats, $niveauxParBatiment, $avecChambres, $can) {
             $niveaux = (int) ($niveauxParBatiment[$batiment->id_batiment] ?? 0);
 
             return [
@@ -500,6 +510,7 @@ class ParcImmobilierController extends Controller
                 'localisation' => $cite->adresse ?: null,
                 'niveaux' => $niveaux ?: (int) $batiment->total_etages,
                 'resume' => $agregats->get($batiment->id_batiment, self::AGREGAT_VIDE),
+                'supprimable' => ! $avecChambres->has($batiment->id_batiment),
                 'urls' => $this->urlsElement('batiment', $batiment->id_batiment, $can),
             ];
         });
@@ -2590,6 +2601,117 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
         });
     }
 
+    /**
+     * Supprime les chambres cochées d'un bâtiment. Une chambre occupée ou réservée est gardée et signalée,
+     * sans empêcher la suppression des autres.
+     */
+    public function destroyChambres(Request $request, Batiment $batiment)
+    {
+        $ids = $this->idsCoches($request, 'chambres', 'Cochez au moins une chambre.');
+
+        [$supprimees, $gardees] = $this->supprimerElements(
+            Chambre::where('batiment_id', $batiment->getKey())->whereIn('id_chambre', $ids)->orderBy('numero_chambre')->orderBy('id_chambre'),
+            'numero_chambre',
+            function (Chambre $chambre): bool {
+                app(ChambreEtatService::class)->verifierChambreLibre($chambre, 'statut');
+
+                return ! $this->marqueeOccupee($chambre);
+            },
+        );
+
+        return $this->reponseSuppression(
+            $supprimees > 1 ? "{$supprimees} chambres supprimées." : '1 chambre supprimée.',
+            $supprimees,
+            $gardees,
+            'Non supprimées, car occupées ou réservées : ',
+            'Aucune des chambres cochées n’existe encore dans ce bâtiment.',
+        );
+    }
+
+    /** Supprime les bâtiments cochés d'une cité. Un bâtiment qui contient encore des chambres est gardé et signalé. */
+    public function destroyBatiments(Request $request, Cite $cite)
+    {
+        $ids = $this->idsCoches($request, 'batiments', 'Cochez au moins un bâtiment.');
+
+        [$supprimes, $gardes] = $this->supprimerElements(
+            Batiment::where('cite_id', $cite->getKey())->whereIn('id_batiment', $ids)->orderBy('name')->orderBy('id_batiment'),
+            'name',
+            function (Batiment $batiment): bool {
+                $this->verifierBatimentLibre($batiment, 'statut');
+
+                return ! Chambre::where('batiment_id', $batiment->getKey())->exists();
+            },
+        );
+
+        return $this->reponseSuppression(
+            $supprimes > 1 ? "{$supprimes} bâtiments supprimés." : '1 bâtiment supprimé.',
+            $supprimes,
+            $gardes,
+            'Non supprimés, car ils contiennent encore des chambres : ',
+            'Aucun des bâtiments cochés n’existe encore dans cette cité.',
+        );
+    }
+
+    /** Identifiants cochés envoyés par la liste. */
+    private function idsCoches(Request $request, string $champ, string $messageVide): array
+    {
+        return $request->validate([
+            $champ => ['required', 'array', 'min:1', 'max:1000'],
+            "{$champ}.*" => ['string', 'distinct'],
+        ], ["{$champ}.required" => $messageVide])[$champ];
+    }
+
+    /**
+     * Supprime les éléments de la requête acceptés par `$supprimable` (false ou ValidationException : élément gardé).
+     *
+     * @return array{0: int, 1: array<int, string>} nombre supprimé, noms des éléments gardés
+     */
+    private function supprimerElements(\Illuminate\Database\Eloquent\Builder $query, string $nom, callable $supprimable): array
+    {
+        return DB::transaction(function () use ($query, $nom, $supprimable) {
+            $supprimes = 0;
+            $gardes = [];
+
+            foreach ($query->lockForUpdate()->get() as $element) {
+                try {
+                    $ok = $supprimable($element);
+                } catch (\Illuminate\Validation\ValidationException) {
+                    $ok = false;
+                }
+
+                if ($ok) {
+                    $element->delete();
+                    $supprimes++;
+                } else {
+                    $gardes[] = (string) $element->{$nom};
+                }
+            }
+
+            return [$supprimes, $gardes];
+        });
+    }
+
+    private function reponseSuppression(string $succes, int $supprimes, array $gardes, string $refus, string $introuvable)
+    {
+        $reponse = back();
+        if ($supprimes > 0) {
+            $reponse->with('success', $succes);
+        }
+        if ($gardes !== []) {
+            $reponse->with('error', $refus.implode(', ', $gardes).'.');
+        } elseif ($supprimes === 0) {
+            $reponse->with('error', $introuvable);
+        }
+
+        return $reponse;
+    }
+
+    /** Anciens champs d'occupation, contrôlés en plus des attributions en cours. */
+    private function marqueeOccupee(Chambre $chambre): bool
+    {
+        return $chambre->statut === 'occupée' || $chambre->lits_disponibles < $chambre->lits_total;
+    }
+
     private function destroyChambre($id)
     {
         return DB::transaction(function () use ($id) {
@@ -2597,7 +2719,7 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
             app(ChambreEtatService::class)->verifierChambreLibre($chambre, 'statut');
 
             // Vérifier si la chambre est occupée
-            if ($chambre->statut === 'occupée' || $chambre->lits_disponibles < $chambre->lits_total) {
+            if ($this->marqueeOccupee($chambre)) {
                 return back()->with('error',
                     'Impossible de supprimer cette chambre car elle est occupée. ' .
                     'Veuillez d\'abord libérer la chambre.');

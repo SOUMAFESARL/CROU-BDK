@@ -188,7 +188,7 @@ class EtudiantDemandes
             'refuse' => 'Votre dossier n’a pas été retenu. Le motif figure dans l’historique.',
             'annule' => 'Ce dossier a été annulé.',
             'expire' => 'Le délai de ce dossier est expiré.',
-            'cloture' => 'Ce dossier est clôturé.',
+            'cloture' => 'Vous êtes ancien résident : ce dossier est terminé.',
             default => null,
         };
     }

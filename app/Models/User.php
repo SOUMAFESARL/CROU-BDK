@@ -126,6 +126,22 @@ class User extends Authenticatable
     }
 
     /**
+     * Adresse de la photo pour l'utilisateur connecté lui-même (`admin.profile.photo` ne sert que la sienne) ;
+     * null sans photo. Le paramètre `v` change avec le fichier, pour ne pas garder l'ancienne photo en cache.
+     */
+    public function urlDeSaPhoto(): ?string
+    {
+        if (! $this->photo) {
+            return null;
+        }
+
+        // Anciennes photos : adresse complète enregistrée par `upload()`.
+        return Str::startsWith($this->photo, ['http://', 'https://'])
+            ? $this->photo
+            : route('admin.profile.photo', ['v' => substr(md5($this->photo), 0, 8)]);
+    }
+
+    /**
      * Nom court affiché dans la barre du haut : « NOM Prénom ».
      * `name` contient « Nom Prénom1 Prénom2… » : nom en majuscules,
      * seul le premier prénom est gardé (initiale en majuscule, reste en minuscules).

@@ -5,6 +5,7 @@ import type { VariantProps } from 'class-variance-authority';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge, type badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -48,6 +49,8 @@ type ActivityLogsIndexProps = {
     profils: Record<string, string>;
     actions: Record<Action, string>;
     canViewAll: boolean;
+    /** Au-delà, l'impression est refusée : affiner les filtres. */
+    limiteImpression: number;
 };
 
 type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>['variant']>;
@@ -72,7 +75,7 @@ const initiales = (name: string) =>
         .join('')
         .toUpperCase() || 'A';
 
-export default function ActivityLogsIndex({ logs, filters, profils, actions, canViewAll }: ActivityLogsIndexProps) {
+export default function ActivityLogsIndex({ logs, filters, profils, actions, canViewAll, limiteImpression }: ActivityLogsIndexProps) {
     const { errors } = usePage<SharedProps>().props;
     const filtered = Object.values(filters).some((value) => value !== '');
     const [recherche, setRecherche] = useState(filters.q);
@@ -164,19 +167,25 @@ export default function ActivityLogsIndex({ logs, filters, profils, actions, can
                     <h1 className="page-title text-xl font-medium text-gray-900">{canViewAll ? 'Activités de tous les utilisateurs' : 'Mes activités'}</h1>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="outline" size="sm" className="h-10 px-4" disabled={logs.total === 0}>
+                            <Button variant="secondary" size="sm" className="h-10 px-4" disabled={logs.total === 0}>
                                 <Download {...ICON} aria-hidden />
                                 Exporter
                                 <ChevronDown {...ICON} aria-hidden />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-48">
-                            <DropdownMenuItem asChild className="cursor-pointer">
-                                <a href={exportUrl('impression')} target="_blank" rel="noopener">
-                                    <Printer aria-hidden />
-                                    Imprimer
-                                </a>
-                            </DropdownMenuItem>
+                            {logs.total <= limiteImpression ? (
+                                <DropdownMenuItem asChild className="cursor-pointer">
+                                    <LienPdf href={exportUrl('impression')} titre="Journal d'activité">
+                                        <Printer aria-hidden />
+                                        Imprimer (PDF)
+                                    </LienPdf>
+                                </DropdownMenuItem>
+                            ) : (
+                                <DropdownMenuItem disabled>
+                                    <Printer aria-hidden /> PDF : {limiteImpression} activités au plus
+                                </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem asChild className="cursor-pointer">
                                 <a href={exportUrl('export')} download>
                                     <FileSpreadsheet aria-hidden />

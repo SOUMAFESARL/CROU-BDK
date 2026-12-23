@@ -266,11 +266,11 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
                                         setOnglet(k.cle === 'cloturee' ? 'historique' : 'demandes');
                                     }}
                                     className={cn(
-                                        'cursor-pointer rounded-md text-left transition-shadow focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
+                                        'group cursor-pointer rounded-md text-left transition-shadow focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
                                         actif ? 'ring-2 ring-primary ring-offset-2' : 'hover:shadow-sm',
                                     )}
                                 >
-                                    <StatCard tone={k.tone} label={k.label} value={nombre(k.valeur)} extra={k.extra} highlight={k.highlight} />
+                                    <StatCard tone={k.tone} label={k.label} value={nombre(k.valeur)} extra={k.extra} highlight={k.highlight} fleche />
                                 </button>
                             );
                         })}

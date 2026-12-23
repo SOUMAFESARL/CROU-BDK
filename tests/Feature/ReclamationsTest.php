@@ -227,7 +227,7 @@ class ReclamationsTest extends \Tests\Support\DossierTestCase
         $this->assertSame(['numero'], array_keys($ligne['demande']));
         $this->assertNotEmpty($ligne['demande']['numero']);
         $this->assertSame(route('admin.hebergement.campagnes_admission.show', ['id' => 'student', 'origine' => 'reclamations']), $ligne['url_dossier']);
-        $this->assertSame(route(self::ROUTE.'index'), $props['urls']['accueil']);
+        $this->assertArrayNotHasKey('accueil', $props['urls']);
 
         $this->assertSame(0, $this->page(route(self::ROUTE.'liste', ['q' => 'inconnu']))['props']['reclamations']['total']);
         $this->assertSame(0, $this->page(route(self::ROUTE.'liste', ['type' => 'readmission']))['props']['reclamations']['total']);

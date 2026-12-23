@@ -1,6 +1,6 @@
 import { Link, router } from '@inertiajs/react';
-import { ArrowLeft, CalendarClock, KeyRound, Mail, Pencil, Phone, Power, PowerOff, ShieldCheck, User, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { ArrowLeft, CalendarClock, KeyRound, Mail, Pencil, Phone, Power, PowerOff, ShieldCheck, User } from 'lucide-react';
+import { useState } from 'react';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { PageHeader } from '@/components/ui/page-header';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { DetailItem } from '@/components/users/detail-item';
 import { cn } from '@/lib/utils';
 
 type Statut = 'active' | 'inactive';
@@ -53,20 +54,6 @@ const formatTelephone = (value: string) => (value.replace(/\D/g, '').match(/.{1,
 
 const formatDate = (value: string | null) =>
     value ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(value)) : null;
-
-function DetailItem({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
-    return (
-        <div className="flex items-start gap-3 rounded-brand border bg-gray-50/60 p-4">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-brand bg-white text-primary ring-1 ring-gray-200" aria-hidden>
-                <Icon className="size-[18px]" strokeWidth={1.25} />
-            </span>
-            <div className="min-w-0">
-                <dt className="text-xs text-muted">{label}</dt>
-                <dd className="mt-0.5 text-sm font-medium break-words text-gray-900">{children}</dd>
-            </div>
-        </div>
-    );
-}
 
 const empty = <span className="font-normal text-muted">Non renseigné</span>;
 

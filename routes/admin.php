@@ -74,6 +74,10 @@ Route::prefix('list')->group(function () {
 Route::middleware(['admin'])->group(function () {
     Route::get('/mon-profil', [\App\Http\Controllers\admin\users\ProfileController::class, 'show'])->name('profile.show');
     Route::put('/mon-profil/mot-de-passe', [\App\Http\Controllers\admin\users\ProfileController::class, 'updatePassword'])->middleware('throttle:6,1')->name('profile.password');
+    // Photo de l'utilisateur connecté (fichier privé, servi par le contrôleur).
+    Route::get('/mon-profil/photo', [\App\Http\Controllers\admin\users\ProfileController::class, 'photo'])->name('profile.photo');
+    Route::post('/mon-profil/photo', [\App\Http\Controllers\admin\users\ProfileController::class, 'updatePhoto'])->middleware('throttle:20,1')->name('profile.photo.update');
+    Route::delete('/mon-profil/photo', [\App\Http\Controllers\admin\users\ProfileController::class, 'destroyPhoto'])->name('profile.photo.destroy');
     // Cité affichée dans la barre du haut (utilisateur qui voit au moins deux cités).
     Route::post('/cite-active', [\App\Http\Controllers\admin\CiteActiveController::class, 'update'])->name('cite-active.update');
 
@@ -197,6 +201,9 @@ Route::middleware(['admin'])->group(function () {
             Route::delete('/destroy/{type}/{code}', 'destroy')
                 ->name('destroy')
                 ->where('type', 'campus|cite|batiment|chambre');
+            // Bâtiments cochés d'une cité, chambres cochées d'un bâtiment.
+            Route::delete('/cites/{cite}/batiments', 'destroyBatiments')->name('destroyBatiments');
+            Route::delete('/batiments/{batiment}/chambres', 'destroyChambres')->name('destroyChambres');
             Route::post('/toggle-status/{type}/{code}', 'toggleStatus')
                 ->name('toggle-status')
                 ->where('type', 'cite|batiment|chambre');

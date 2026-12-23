@@ -5,9 +5,11 @@ import {
     ChevronDown,
     ChevronRight,
     LayoutGrid,
+    ListChecks,
     Plus,
     Rows3,
     Search,
+    Trash2,
     X,
     type LucideIcon,
 } from 'lucide-react';
@@ -61,6 +63,7 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -131,6 +134,12 @@ export default function ParcImmobilierIndex({
     const [aDesactiver, setADesactiver] = useState<ParcItem | null>(null);
     const [aSupprimer, setASupprimer] = useState<ParcItem | null>(null);
     const [indicateur, setIndicateur] = useState<Indicateur | null>(null);
+    // Bâtiments ou chambres cochés pour une suppression groupée ; conservés d'une page à l'autre et d'une vue à l'autre.
+    const [coches, setCoches] = useState<ParcItem[]>([]);
+    const idsCoches = coches.map((item) => item.id);
+    const [modeSelection, setModeSelection] = useState(false);
+    const [confirmerLot, setConfirmerLot] = useState(false);
+    const [suppression, setSuppression] = useState(false);
     const premierRendu = useRef(true);
 
     // Paramètres qui situent la page (cité ou bâtiment ouvert), conservés par la recherche et les filtres.
@@ -142,6 +151,43 @@ export default function ParcImmobilierIndex({
               : {};
 
     useEffect(() => setSearch(filters.q), [filters.q, niveau]);
+
+    // Autre cité ou autre bâtiment : la sélection repart de zéro. Même bâtiment : seules les chambres encore libres restent cochées.
+    useEffect(() => {
+        setCoches([]);
+        setModeSelection(false);
+    }, [niveau, contexte.cite?.id, contexte.batiment?.id]);
+    useEffect(() => {
+        if (niveau === 'chambre') setCoches((courants) => plan.filter((c) => motifBlocage(c) === null && courants.some(({ id }) => id === c.id)));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [plan]);
+
+    const basculerSelection = (elements: ParcItem[], coche: boolean) =>
+        setCoches((courants) => {
+            const autres = courants.filter(({ id }) => !elements.some((element) => element.id === id));
+            return coche ? [...autres, ...elements] : autres;
+        });
+
+    function quitterSelection() {
+        setCoches([]);
+        setModeSelection(false);
+    }
+
+    function supprimerCoches() {
+        if (!urls.destroySelection || suppression) return;
+        router.delete(urls.destroySelection, {
+            data: { [niveau === 'chambre' ? 'chambres' : 'batiments']: idsCoches },
+            preserveScroll: true,
+            preserveState: true,
+            onStart: () => setSuppression(true),
+            onSuccess: quitterSelection,
+            onError: (erreurs) => Object.values(erreurs).forEach((message) => toast.error(message)),
+            onFinish: () => {
+                setSuppression(false);
+                setConfirmerLot(false);
+            },
+        });
+    }
 
     // Recherche côté serveur 350 ms après la dernière frappe (retour en page 1).
     useEffect(() => {
@@ -280,6 +326,18 @@ export default function ParcImmobilierIndex({
                 </Button>
             )}
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                {niveau === 'chambre' && vue === 'plan' && urls.destroySelection && plan.length > 0 && (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className={cn('h-10 px-4 font-medium', modeSelection && 'border-primary bg-soft text-primary')}
+                        aria-pressed={modeSelection}
+                        onClick={() => (modeSelection ? quitterSelection() : setModeSelection(true))}
+                    >
+                        <ListChecks {...ICON} aria-hidden />
+                        Sélectionner
+                    </Button>
+                )}
                 {urls.exports && <MenuExport exports={urls.exports} vide={items.total === 0} />}
                 <ChoixVue
                     valeur={vue}
@@ -310,18 +368,54 @@ export default function ParcImmobilierIndex({
                     </>
                 )}
                 <div className={cn('px-4 py-3', niveau !== 'cite' && 'border-t')}>{barreOutils}</div>
+                {urls.destroySelection && (coches.length > 0 || (modeSelection && niveau === 'chambre' && vue === 'plan')) && (
+                    <div className="flex flex-wrap items-center gap-2 border-t bg-soft px-4 py-3">
+                        <p role="status" className="text-sm text-gray-900">
+                            {coches.length === 0
+                                ? 'Cliquez sur les chambres à supprimer. Une chambre occupée ne peut pas être cochée.'
+                                : niveau === 'chambre'
+                                  ? `${pluriel(coches.length, 'chambre')} ${coches.length > 1 ? 'cochées' : 'cochée'}`
+                                  : `${pluriel(coches.length, 'bâtiment')} ${coches.length > 1 ? 'cochés' : 'coché'}`}
+                        </p>
+                        <div className="ml-auto flex gap-2">
+                            <Button variant="outline" size="sm" className="h-10" onClick={quitterSelection}>
+                                Annuler
+                            </Button>
+                            <Button
+                                size="sm"
+                                className="h-10 bg-red-600 hover:bg-red-700"
+                                disabled={coches.length === 0}
+                                onClick={() => setConfirmerLot(true)}
+                            >
+                                <Trash2 {...ICON} aria-hidden />
+                                Supprimer
+                            </Button>
+                        </div>
+                    </div>
+                )}
             </section>
 
             <div className="mt-4">
                 {vue === 'plan' && niveau === 'chambre' ? (
                     <div className="rounded-brand border bg-white">
-                        <RoomPlan chambres={plan} etat={filters.etat} search={search} onSelect={setDetails} />
+                        <RoomPlan
+                            chambres={plan}
+                            etat={filters.etat}
+                            search={search}
+                            onSelect={setDetails}
+                            selection={modeSelection || coches.length > 0 ? { ids: idsCoches, cochable: (c) => motifBlocage(c) === null, basculer: basculerSelection } : null}
+                        />
                     </div>
                 ) : vue === 'cartes' && niveau !== 'chambre' ? (
-                    <Cartes items={items as Paginated<CiteItem | BatimentItem>} actions={actions} vide={messageVide(niveau, filtresActifs)} />
+                    <Cartes items={items as Paginated<CiteItem | BatimentItem>} actions={actions} vide={messageVide(niveau, filtresActifs)} selection={urls.destroySelection ? { ids: idsCoches, basculer: basculerSelection } : null} />
                 ) : (
                     <DataTable
-                        columns={colonnes(niveau, actions)}
+                        columns={[
+                            ...(urls.destroySelection
+                                ? [colonneSelection(items.data, idsCoches, basculerSelection)]
+                                : []),
+                            ...colonnes(niveau, actions),
+                        ]}
                         data={items}
                         rowKey={(item) => item.id}
                         emptyMessage={messageVide(niveau, filtresActifs)}
@@ -414,8 +508,64 @@ export default function ParcImmobilierIndex({
                     }
                 }}
             />
+
+            <Confirmation
+                ouvert={confirmerLot}
+                onClose={() => !suppression && setConfirmerLot(false)}
+                titre={`Supprimer ${pluriel(coches.length, niveau === 'chambre' ? 'chambre' : 'bâtiment')} ?`}
+                description={`${resumeNoms(coches)}. Cette suppression est définitive. ${niveau === 'chambre' ? 'Une chambre occupée ou réservée ne sera pas supprimée.' : 'Un bâtiment qui contient encore des chambres ne sera pas supprimé.'}`}
+                action="Supprimer"
+                enCours={suppression}
+                onConfirm={supprimerCoches}
+            />
         </AdminLayout>
     );
+}
+
+/** Raison pour laquelle un élément ne peut pas être coché, null s'il peut l'être (le serveur refuse aussi les places réservées). */
+function motifBlocage(item: ParcItem): string | null {
+    if (item.type === 'chambre') return item.etudiants.length > 0 ? 'Chambre occupée, non supprimable' : null;
+    if (item.type === 'batiment') return item.supprimable ? null : 'Contient des chambres : supprimez-les d’abord';
+    return null;
+}
+
+/** Noms des éléments à supprimer, limités aux 15 premiers. */
+function resumeNoms(elements: ParcItem[]): string {
+    const noms = elements.map((element) => element.name).sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+    const reste = noms.length - 15;
+    return `${noms.slice(0, 15).join(', ')}${reste > 0 ? ` et ${reste} de plus` : ''}`;
+}
+
+/** Cases à cocher du tableau ; celle de l'en-tête porte sur les éléments supprimables de la page. */
+function colonneSelection(elements: ParcItem[], ids: string[], basculer: (elements: ParcItem[], coche: boolean) => void): DataTableColumn<ParcItem> {
+    const cochables = elements.filter((element) => motifBlocage(element) === null);
+    const nombreCoches = cochables.filter(({ id }) => ids.includes(id)).length;
+
+    return {
+        key: 'selection',
+        headClassName: 'w-10',
+        header: (
+            <Checkbox
+                aria-label="Tout cocher sur la page"
+                disabled={cochables.length === 0}
+                checked={nombreCoches === 0 ? false : nombreCoches === cochables.length ? true : 'indeterminate'}
+                onCheckedChange={(coche) => basculer(cochables, coche === true)}
+            />
+        ),
+        cell: (item) => {
+            const motif = motifBlocage(item);
+            return (
+                <span title={motif ?? undefined} className="inline-flex">
+                    <Checkbox
+                        aria-label={`Cocher ${item.name}${motif ? ` (${motif})` : ''}`}
+                        disabled={motif !== null}
+                        checked={ids.includes(item.id)}
+                        onCheckedChange={(coche) => basculer([item], coche === true)}
+                    />
+                </span>
+            );
+        },
+    };
 }
 
 function messageVide(niveau: Niveau, filtres: boolean): string {
@@ -574,7 +724,17 @@ function ChoixVue({
     );
 }
 
-function Cartes({ items, actions, vide }: { items: Paginated<CiteItem | BatimentItem>; actions: ParcActions; vide: string }) {
+function Cartes({
+    items,
+    actions,
+    vide,
+    selection,
+}: {
+    items: Paginated<CiteItem | BatimentItem>;
+    actions: ParcActions;
+    vide: string;
+    selection: { ids: string[]; basculer: (elements: ParcItem[], coche: boolean) => void } | null;
+}) {
     if (items.data.length === 0) {
         return <p className="rounded-brand border border-dashed bg-white py-16 text-center text-sm text-muted">{vide}</p>;
     }
@@ -583,7 +743,18 @@ function Cartes({ items, actions, vide }: { items: Paginated<CiteItem | Batiment
         <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                 {items.data.map((item) => (
-                    <EntityCard key={item.id} item={item} actions={actions} />
+                    <EntityCard
+                        key={item.id}
+                        item={item}
+                        actions={actions}
+                        selection={
+                            selection && {
+                                cochee: selection.ids.includes(item.id),
+                                motif: motifBlocage(item),
+                                onChange: (coche) => selection.basculer([item], coche),
+                            }
+                        }
+                    />
                 ))}
             </div>
             {items.last_page > 1 && (
@@ -704,6 +875,7 @@ function Confirmation({
     titre,
     description,
     action,
+    enCours = false,
     onConfirm,
 }: {
     ouvert: boolean;
@@ -711,6 +883,7 @@ function Confirmation({
     titre: string;
     description: string;
     action: string;
+    enCours?: boolean;
     onConfirm: () => void;
 }) {
     return (
@@ -730,6 +903,7 @@ function Confirmation({
                         <Button
                             size="sm"
                             className="h-10 bg-red-600 hover:bg-red-700"
+                            disabled={enCours}
                             onClick={(event) => {
                                 event.preventDefault();
                                 onConfirm();

@@ -128,7 +128,7 @@ class FicheDemandeService
         return $this->lignes([
             'Matricule universitaire' => $etudiant->matricule,
             'Numéro de table au bac' => $demande->num_table_bac,
-            'Type de baccalauréat' => $bachelier ? TypeBac::libelle($demande->type_bac) : null,
+            'Type d’enseignement' => $bachelier ? TypeBac::libelle($demande->type_bac) : null,
             'Ville d’obtention du bac' => $demande->ville_bac,
             'Niveau précédent' => $precedent?->name,
             'Niveau actuel' => $demande->niveauEtudiantActuel?->name,

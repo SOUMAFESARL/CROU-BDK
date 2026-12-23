@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { CalendarOff, ChevronDown, Download, Eye, FileSpreadsheet, FileText, PenLine, Printer, Search, Trash2, X } from 'lucide-react';
+import { CalendarOff, ChevronDown, Download, Eye, FileSpreadsheet, FileText, HourglassCog, Printer, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AbsenceDetailsSheet } from '@/components/absences/details-sheet';
 import { SupprimerAbsenceDialog } from '@/components/absences/supprimer-dialog';
@@ -9,6 +9,7 @@ import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -141,7 +142,7 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
                 <RowActions>
                     <RowAction label="Voir les détails" icon={Eye} tone="view" onClick={() => setDetail(a)} />
                     <RowAction label="Voir la fiche PDF" icon={FileText} onClick={() => setApercu(a)} />
-                    {a.urls.traiter && <RowAction label="Accorder ou rejeter" icon={PenLine} tone="edit" onClick={() => setATraiter(a)} />}
+                    {a.urls.traiter && <RowAction label="Accorder ou rejeter" icon={HourglassCog} tone="edit" onClick={() => setATraiter(a)} />}
                     {a.urls.supprimer && <RowAction label="Supprimer la demande" icon={Trash2} tone="danger" onClick={() => setASupprimer(a)} />}
                 </RowActions>
             ),
@@ -211,7 +212,7 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
                             {urls.export && (
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
-                                        <Button variant="outline" size="sm" className="h-10 px-4 sm:ml-auto">
+                                        <Button variant="secondary" size="sm" className="h-10 px-4 sm:ml-auto">
                                             <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                         </Button>
                                     </DropdownMenuTrigger>
@@ -222,9 +223,9 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
                                             </a>
                                         </DropdownMenuItem>
                                         <DropdownMenuItem asChild className="cursor-pointer">
-                                            <a href={urls.export.pdf} target="_blank" rel="noopener">
+                                            <LienPdf href={urls.export.pdf} titre="Liste des absences">
                                                 <Printer aria-hidden /> Imprimer / PDF
-                                            </a>
+                                            </LienPdf>
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>

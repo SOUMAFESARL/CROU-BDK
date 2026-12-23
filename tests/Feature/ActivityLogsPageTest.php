@@ -95,10 +95,41 @@ class ActivityLogsPageTest extends TestCase
         $this->assertStringContainsString('Agent &lt;A&gt;', $sheet);
         $this->assertStringNotContainsString('Modification', $sheet);
 
-        $view = app(ActivityLogController::class)->print($this->journalRequest(['action' => 'update']));
-        $this->assertCount(2, $view->getData()['logs']);
-        $this->assertSame(['Action' => 'Modification'], $view->getData()['criteria']);
-        $this->assertStringContainsString('window.print()', $view->render());
+        $donnees = null;
+        \Illuminate\Support\Facades\View::composer('pdf.liste-provisoire', function ($vue) use (&$donnees) {
+            $donnees = $vue->getData();
+        });
+        $pdf = app(ActivityLogController::class)->print($this->journalRequest(['action' => 'update']));
+        $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
+        $this->assertStringStartsWith('inline', $pdf->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+        $this->assertCount(2, $donnees['lignes']);
+        $this->assertSame('Action : Modification', $donnees['precisions']);
+
+        $fichier = app(ActivityLogController::class)->print($this->journalRequest(['action' => 'update', 'telecharger' => '1']));
+        $this->assertStringStartsWith('attachment', $fichier->headers->get('Content-Disposition'));
+    }
+
+    public function test_l_impression_est_decoupee_en_pages_a4_sans_page_debordante(): void
+    {
+        foreach (range(1, 90) as $i) {
+            ActivityLog::create([
+                'actor_type' => 'admin', 'actor_id' => 'a', 'actor_name' => 'Agent A', 'action' => 'update',
+                'description' => $i % 3 ? 'Modification d’une cité' : str_repeat('Modification d’une campagne très détaillée ', 5),
+                'method' => 'POST', 'url' => 'https://crou.test/admin', 'ip_address' => '127.0.0.1', 'status_code' => 302,
+            ]);
+        }
+        $pages = [];
+        \Illuminate\Support\Facades\View::composer('pdf.liste-provisoire', function ($vue) use (&$pages) {
+            $pages = $vue->getData()['pages'];
+        });
+
+        $contenu = app(ActivityLogController::class)->print($this->journalRequest([]))->getContent();
+
+        $this->assertGreaterThan(2, count($pages));
+        $this->assertSame(range(1, 90), array_column(array_merge(...$pages), 0));
+        // Autant de pages dans le PDF que de tableaux : aucun ne déborde sur une page supplémentaire.
+        $this->assertSame(count($pages), preg_match_all('~/Type /Page\b~', $contenu));
     }
 
     public function test_export_sans_resultat_est_refuse(): void

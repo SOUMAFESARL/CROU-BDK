@@ -2,7 +2,7 @@ import { Building2, CircleDot, Package, Search, Tags, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
-import { BoutonFiltres, ChoixFiltre, TiroirFiltres } from '@/components/data-table/tiroir-filtres';
+import { ChoixFiltre, FiltresListe } from '@/components/data-table/tiroir-filtres';
 import { nombre, type ReportTable } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -71,7 +71,6 @@ export function ListeInventaire({ table, exports }: Props) {
     const [recherche, setRecherche] = useState('');
     const [type, setType] = useState('');
     const [etat, setEtat] = useState('');
-    const [tiroir, setTiroir] = useState(false);
     const terme = sansAccents(recherche.trim());
     const lignes = useMemo(
         () =>
@@ -106,47 +105,43 @@ export function ListeInventaire({ table, exports }: Props) {
     ];
 
     return (
-        <>
-            <DataTable
-                columns={colonnes}
-                data={donnees}
-                rowKey={(ligne) => ligne.id}
-                visibleRows={LIGNES_VISIBLES}
-                emptyMessage={filtres || terme ? 'Aucun équipement ne correspond à ces filtres.' : 'Aucun équipement enregistré.'}
-                toolbar={
-                    <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                        <div className="w-full sm:max-w-72">
-                            <Input type="search" value={recherche} onChange={(event) => setRecherche(event.target.value)} placeholder="Nom de l’équipement…" aria-label="Rechercher un équipement" icon={<Search />} className="h-10" />
-                        </div>
-                        <BoutonFiltres actifs={filtres} onClick={() => setTiroir(true)} />
-                        {(filtres > 0 || terme) && (
-                            <Reinitialiser
-                                onClick={() => {
-                                    setRecherche('');
-                                    effacer();
-                                }}
-                            />
-                        )}
-                        {exports && (
-                            <div className="sm:ml-auto">
-                                <MenuExport exports={avecFiltres(exports, { liste: 'inventaire', recherche: recherche.trim(), type, etat })} vide={lignes.length === 0} />
-                            </div>
-                        )}
+        <DataTable
+            columns={colonnes}
+            data={donnees}
+            rowKey={(ligne) => ligne.id}
+            visibleRows={LIGNES_VISIBLES}
+            emptyMessage={filtres || terme ? 'Aucun équipement ne correspond à ces filtres.' : 'Aucun équipement enregistré.'}
+            toolbar={
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="w-full sm:max-w-72">
+                        <Input type="search" value={recherche} onChange={(event) => setRecherche(event.target.value)} placeholder="Nom de l’équipement…" aria-label="Rechercher un équipement" icon={<Search />} className="h-10" />
                     </div>
-                }
-            />
-            <TiroirFiltres ouvert={tiroir} onOpenChange={setTiroir} sujet="Inventaire" actifs={filtres} onEffacer={effacer} voir={`Voir ${lignes.length} équipement${lignes.length > 1 ? 's' : ''}`}>
-                <ChoixFiltre id="filtre-type" valeur={type} onChange={setType} label="Type d’équipement" tous="Tous les types" options={valeurs(table, 1)} icone={Tags} />
-                <ChoixFiltre id="filtre-etat" valeur={etat} onChange={setEtat} label="État du stock" tous="Tous les états" options={ETATS} icone={CircleDot} />
-            </TiroirFiltres>
-        </>
+                    <FiltresListe sujet="Inventaire" actifs={filtres} onEffacer={effacer} voir={`Voir ${lignes.length} équipement${lignes.length > 1 ? 's' : ''}`}>
+                        <ChoixFiltre id="filtre-type" valeur={type} onChange={setType} label="Type d’équipement" tous="Tous les types" options={valeurs(table, 1)} icone={Tags} />
+                        <ChoixFiltre id="filtre-etat" valeur={etat} onChange={setEtat} label="État du stock" tous="Tous les états" options={ETATS} icone={CircleDot} />
+                    </FiltresListe>
+                    {(filtres > 0 || terme) && (
+                        <Reinitialiser
+                            onClick={() => {
+                                setRecherche('');
+                                effacer();
+                            }}
+                        />
+                    )}
+                    {exports && (
+                        <div className="sm:ml-auto">
+                            <MenuExport exports={avecFiltres(exports, { liste: 'inventaire', recherche: recherche.trim(), type, etat })} vide={lignes.length === 0} />
+                        </div>
+                    )}
+                </div>
+            }
+        />
     );
 }
 
 export function ListeAffectations({ table, exports }: Props) {
     const [cite, setCite] = useState('');
     const [equipement, setEquipement] = useState('');
-    const [tiroir, setTiroir] = useState(false);
     const lignes = useMemo(
         () => table.rows.filter((ligne) => (!cite || ligne[0] === cite) && (!equipement || ligne[1] === equipement)).map((cellules, index): Ligne => ({ id: `${cellules[0]}-${cellules[1]}-${index}`, cellules })),
         [table, cite, equipement],
@@ -175,30 +170,27 @@ export function ListeAffectations({ table, exports }: Props) {
     ];
 
     return (
-        <>
-            <DataTable
-                columns={colonnes}
-                data={donnees}
-                rowKey={(ligne) => ligne.id}
-                visibleRows={LIGNES_VISIBLES}
-                emptyMessage={filtres ? 'Aucun équipement ne correspond à ces filtres.' : 'Aucun matériel affecté aux cités.'}
-                toolbar={
-                    <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                        <BoutonFiltres actifs={filtres} onClick={() => setTiroir(true)} />
-                        {filtres > 0 && <Reinitialiser onClick={effacer} />}
-                        <p className="text-xs text-muted">Envois et retours cumulés depuis le début ; états du matériel encore sur place.</p>
-                        {exports && (
-                            <div className="sm:ml-auto">
-                                <MenuExport exports={avecFiltres(exports, { liste: 'affectations', residence: cite, equipement })} vide={lignes.length === 0} />
-                            </div>
-                        )}
-                    </div>
-                }
-            />
-            <TiroirFiltres ouvert={tiroir} onOpenChange={setTiroir} sujet="Équipements par cité" actifs={filtres} onEffacer={effacer} voir={`Voir ${lignes.length} ligne${lignes.length > 1 ? 's' : ''}`}>
-                <ChoixFiltre id="filtre-cite" valeur={cite} onChange={setCite} label="Cité" tous="Toutes les cités" options={valeurs(table, 0)} icone={Building2} />
-                <ChoixFiltre id="filtre-equipement" valeur={equipement} onChange={setEquipement} label="Équipement" tous="Tous les équipements" options={valeurs(table, 1)} icone={Package} />
-            </TiroirFiltres>
-        </>
+        <DataTable
+            columns={colonnes}
+            data={donnees}
+            rowKey={(ligne) => ligne.id}
+            visibleRows={LIGNES_VISIBLES}
+            emptyMessage={filtres ? 'Aucun équipement ne correspond à ces filtres.' : 'Aucun matériel affecté aux cités.'}
+            toolbar={
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    <FiltresListe sujet="Équipements par cité" actifs={filtres} onEffacer={effacer} voir={`Voir ${lignes.length} ligne${lignes.length > 1 ? 's' : ''}`}>
+                        <ChoixFiltre id="filtre-cite" valeur={cite} onChange={setCite} label="Cité" tous="Toutes les cités" options={valeurs(table, 0)} icone={Building2} />
+                        <ChoixFiltre id="filtre-equipement" valeur={equipement} onChange={setEquipement} label="Équipement" tous="Tous les équipements" options={valeurs(table, 1)} icone={Package} />
+                    </FiltresListe>
+                    {filtres > 0 && <Reinitialiser onClick={effacer} />}
+                    <p className="text-xs text-muted">Envois et retours cumulés depuis le début ; états du matériel encore sur place.</p>
+                    {exports && (
+                        <div className="sm:ml-auto">
+                            <MenuExport exports={avecFiltres(exports, { liste: 'affectations', residence: cite, equipement })} vide={lignes.length === 0} />
+                        </div>
+                    )}
+                </div>
+            }
+        />
     );
 }

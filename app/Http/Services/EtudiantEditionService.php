@@ -179,7 +179,7 @@ class EtudiantEditionService
             'date_naissance.before' => 'La date de naissance doit être antérieure à aujourd’hui.',
             'ville_id.exists' => 'La ville choisie n’appartient pas à la région sélectionnée.',
             'matricule.max' => 'Le matricule ne doit pas dépasser 50 caractères.',
-            'type_bac.in' => 'Choisissez le type de baccalauréat : enseignement général ou enseignement technique.',
+            'type_bac.in' => 'Choisissez le type d’enseignement : enseignement général ou enseignement technique.',
             'moyenne.numeric' => 'La note doit être un nombre.',
             'moyenne.min' => $messageMoyenne,
             'moyenne.max' => $messageMoyenne,

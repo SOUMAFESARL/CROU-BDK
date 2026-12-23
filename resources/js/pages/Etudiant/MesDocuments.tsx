@@ -3,7 +3,7 @@ import {
     ChevronRight,
     ClipboardCheck,
     Download,
-    ExternalLink,
+    Eye,
     FilePenLine,
     FileText,
     Paperclip,
@@ -13,6 +13,7 @@ import {
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { LienOuPdf } from "@/components/pdf/lien-pdf";
 import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
@@ -230,12 +231,12 @@ export default function MesDocuments({
                         <Liste>
                             <Ligne
                                 href={contrat.pdfUrl}
-                                nouvelOnglet
+                                apercuPdf="Mon contrat de logement"
                                 icone={FileText}
                                 ton="vert"
                                 titre="Consulter mon contrat"
-                                detail="PDF · s’ouvre dans un nouvel onglet"
-                                fin={ExternalLink}
+                                detail="PDF · à consulter, enregistrer ou imprimer"
+                                fin={Eye}
                             />
                             <Ligne
                                 href={contrat.approbationUrl}
@@ -263,11 +264,11 @@ export default function MesDocuments({
                                 <Ligne
                                     key={item.id}
                                     href={item.url}
-                                    nouvelOnglet
+                                    apercuPdf={`État des lieux ${item.type === "entree" ? "d’entrée" : "de sortie"}`}
                                     icone={ClipboardCheck}
                                     titre={`État des lieux ${item.type === "entree" ? "d’entrée" : "de sortie"}`}
                                     detail={`${item.date ?? "Date non renseignée"} · PDF`}
-                                    fin={ExternalLink}
+                                    fin={Eye}
                                 />
                             ))}
                         </Liste>
@@ -324,7 +325,7 @@ export default function MesDocuments({
                                 <Ligne
                                     key={item.id}
                                     href={item.url}
-                                    nouvelOnglet
+                                    apercuPdf={item.type}
                                     icone={Paperclip}
                                     titre={item.type}
                                     detail={`Déposé le ${item.date ?? "—"}`}
@@ -431,7 +432,8 @@ type LigneProps = {
     titre: string;
     detail: string;
     ton?: "vert";
-    nouvelOnglet?: boolean;
+    /** Le lien est un PDF : ouvert dans la fenêtre d'aperçu, sous ce titre. */
+    apercuPdf?: string;
     complement?: ReactNode;
     fin?: LucideIcon;
 };
@@ -442,17 +444,15 @@ function Ligne({
     titre,
     detail,
     ton,
-    nouvelOnglet,
+    apercuPdf,
     complement,
     fin: Fin,
 }: LigneProps) {
     return (
         <li>
-            <a
+            <LienOuPdf
                 href={href}
-                {...(nouvelOnglet
-                    ? { target: "_blank", rel: "noopener noreferrer" }
-                    : {})}
+                apercuPdf={apercuPdf}
                 className="group flex min-h-14 items-center gap-3 rounded-brand px-2 py-2.5 transition-colors duration-200 hover:bg-surface focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
             >
                 <span
@@ -480,7 +480,7 @@ function Ligne({
                         className="shrink-0 text-muted transition-colors duration-200 group-hover:text-primary"
                     />
                 )}
-            </a>
+            </LienOuPdf>
         </li>
     );
 }

@@ -25,6 +25,7 @@ import { VignettesEdl } from "@/components/etudiant/photos-edl";
 import { SignaturePad } from "@/components/etudiant/signature-pad";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { LienPdf } from "@/components/pdf/lien-pdf";
 import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -265,10 +266,10 @@ type DetailProps = {
 /** Détail d'un constat de la liste ; la sortie est comparée à l'entrée de la même chambre. */
 function DetailConstat({ constat, historique, etudiantId, entreeActuelle, sortieActuelle, modifiable, modifier }: DetailProps) {
     const pdf = (
-        <a href={constat.pdf} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "secondary" }), "font-medium")}>
+        <LienPdf href={constat.pdf} titre="État des lieux" className={cn(buttonVariants({ variant: "secondary" }), "font-medium")}>
             <FileDown {...ICON} />
-            Télécharger le PDF
-        </a>
+            Voir le PDF
+        </LienPdf>
     );
 
     if (constat.type === "entree") {

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { DataTableColumn } from '@/components/data-table/data-table';
 import { SimpleTable } from '@/components/data-table/simple-table';
 import { ICON } from '@/components/layout/app-sidebar';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -67,18 +68,18 @@ export function TableauBloc<T extends { id: string }>({ colonnes, lignes, vide }
 
 export const BadgeStatut = ({ statut }: { statut: Statut }) => <Badge variant={statut.ton}>{statut.libelle}</Badge>;
 
-/** Document ouvert dans un nouvel onglet (reçu, fiche, décompte…) ; rien si l'agent n'y a pas accès. */
-export function LienDocument({ href, children }: { href: string | null; children: ReactNode }) {
+/** PDF ouvert dans la fenêtre d'aperçu (reçu, fiche, décompte…) ; rien si l'agent n'y a pas accès. */
+export function LienDocument({ href, titre, fichierDepose, children }: { href: string | null; titre: string; fichierDepose?: boolean; children: ReactNode }) {
     if (!href) return null;
     return (
-        <a
+        <LienPdf
             href={href}
-            target="_blank"
-            rel="noopener"
+            titre={titre}
+            fichierDepose={fichierDepose}
             className="inline-flex items-center gap-1.5 rounded-brand text-sm font-medium whitespace-nowrap text-primary hover:underline focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
         >
             <FileText {...ICON} aria-hidden /> {children}
-        </a>
+        </LienPdf>
     );
 }
 

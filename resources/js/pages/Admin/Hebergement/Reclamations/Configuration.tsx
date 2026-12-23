@@ -1,6 +1,6 @@
-import { Link, router } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, CalendarClock, Loader2, PenLine, Plus, Save, Trash2 } from 'lucide-react';
+import { CalendarClock, Loader2, PenLine, Plus, Save, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -10,7 +10,7 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -18,7 +18,6 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { envoyer } from '@/lib/inertia-form';
 import { dateFr, nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import { periodeReclamationSchema, type PeriodeReclamation } from '@/schemas/reclamation';
 import type { Paginated } from '@/types/global';
 
@@ -46,7 +45,7 @@ type Periode = {
 type Props = {
     periodes: Paginated<Periode>;
     campagnes: Campagne[];
-    urls: { index: string; store: string };
+    urls: { store: string };
 };
 
 const ETATS = {
@@ -102,15 +101,10 @@ export default function ReclamationsConfiguration({ periodes, campagnes, urls }:
         <AdminLayout title="Configuration des réclamations">
             <PageHeader
                 title="Configuration des réclamations"
-                actions={
-                    <>
-                        <Link href={urls.index} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
-                            <ArrowLeft {...ICON} aria-hidden /> Retour aux réclamations
-                        </Link>
-                        <Button size="sm" className="h-10 px-4" onClick={() => setSaisie('nouvelle')} disabled={campagnes.length === 0}>
-                            <Plus {...ICON} aria-hidden /> Ajouter une période
-                        </Button>
-                    </>
+                aside={
+                    <Button size="sm" className="h-10 px-4" onClick={() => setSaisie('nouvelle')} disabled={campagnes.length === 0}>
+                        <Plus {...ICON} aria-hidden /> Ajouter une période
+                    </Button>
                 }
             />
 

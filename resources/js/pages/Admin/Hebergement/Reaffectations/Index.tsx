@@ -1,11 +1,12 @@
 import { router } from '@inertiajs/react';
-import { ArrowLeftRight, ArrowRight, ChevronDown, Download, Eye, FileSpreadsheet, PenLine, Plus, Printer, Search, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, ChevronDown, Download, Eye, FileSpreadsheet, HourglassCog, Plus, Printer, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { DetailsDialog, libelleMotif, NouvelleDialog, TraiterDialog, TYPES, type ChambreLibre, type ReaffectationLigne, type Resident } from '@/components/reaffectations/shared';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -152,7 +153,7 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
             cell: (r) => (
                 <RowActions>
                     <RowAction label="Voir le détail et l’historique" icon={Eye} tone="view" onClick={() => setDetails(r)} />
-                    {r.url_traiter && <RowAction label="Traiter la demande" icon={PenLine} tone="edit" onClick={() => setATraiter(r)} />}
+                    {r.url_traiter && <RowAction label="Traiter la demande" icon={HourglassCog} tone="edit" onClick={() => setATraiter(r)} />}
                 </RowActions>
             ),
         },
@@ -236,7 +237,7 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
                             {urls.export && (
                                 <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
-                                        <Button variant="outline" size="sm" className="h-10 px-4 sm:ml-auto">
+                                        <Button variant="secondary" size="sm" className="h-10 px-4 sm:ml-auto">
                                             <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                         </Button>
                                     </DropdownMenuTrigger>
@@ -247,9 +248,9 @@ export default function ReaffectationsIndex({ reaffectations, compteurs, filters
                                             </a>
                                         </DropdownMenuItem>
                                         <DropdownMenuItem asChild className="cursor-pointer">
-                                            <a href={urls.export.pdf} target="_blank" rel="noopener">
+                                            <LienPdf href={urls.export.pdf} titre="Historique des réaffectations">
                                                 <Printer aria-hidden /> Imprimer / PDF
-                                            </a>
+                                            </LienPdf>
                                         </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>

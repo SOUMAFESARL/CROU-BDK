@@ -473,7 +473,7 @@ export function Formulaire({
                                         />
                                     </Field>
                                     {parcours === 'bachelier' && (
-                                        <ChampListe control={control} name="type_bac" id="dh-type-bac" label="Type de baccalauréat" options={OPTIONS_TYPE_BAC} placeholder="Choisir le type de bac" erreur={errors.type_bac?.message} requis />
+                                        <ChampListe control={control} name="type_bac" id="dh-type-bac" label="Type d’enseignement" options={OPTIONS_TYPE_BAC} placeholder="Choisir le type d’enseignement" erreur={errors.type_bac?.message} requis />
                                     )}
                                     <Field
                                         id="dh-moyenne"

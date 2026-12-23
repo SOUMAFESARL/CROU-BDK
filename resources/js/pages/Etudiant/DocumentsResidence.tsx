@@ -1,8 +1,9 @@
-import { ExternalLink, FileText, Info, Search } from 'lucide-react';
+import { Eye, FileText, Info, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Notice, Panneau, Vide } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -76,15 +77,14 @@ export default function DocumentsResidence({ documents }: { documents: DocumentR
                                             </dl>
                                         </div>
                                     </div>
-                                    <a
+                                    <LienPdf
                                         href={document.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
+                                        titre={document.titre}
                                         className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'mt-3 w-full font-medium sm:ml-13 sm:w-fit')}
                                     >
                                         Consulter le PDF
-                                        <ExternalLink {...ICON} />
-                                    </a>
+                                        <Eye {...ICON} />
+                                    </LienPdf>
                                 </li>
                             ))}
                         </ul>
@@ -93,7 +93,7 @@ export default function DocumentsResidence({ documents }: { documents: DocumentR
                     )}
 
                     <Notice icone={Info} className="mt-4">
-                        Les PDF s’ouvrent dans un nouvel onglet : vous pouvez les enregistrer ou les imprimer depuis votre navigateur.
+                        Les PDF s’affichent dans une fenêtre, d’où vous pouvez les enregistrer ou les imprimer.
                     </Notice>
                 </Panneau>
             </div>

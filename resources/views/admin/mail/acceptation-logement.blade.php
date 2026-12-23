@@ -488,7 +488,7 @@ dd('dcgjxvhkzcvxmnvc');
 
         <!-- NOTE -->
         <div class="note-box">
-            <strong>⚠ Important :</strong> Cette confirmation d'éligibilité ne constitue pas une attribution définitive de la chambre. La validation finale est conditionnée au dépôt complet et conforme de votre dossier avant le <strong>{{ optional($campagne?->date_echeance_demande)?->format('d-m-Y') ?? 'N/D' }}</strong>.
+            <strong>⚠ Important :</strong> Cette confirmation d'éligibilité ne fait pas encore de vous un résident. La validation finale est conditionnée au dépôt complet et conforme de votre dossier avant le <strong>{{ optional($campagne?->date_echeance_demande)?->format('d-m-Y') ?? 'N/D' }}</strong>.
         </div>
 
         <!-- SIGN OFF -->

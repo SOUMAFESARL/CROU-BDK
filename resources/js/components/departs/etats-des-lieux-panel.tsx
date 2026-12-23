@@ -142,7 +142,7 @@ export function EtatsDesLieuxPanel({ residents, cites, grille, preavisJours, url
                     {r.entree && <RowAction label="Voir l’état d’entrée" icon={Eye} tone="view" onClick={() => setConsultation({ resident: r, type: 'entree' })} />}
                     {aSigner(r) && <RowAction label="Signer l’état d’entrée" icon={PenLine} tone="edit" onClick={() => setSignature(r)} />}
                     {r.sortie && <RowAction label="Voir l’état de sortie" icon={ClipboardCheck} tone="success" onClick={() => setConsultation({ resident: r, type: 'sortie' })} />}
-                    {r.sortie?.urls.pdf && <RowAction label="État de sortie en PDF" icon={FileDown} href={r.sortie.urls.pdf} newTab />}
+                    {r.sortie?.urls.pdf && <RowAction label="État de sortie en PDF" icon={FileDown} href={r.sortie.urls.pdf} apercuPdf="État des lieux de sortie" />}
                     {aRealiser(r) && urls.store && <RowAction label="Faire l’état des lieux de sortie" icon={LogOut} tone="danger" onClick={() => setSortie(r)} />}
                 </RowActions>
             ),
@@ -161,11 +161,11 @@ export function EtatsDesLieuxPanel({ residents, cites, grille, preavisJours, url
                             aria-pressed={actif}
                             onClick={() => setStatut(actif ? '' : k.cle)}
                             className={cn(
-                                'cursor-pointer rounded-md text-left transition-shadow focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
+                                'group cursor-pointer rounded-md text-left transition-shadow focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none',
                                 actif ? 'ring-2 ring-primary ring-offset-2' : 'hover:shadow-sm',
                             )}
                         >
-                            <StatCard tone={k.tone} label={k.label} value={nombre(k.valeur)} extra={k.extra} highlight={k.highlight} />
+                            <StatCard tone={k.tone} label={k.label} value={nombre(k.valeur)} extra={k.extra} highlight={k.highlight} fleche />
                         </button>
                     );
                 })}

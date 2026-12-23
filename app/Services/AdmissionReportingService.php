@@ -31,16 +31,14 @@ class AdmissionReportingService
     public const VOLETS = ['admission' => 'Admission', 'readmission' => 'Réadmission'];
 
     /**
-     * Libellés des états du dossier dans le reporting des campagnes : ceux de DossierWorkflow, sauf « Attribué définitif »
-     * affiché « Résident » (chambre attribuée, l'étudiant passe résident : docs/cycle-dossier-hebergement.md) et
-     * « Clôturé » affiché « Ancien résident » (dossier clos par l'état des lieux de sortie, étudiant archivé). Le libellé
-     * commun (autres écrans, API mobile) ne change pas.
+     * Libellés des états du dossier dans le reporting des campagnes : ceux de DossierWorkflow, sauf
+     * « Recevable » affiché « Validé ».
      */
     public static function libellesEtats(): array
     {
         // « Recevable » (dossier validé par un agent) devient « Validé », comme l'onglet « Demandes validées » de la page
         // Admissions : « Recevable » désigne ici la recevabilité d'un dossier soumis (SOUS_ETATS).
-        return array_replace(DossierWorkflow::LABELS, ['eligible' => 'Validé', 'attribue_definitif' => 'Résident', 'cloture' => 'Ancien résident']);
+        return array_replace(DossierWorkflow::LABELS, ['eligible' => 'Validé']);
     }
 
     /**

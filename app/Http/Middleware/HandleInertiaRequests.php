@@ -63,7 +63,8 @@ class HandleInertiaRequests extends Middleware
                 'name' => $user->nom_affichage,
                 'email' => $user->email,
                 'role' => $user->role?->name,
-                'avatar' => $user->photo ?: asset('files/assets/images/avatar-4.jpg'),
+                // Sans photo : les initiales sont affichées (UserMenu).
+                'avatar' => $user->urlDeSaPhoto(),
             ] : null,
             'profileUrl' => route('admin.profile.show'),
             'logoutUrl' => route('admin.logout'),

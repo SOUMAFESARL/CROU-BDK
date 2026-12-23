@@ -112,7 +112,7 @@ export const demandeHebergementSchema = (documents: DocumentDemande[], terminale
         const apresTerminale = terminales.includes(donnees.niveau_precedent);
         const bareme = baremeBac(donnees.type_bac);
         if (apresTerminale && bareme === null) {
-            ctx.addIssue({ code: 'custom', path: ['type_bac'], message: 'Choisissez le type de baccalauréat.' });
+            ctx.addIssue({ code: 'custom', path: ['type_bac'], message: 'Choisissez le type d’enseignement.' });
         }
         // Note au bac : bornée une fois le type de bac choisi (son barème).
         const max = apresTerminale ? bareme : 20;

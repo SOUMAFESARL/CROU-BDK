@@ -137,7 +137,7 @@ class ResultatController extends Controller
         $this->resultats->definirCampagnesVisibles($campagnes, $request->user('admin')?->name);
 
         return back()->with('success', match (count($campagnes)) {
-            0 => 'Page des résultats masquée : les étudiants ne peuvent plus consulter leur résultat.',
+            0 => 'Résultats rendus privés : les étudiants ne peuvent plus consulter leur résultat.',
             1 => 'Les résultats de la campagne cochée sont visibles par les étudiants.',
             default => 'Les résultats des '.count($campagnes).' campagnes cochées sont visibles par les étudiants.',
         });

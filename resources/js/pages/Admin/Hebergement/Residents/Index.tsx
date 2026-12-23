@@ -160,7 +160,7 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
             cell: (r) => (
                 <RowActions>
                     {r.urls.attribuer && <RowAction label="Attribuer une chambre" icon={BedDouble} href={r.urls.attribuer} tone="success" />}
-                    {r.urls.contrat && <RowAction label="Consulter le contrat (PDF)" icon={FileText} href={r.urls.contrat} newTab />}
+                    {r.urls.contrat && <RowAction label="Consulter le contrat (PDF)" icon={FileText} href={r.urls.contrat} apercuPdf="Contrat de logement" />}
                     {r.urls.dossier && <RowAction label="Voir le dossier" icon={Eye} href={r.urls.dossier} tone="view" />}
                 </RowActions>
             ),

@@ -19,9 +19,8 @@ import {
     type ExportsListe,
 } from "@/components/data-table/menu-export";
 import {
-    BoutonFiltres,
     ChoixFiltre,
-    TiroirFiltres,
+    FiltresListe,
     type OptionFiltre,
 } from "@/components/data-table/tiroir-filtres";
 import { ETATS } from "@/components/parc-immobilier/labels";
@@ -139,8 +138,8 @@ const colonnes: DataTableColumn<LigneChambre>[] = [
     },
 ];
 
-/** Filtres rangés dans le tiroir (la recherche par numéro reste dans la barre de la liste). */
-const FILTRES_TIROIR = [
+/** Filtres de `FiltresListe` (la recherche par numéro reste dans la barre de la liste). */
+const CLES_FILTRES = [
     "residence",
     "batiment",
     "type",
@@ -160,15 +159,14 @@ const VIDES: Filtres = {
 
 /**
  * Onglet « Chambres » du rapport Parc immobilier : toutes les chambres avec leur état, filtres côté serveur
- * (seule la liste est rechargée) et exports Excel / PDF des chambres filtrées. Les filtres sont dans un tiroir
- * ouvert par le bouton « Filtres », en cascade : le bâtiment ne se choisit qu'une fois la cité choisie (ou d'emblée
+ * (seule la liste est rechargée) et exports Excel / PDF des chambres filtrées. Les filtres sont
+ * en cascade : le bâtiment ne se choisit qu'une fois la cité choisie (ou d'emblée
  * s'il n'y a qu'une cité), et les autres listes ne proposent que les valeurs présentes dans la cité ou le bâtiment
  * choisis (`ParkReportingService::filtresEtOptions`).
  */
 export function ListeChambres({ chambres }: { chambres: ChambresProps }) {
     const { liste, filtres, options, exports } = chambres;
     const [recherche, setRecherche] = useState(filtres.recherche);
-    const [tiroir, setTiroir] = useState(false);
     const premierRendu = useRef(true);
 
     useEffect(() => setRecherche(filtres.recherche), [filtres.recherche]);
@@ -207,7 +205,7 @@ export function ListeChambres({ chambres }: { chambres: ChambresProps }) {
     }
 
     const actifs = Object.values(filtres).some((value) => value !== "");
-    const nombreFiltres = FILTRES_TIROIR.filter(
+    const nombreFiltres = CLES_FILTRES.filter(
         (cle) => filtres[cle] !== "",
     ).length;
     // Changer de cité remet le bâtiment à « Tous » (la liste des bâtiments suit la cité).
@@ -219,140 +217,131 @@ export function ListeChambres({ chambres }: { chambres: ChambresProps }) {
     const plusieursCites = options.cites.length > 1;
 
     return (
-        <>
-            <DataTable
-                columns={colonnes}
-                data={liste}
-                rowKey={(ligne) => ligne.id}
-                emptyMessage={
-                    actifs
-                        ? "Aucune chambre ne correspond à ces filtres."
-                        : "Aucune chambre configurée."
-                }
-                toolbar={
-                    <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                        <div className="w-full sm:max-w-56">
-                            <Input
-                                type="search"
-                                value={recherche}
-                                onChange={(event) =>
-                                    setRecherche(event.target.value)
-                                }
-                                placeholder="Numéro de chambre…"
-                                aria-label="Rechercher une chambre par numéro"
-                                icon={<Search />}
-                                className="h-10"
-                            />
-                        </div>
-                        <BoutonFiltres
-                            actifs={nombreFiltres}
-                            onClick={() => setTiroir(true)}
+        <DataTable
+            columns={colonnes}
+            data={liste}
+            rowKey={(ligne) => ligne.id}
+            emptyMessage={
+                actifs
+                    ? "Aucune chambre ne correspond à ces filtres."
+                    : "Aucune chambre configurée."
+            }
+            toolbar={
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="w-full sm:max-w-56">
+                        <Input
+                            type="search"
+                            value={recherche}
+                            onChange={(event) =>
+                                setRecherche(event.target.value)
+                            }
+                            placeholder="Numéro de chambre…"
+                            aria-label="Rechercher une chambre par numéro"
+                            icon={<Search />}
+                            className="h-10"
                         />
-                        {actifs && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-10 self-start sm:self-auto"
-                                onClick={() => {
-                                    setRecherche("");
-                                    appliquer(VIDES);
-                                }}
-                            >
-                                <X className="size-4" aria-hidden />
-                                Réinitialiser
-                            </Button>
-                        )}
-                        <div className="sm:ml-auto">
-                            <MenuExport
-                                exports={exports}
-                                vide={liste.total === 0}
-                            />
-                        </div>
                     </div>
-                }
-            />
-
-            <TiroirFiltres
-                ouvert={tiroir}
-                onOpenChange={setTiroir}
-                sujet="Liste des chambres"
-                actifs={nombreFiltres}
-                onEffacer={() =>
-                    appliquer(
-                        Object.fromEntries(
-                            FILTRES_TIROIR.map((cle) => [cle, ""]),
-                        ),
-                    )
-                }
-                voir={`Voir ${nombre.format(liste.total)} chambre${liste.total > 1 ? "s" : ""}`}
-            >
-                {plusieursCites && (
-                    <ChoixFiltre
-                        id="filtre-residence"
-                        valeur={filtres.residence}
-                        onChange={choisir("residence")}
-                        label="Cité"
-                        tous="Toutes les cités"
-                        options={options.cites}
-                        icone={Building2}
-                    />
-                )}
-                {/* Bâtiment : seulement une fois la cité choisie (ou d'emblée avec une seule cité). */}
-                {options.batiments.length > 0 ? (
-                    <ChoixFiltre
-                        id="filtre-batiment"
-                        valeur={filtres.batiment}
-                        onChange={choisir("batiment")}
-                        label="Bâtiment"
-                        tous="Tous les bâtiments"
-                        options={options.batiments}
-                        icone={Building}
-                    />
-                ) : (
-                    plusieursCites &&
-                    !filtres.residence && (
-                        <p className="text-xs text-muted">
-                            Choisissez une cité pour filtrer par bâtiment.
-                        </p>
-                    )
-                )}
-                <ChoixFiltre
-                    id="filtre-type"
-                    valeur={filtres.type}
-                    onChange={choisir("type")}
-                    label="Type de chambre"
-                    tous="Tous les types"
-                    options={options.types}
-                    icone={BedDouble}
-                />
-                <ChoixFiltre
-                    id="filtre-etat"
-                    valeur={filtres.etat}
-                    onChange={choisir("etat")}
-                    label="État"
-                    tous="Tous les états"
-                    options={options.etats}
-                    icone={CircleDot}
-                />
-                <ChoixFiltre
-                    id="filtre-genre"
-                    valeur={filtres.genre}
-                    onChange={choisir("genre")}
-                    label="Genre admis"
-                    tous="Tous les genres"
-                    options={options.genres}
-                    icone={Users}
-                />
-                <ChoixFiltre
-                    id="filtre-pmr"
-                    valeur={filtres.pmr}
-                    onChange={choisir("pmr")}
-                    label="Chambre PMR"
-                    tous="Toutes les chambres"
-                    options={options.pmr}
-                    icone={Accessibility}
-                />
-            </TiroirFiltres>
-        </>
+                    <FiltresListe
+                        sujet="Liste des chambres"
+                        actifs={nombreFiltres}
+                        onEffacer={() =>
+                            appliquer(
+                                Object.fromEntries(
+                                    CLES_FILTRES.map((cle) => [cle, ""]),
+                                ),
+                            )
+                        }
+                        voir={`Voir ${nombre.format(liste.total)} chambre${liste.total > 1 ? "s" : ""}`}
+                    >
+                        {plusieursCites && (
+                            <ChoixFiltre
+                                id="filtre-residence"
+                                valeur={filtres.residence}
+                                onChange={choisir("residence")}
+                                label="Cité"
+                                tous="Toutes les cités"
+                                options={options.cites}
+                                icone={Building2}
+                            />
+                        )}
+                        {/* Bâtiment : seulement une fois la cité choisie (ou d'emblée avec une seule cité). */}
+                        {options.batiments.length > 0 ? (
+                            <ChoixFiltre
+                                id="filtre-batiment"
+                                valeur={filtres.batiment}
+                                onChange={choisir("batiment")}
+                                label="Bâtiment"
+                                tous="Tous les bâtiments"
+                                options={options.batiments}
+                                icone={Building}
+                            />
+                        ) : (
+                            plusieursCites &&
+                            !filtres.residence && (
+                                <p className="text-xs text-muted">
+                                    Choisissez une cité pour filtrer par bâtiment.
+                                </p>
+                            )
+                        )}
+                        <ChoixFiltre
+                            id="filtre-type"
+                            valeur={filtres.type}
+                            onChange={choisir("type")}
+                            label="Type de chambre"
+                            tous="Tous les types"
+                            options={options.types}
+                            icone={BedDouble}
+                        />
+                        <ChoixFiltre
+                            id="filtre-etat"
+                            valeur={filtres.etat}
+                            onChange={choisir("etat")}
+                            label="État"
+                            tous="Tous les états"
+                            options={options.etats}
+                            icone={CircleDot}
+                        />
+                        <ChoixFiltre
+                            id="filtre-genre"
+                            valeur={filtres.genre}
+                            onChange={choisir("genre")}
+                            label="Genre admis"
+                            tous="Tous les genres"
+                            options={options.genres}
+                            icone={Users}
+                        />
+                        <ChoixFiltre
+                            id="filtre-pmr"
+                            valeur={filtres.pmr}
+                            onChange={choisir("pmr")}
+                            label="Chambre PMR"
+                            tous="Toutes les chambres"
+                            options={options.pmr}
+                            icone={Accessibility}
+                        />
+                    </FiltresListe>
+                    {actifs && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-10 self-start sm:self-auto"
+                            onClick={() => {
+                                setRecherche("");
+                                appliquer(VIDES);
+                            }}
+                        >
+                            <X className="size-4" aria-hidden />
+                            Réinitialiser
+                        </Button>
+                    )}
+                    <div className="sm:ml-auto">
+                        <MenuExport
+                            exports={exports}
+                            vide={liste.total === 0}
+                        />
+                    </div>
+                </div>
+            }
+        />
     );
 }

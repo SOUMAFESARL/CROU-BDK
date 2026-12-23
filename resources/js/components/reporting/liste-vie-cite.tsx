@@ -3,7 +3,7 @@ import { ListFilter, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
-import { BoutonFiltres, ChoixFiltre, TiroirFiltres, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
+import { ChoixFiltre, FiltresListe, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
 import { nombre } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,11 +47,10 @@ function AfficheCellule({ valeur }: { valeur: Cellule }) {
     );
 }
 
-/** Liste détaillée d’un onglet : recherche, filtres dans un tiroir et exports des lignes filtrées ; seules les listes sont rechargées. */
+/** Liste détaillée d’un onglet : recherche, filtres et exports des lignes filtrées ; seules les listes sont rechargées. */
 export function ListeVieCite({ onglet, donnees }: { onglet: string; donnees: ListeVieCiteProps }) {
     const { titre, placeholder, colonnes, liste, filtres, choix, base, exports } = donnees;
     const [recherche, setRecherche] = useState(filtres.recherche);
-    const [tiroir, setTiroir] = useState(false);
     const premierRendu = useRef(true);
 
     useEffect(() => setRecherche(filtres.recherche), [filtres.recherche]);
@@ -103,7 +102,25 @@ export function ListeVieCite({ onglet, donnees }: { onglet: string; donnees: Lis
                                 className="h-10"
                             />
                         </div>
-                        <BoutonFiltres actifs={nombreFiltres} onClick={() => setTiroir(true)} />
+                        <FiltresListe
+                            sujet={titre}
+                            actifs={nombreFiltres}
+                            onEffacer={() => appliquer(vides)}
+                            voir={`Voir ${nombre.format(liste.total)} ligne${liste.total > 1 ? 's' : ''}`}
+                        >
+                            {choix.map((item) => (
+                                <ChoixFiltre
+                                    key={item.cle}
+                                    id={`filtre-${onglet}-${item.cle}`}
+                                    valeur={filtres[item.cle] ?? ''}
+                                    onChange={(valeur) => appliquer({ [item.cle]: valeur })}
+                                    label={item.label}
+                                    tous={item.tous}
+                                    options={item.options}
+                                    icone={ListFilter}
+                                />
+                            ))}
+                        </FiltresListe>
                         {actifs && (
                             <Button
                                 variant="ghost"
@@ -124,27 +141,6 @@ export function ListeVieCite({ onglet, donnees }: { onglet: string; donnees: Lis
                     </div>
                 }
             />
-            <TiroirFiltres
-                ouvert={tiroir}
-                onOpenChange={setTiroir}
-                sujet={titre}
-                actifs={nombreFiltres}
-                onEffacer={() => appliquer(vides)}
-                voir={`Voir ${nombre.format(liste.total)} ligne${liste.total > 1 ? 's' : ''}`}
-            >
-                {choix.map((item) => (
-                    <ChoixFiltre
-                        key={item.cle}
-                        id={`filtre-${onglet}-${item.cle}`}
-                        valeur={filtres[item.cle] ?? ''}
-                        onChange={(valeur) => appliquer({ [item.cle]: valeur })}
-                        label={item.label}
-                        tous={item.tous}
-                        options={item.options}
-                        icone={ListFilter}
-                    />
-                ))}
-            </TiroirFiltres>
         </section>
     );
 }

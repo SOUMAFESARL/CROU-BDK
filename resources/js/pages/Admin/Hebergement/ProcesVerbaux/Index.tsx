@@ -8,6 +8,7 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { RapportImportDialog, type RapportImport } from '@/components/parametrage-hebergement/import-referentiel';
 import { ImportProcesVerbalDialog, type CampagneOption } from '@/components/proces-verbaux/import-dialog';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -317,7 +318,7 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
                                 {exports && (
                                     <DropdownMenu modal={false}>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="outline" size="sm" className="h-10 shrink-0 px-4" disabled={lignes.total === 0}>
+                                            <Button variant="secondary" size="sm" className="h-10 shrink-0 px-4" disabled={lignes.total === 0}>
                                                 <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                             </Button>
                                         </DropdownMenuTrigger>
@@ -328,9 +329,9 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
                                                 </a>
                                             </DropdownMenuItem>
                                             <DropdownMenuItem asChild className="cursor-pointer">
-                                                <a href={exports.pdf} target="_blank" rel="noreferrer">
+                                                <LienPdf href={exports.pdf} titre="Procès-verbaux de délibération">
                                                     <FileText {...ICON} aria-hidden /> PDF
-                                                </a>
+                                                </LienPdf>
                                             </DropdownMenuItem>
                                         </DropdownMenuContent>
                                     </DropdownMenu>

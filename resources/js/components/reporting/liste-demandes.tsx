@@ -3,7 +3,7 @@ import { BookOpen, HandCoins, CalendarDays, ChevronLeft, ChevronRight, CircleDot
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
-import { BoutonFiltres, ChoixFiltre, TiroirFiltres, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
+import { ChoixFiltre, FiltresListe, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
 import { EtatDossierBadge } from '@/components/dossier/etat-dossier-badge';
 import { ICON } from '@/components/layout/app-sidebar';
 import { nombre } from '@/components/reporting/report-charts';
@@ -118,8 +118,8 @@ const colonnes = (toutes: boolean): DataTableColumn<LigneDemande>[] => [
     },
 ];
 
-/** Filtres rangés dans le tiroir (la recherche reste dans la barre de la liste). */
-const FILTRES_TIROIR = ['etat', 'volet', 'genre', 'niveau', 'filiere', 'groupe_sanguin', 'boursier', 'derogation'] as const;
+/** Filtres de `FiltresListe` (la recherche reste dans la barre de la liste). */
+const CLES_FILTRES = ['etat', 'volet', 'genre', 'niveau', 'filiere', 'groupe_sanguin', 'boursier', 'derogation'] as const;
 const VIDES: Filtres = { recherche: '', etat: '', volet: '', genre: '', niveau: '', filiere: '', groupe_sanguin: '', boursier: '', derogation: '', depot: '', depot_repere: '' };
 
 /** Types de période de dépôt, comme le choix de période du tableau de bord ; « Toutes les dates » par défaut. */
@@ -205,13 +205,12 @@ export function PeriodeDepot({
 
 /**
  * Onglet « Détail des demandes » du rapport Campagnes et admissions (modèle : « Détail des chambres » du parc) :
- * demandes de la campagne affichée, filtres côté serveur dans un tiroir (seule la liste est rechargée, la campagne
+ * demandes de la campagne affichée, filtres côté serveur (seule la liste est rechargée, la campagne
  * est conservée) et exports Excel / PDF des demandes filtrées.
  */
 export function ListeDemandes({ demandes, campagne }: { demandes: DemandesProps; campagne: string }) {
     const { liste, filtres, options, exports, toutes } = demandes;
     const [recherche, setRecherche] = useState(filtres.recherche);
-    const [tiroir, setTiroir] = useState(false);
     const premierRendu = useRef(true);
 
     useEffect(() => setRecherche(filtres.recherche), [filtres.recherche]);
@@ -240,98 +239,92 @@ export function ListeDemandes({ demandes, campagne }: { demandes: DemandesProps;
     }
 
     const actifs = (Object.keys(VIDES) as (keyof Filtres)[]).some((cle) => (filtres[cle] ?? '') !== '');
-    const nombreFiltres = FILTRES_TIROIR.filter((cle) => filtres[cle] !== '').length;
+    const nombreFiltres = CLES_FILTRES.filter((cle) => filtres[cle] !== '').length;
     const choisir = (cle: keyof Filtres) => (value: string) => appliquer({ [cle]: value });
 
     return (
-        <>
-            <DataTable
-                columns={colonnes(toutes)}
-                data={liste}
-                rowKey={(ligne) => ligne.id}
-                emptyMessage={actifs ? 'Aucune demande ne correspond à ces filtres.' : 'Aucune demande déposée pour cette campagne.'}
-                toolbar={
-                    <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                        <div className="w-full sm:max-w-72">
-                            <Input
-                                type="search"
-                                value={recherche}
-                                onChange={(event) => setRecherche(event.target.value)}
-                                placeholder="Nom, matricule, n° de demande…"
-                                aria-label="Rechercher une demande par nom, matricule, téléphone ou numéro de demande"
-                                icon={<Search />}
-                                className="h-10"
-                            />
-                        </div>
-                        <BoutonFiltres actifs={nombreFiltres} onClick={() => setTiroir(true)} />
-                        <PeriodeDepot
-                            depot={filtres.depot}
-                            repere={filtres.depot_repere}
-                            reperes={options.reperes}
-                            onChange={(depot, repere) => appliquer({ depot, depot_repere: repere ?? '' })}
+        <DataTable
+            columns={colonnes(toutes)}
+            data={liste}
+            rowKey={(ligne) => ligne.id}
+            emptyMessage={actifs ? 'Aucune demande ne correspond à ces filtres.' : 'Aucune demande déposée pour cette campagne.'}
+            toolbar={
+                <div className="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="w-full sm:max-w-72">
+                        <Input
+                            type="search"
+                            value={recherche}
+                            onChange={(event) => setRecherche(event.target.value)}
+                            placeholder="Nom, matricule, n° de demande…"
+                            aria-label="Rechercher une demande par nom, matricule, téléphone ou numéro de demande"
+                            icon={<Search />}
+                            className="h-10"
                         />
-                        {actifs && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-10 self-start sm:self-auto"
-                                onClick={() => {
-                                    setRecherche('');
-                                    appliquer(VIDES);
-                                }}
-                            >
-                                <X className="size-4" aria-hidden />
-                                Réinitialiser
-                            </Button>
-                        )}
-                        <div className="sm:ml-auto">
-                            <MenuExport exports={exports} vide={liste.total === 0} />
-                        </div>
                     </div>
-                }
-            />
-
-            <TiroirFiltres
-                ouvert={tiroir}
-                onOpenChange={setTiroir}
-                sujet="Liste des demandes"
-                actifs={nombreFiltres}
-                onEffacer={() => appliquer(Object.fromEntries(FILTRES_TIROIR.map((cle) => [cle, ''])))}
-                voir={`Voir ${nombre.format(liste.total)} demande${liste.total > 1 ? 's' : ''}`}
-            >
-                <ChoixFiltre id="filtre-etat" valeur={filtres.etat} onChange={choisir('etat')} label="État du dossier" tous="Tous les états" options={options.etats} icone={CircleDot} />
-                <ChoixFiltre id="filtre-volet" valeur={filtres.volet} onChange={choisir('volet')} label="Type de demande" tous="Tous les types" options={options.volets} icone={RotateCcw} />
-                <ChoixFiltre id="filtre-genre" valeur={filtres.genre} onChange={choisir('genre')} label="Genre" tous="Hommes et femmes" options={options.genres} icone={Users} />
-                <ChoixFiltre id="filtre-niveau" valeur={filtres.niveau} onChange={choisir('niveau')} label="Niveau d’étude" tous="Tous les niveaux" options={options.niveaux} icone={GraduationCap} />
-                {options.filieres.length > 0 && (
-                    <ChoixFiltre id="filtre-filiere" valeur={filtres.filiere} onChange={choisir('filiere')} label="Filière" tous="Toutes les filières" options={options.filieres} icone={BookOpen} />
-                )}
-                {options.groupes_sanguins.length > 0 && (
-                    <ChoixFiltre
-                        id="filtre-groupe-sanguin"
-                        valeur={filtres.groupe_sanguin}
-                        onChange={choisir('groupe_sanguin')}
-                        label="Groupe sanguin"
-                        tous="Tous les groupes"
-                        options={options.groupes_sanguins}
-                        icone={Droplet}
+                    <FiltresListe
+                        sujet="Liste des demandes"
+                        actifs={nombreFiltres}
+                        onEffacer={() => appliquer(Object.fromEntries(CLES_FILTRES.map((cle) => [cle, ''])))}
+                        voir={`Voir ${nombre.format(liste.total)} demande${liste.total > 1 ? 's' : ''}`}
+                    >
+                        <ChoixFiltre id="filtre-etat" valeur={filtres.etat} onChange={choisir('etat')} label="État du dossier" tous="Tous les états" options={options.etats} icone={CircleDot} />
+                        <ChoixFiltre id="filtre-volet" valeur={filtres.volet} onChange={choisir('volet')} label="Type de demande" tous="Tous les types" options={options.volets} icone={RotateCcw} />
+                        <ChoixFiltre id="filtre-genre" valeur={filtres.genre} onChange={choisir('genre')} label="Genre" tous="Hommes et femmes" options={options.genres} icone={Users} />
+                        <ChoixFiltre id="filtre-niveau" valeur={filtres.niveau} onChange={choisir('niveau')} label="Niveau d’étude" tous="Tous les niveaux" options={options.niveaux} icone={GraduationCap} />
+                        {options.filieres.length > 0 && (
+                            <ChoixFiltre id="filtre-filiere" valeur={filtres.filiere} onChange={choisir('filiere')} label="Filière" tous="Toutes les filières" options={options.filieres} icone={BookOpen} />
+                        )}
+                        {options.groupes_sanguins.length > 0 && (
+                            <ChoixFiltre
+                                id="filtre-groupe-sanguin"
+                                valeur={filtres.groupe_sanguin}
+                                onChange={choisir('groupe_sanguin')}
+                                label="Groupe sanguin"
+                                tous="Tous les groupes"
+                                options={options.groupes_sanguins}
+                                icone={Droplet}
+                            />
+                        )}
+                        {options.bourses.length > 0 && (
+                            <ChoixFiltre id="filtre-boursier" valeur={filtres.boursier} onChange={choisir('boursier')} label="Bourse" tous="Boursiers et non boursiers" options={options.bourses} icone={HandCoins} />
+                        )}
+                        {options.derogations.length > 0 && (
+                            <ChoixFiltre
+                                id="filtre-derogation"
+                                valeur={filtres.derogation}
+                                onChange={choisir('derogation')}
+                                label="Dérogation"
+                                tous="Tous les dossiers"
+                                options={options.derogations}
+                                icone={ShieldCheck}
+                            />
+                        )}
+                    </FiltresListe>
+                    <PeriodeDepot
+                        depot={filtres.depot}
+                        repere={filtres.depot_repere}
+                        reperes={options.reperes}
+                        onChange={(depot, repere) => appliquer({ depot, depot_repere: repere ?? '' })}
                     />
-                )}
-                {options.bourses.length > 0 && (
-                    <ChoixFiltre id="filtre-boursier" valeur={filtres.boursier} onChange={choisir('boursier')} label="Bourse" tous="Boursiers et non boursiers" options={options.bourses} icone={HandCoins} />
-                )}
-                {options.derogations.length > 0 && (
-                    <ChoixFiltre
-                        id="filtre-derogation"
-                        valeur={filtres.derogation}
-                        onChange={choisir('derogation')}
-                        label="Dérogation"
-                        tous="Tous les dossiers"
-                        options={options.derogations}
-                        icone={ShieldCheck}
-                    />
-                )}
-            </TiroirFiltres>
-        </>
+                    {actifs && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-10 self-start sm:self-auto"
+                            onClick={() => {
+                                setRecherche('');
+                                appliquer(VIDES);
+                            }}
+                        >
+                            <X className="size-4" aria-hidden />
+                            Réinitialiser
+                        </Button>
+                    )}
+                    <div className="sm:ml-auto">
+                        <MenuExport exports={exports} vide={liste.total === 0} />
+                    </div>
+                </div>
+            }
+        />
     );
 }

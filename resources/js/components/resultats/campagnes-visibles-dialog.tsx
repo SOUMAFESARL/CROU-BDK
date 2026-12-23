@@ -58,7 +58,7 @@ export function CampagnesVisiblesDialog({ open, onClose, campagnes, url }: Props
             <DialogContent>
                 <form onSubmit={(event) => void handleSubmit(onSubmit)(event)} noValidate className="flex min-h-0 flex-col">
                     <DialogHeader>
-                        <DialogTitle>Campagnes à rendre visibles</DialogTitle>
+                        <DialogTitle>Campagnes à rendre publiques</DialogTitle>
                         <DialogDescription>Seuls les résultats des campagnes cochées seront consultables par les étudiants.</DialogDescription>
                     </DialogHeader>
                     <DialogBody>
@@ -111,7 +111,7 @@ export function CampagnesVisiblesDialog({ open, onClose, campagnes, url }: Props
                         </Button>
                         <Button type="submit" size="sm" className="h-10" disabled={isSubmitting || choisies.length === 0}>
                             {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Eye {...ICON} aria-hidden />}
-                            Rendre visible
+                            Rendre publics
                         </Button>
                     </DialogFooter>
                 </form>

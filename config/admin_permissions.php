@@ -8,6 +8,9 @@ return [
     'routes' => [
         'admin.profile.show' => [],
         'admin.profile.password' => [],
+        'admin.profile.photo' => [],
+        'admin.profile.photo.update' => [],
+        'admin.profile.photo.destroy' => [],
         'admin.cite-active.update' => [],
         'admin.activity-logs.index' => 'activity.view',
         'admin.activity-logs.export' => 'activity.view',
@@ -213,6 +216,8 @@ return [
         'admin.hebergement.parametrage-herb.type-paiement.destroy' => 'hebergement.types-paiement.delete',
         'admin.hebergement.parc-immobilier.create' => 'hebergement.parc.create',
         'admin.hebergement.parc-immobilier.destroy' => 'hebergement.parc.delete',
+        'admin.hebergement.parc-immobilier.destroyBatiments' => 'hebergement.parc.delete',
+        'admin.hebergement.parc-immobilier.destroyChambres' => 'hebergement.parc.delete',
         'admin.hebergement.parc-immobilier.getAllowedBatimentTypes' => 'hebergement.parc.view',
         'admin.hebergement.parc-immobilier.getAllowedChambreTypes' => 'hebergement.parc.view',
         'admin.hebergement.parc-immobilier.getChambresByBatiment' => 'hebergement.parc.view',

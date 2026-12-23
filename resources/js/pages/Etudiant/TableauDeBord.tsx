@@ -25,6 +25,7 @@ import {
 import { useEffect, useState } from 'react';
 import { IconeLigne, Ligne, Liste, Notice, Panneau, Vide } from '@/components/etudiant/panneau';
 import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
+import { LienOuPdf } from '@/components/pdf/lien-pdf';
 import { ReponseProposition, type Proposition } from '@/components/etudiant/reponse-proposition';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
@@ -285,7 +286,7 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
 }
 
 function VueResident({ resident }: TableauDeBordProps & { resident: Resident }) {
-    const actions: { href: string; icone: LucideIcon; titre: string; detail: string; urgent?: boolean; nouvelOnglet?: boolean }[] = [
+    const actions: { href: string; icone: LucideIcon; titre: string; detail: string; urgent?: boolean; apercuPdf?: string }[] = [
         {
             href: resident.urls.paiements,
             icone: CreditCard,
@@ -294,7 +295,7 @@ function VueResident({ resident }: TableauDeBordProps & { resident: Resident }) 
             urgent: resident.nbImpayes > 0,
         },
         { href: resident.urls.maintenance, icone: Wrench, titre: 'Maintenance', detail: 'Signaler un problème technique' },
-        { href: resident.urls.contrat, icone: FileText, titre: 'Mon contrat', detail: 'Consulter et télécharger', nouvelOnglet: true },
+        { href: resident.urls.contrat, icone: FileText, titre: 'Mon contrat', detail: 'Consulter et télécharger', apercuPdf: 'Mon contrat de logement' },
         { href: resident.urls.profil, icone: UserRound, titre: 'Mon profil', detail: 'Coordonnées et mot de passe' },
     ];
     const infos = resident.infos;
@@ -381,9 +382,9 @@ function VueResident({ resident }: TableauDeBordProps & { resident: Resident }) 
                 <ul className="-mx-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-4">
                     {actions.map((action) => (
                         <li key={action.titre}>
-                            <a
+                            <LienOuPdf
                                 href={action.href}
-                                {...(action.nouvelOnglet ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                                apercuPdf={action.apercuPdf}
                                 className="group flex min-h-14 items-start gap-3 rounded-brand px-2 py-2.5 hover:bg-surface focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
                             >
                                 <IconeLigne icone={action.icone} ton={action.urgent ? 'orange' : undefined} />
@@ -392,7 +393,7 @@ function VueResident({ resident }: TableauDeBordProps & { resident: Resident }) 
                                     <small className="block text-xs text-muted">{action.detail}</small>
                                 </span>
                                 <ChevronRight {...ICON} className="mt-2.5 shrink-0 text-muted group-hover:text-primary" />
-                            </a>
+                            </LienOuPdf>
                         </li>
                     ))}
                 </ul>

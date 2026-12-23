@@ -18,6 +18,17 @@ class SystemSecurity
         return $rule;
     }
 
+    /** Règles de `passwordRule()` pour l'affichage et la validation côté client (`ReglesMotDePasse`). */
+    public static function passwordRequirements(): array
+    {
+        return [
+            'min' => (int) systemConfig('password_min_length', 8),
+            'mixed' => (bool) systemConfig('password_require_uppercase', true),
+            'number' => (bool) systemConfig('password_require_number', true),
+            'symbol' => (bool) systemConfig('password_require_special', false),
+        ];
+    }
+
     public static function loginKey(Request $request, string $guard): string
     {
         return $guard.'|'.mb_strtolower((string) $request->input('email')).'|'.$request->ip();

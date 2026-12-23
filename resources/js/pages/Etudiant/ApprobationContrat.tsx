@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CalendarCheck, ChevronLeft, ChevronRight, ExternalLink, FileCheck2, FileText, FolderOpen, Info, Loader2, ShieldCheck } from 'lucide-react';
+import { CalendarCheck, ChevronLeft, ChevronRight, Eye, FileCheck2, FileText, FolderOpen, Info, Loader2, ShieldCheck } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Liste, Ligne, Notice, Panneau } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Separator } from '@/components/ui/separator';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -54,7 +55,7 @@ export default function ApprobationContrat({ contrat, consentement, liens }: App
                 {!contrat ? (
                     <Panneau surtitre="Logement" titre="Mon contrat de logement">
                         <Notice icone={Info}>
-                            Aucun contrat n’est disponible pour le moment. Il apparaît ici après l’attribution définitive de votre chambre.
+                            Aucun contrat n’est disponible pour le moment. Il apparaît ici dès que vous êtes résident.
                         </Notice>
                         <Liens liens={liens} />
                     </Panneau>
@@ -132,11 +133,10 @@ function FormulaireApprobation({
                         ) : (
                             <Notice icone={Info}>Consultez la version PDF de votre contrat ci-dessous.</Notice>
                         )}
-                        <a href={liens.pdf} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'secondary' }), 'w-full font-medium sm:w-fit')}>
+                        <LienPdf href={liens.pdf} titre="Mon contrat de logement" className={cn(buttonVariants({ variant: 'secondary' }), 'w-full font-medium sm:w-fit')}>
                             <FileText {...ICON} />
-                            Ouvrir le contrat en PDF
-                            <ExternalLink {...ICON} />
-                        </a>
+                            Voir le contrat en PDF
+                        </LienPdf>
                         <Case
                             id="contrat-lu"
                             libelle="J’ai lu l’intégralité de mon contrat de logement."
@@ -219,7 +219,7 @@ function Case({ id, libelle, erreur, champ }: { id: string; libelle: string; err
 function Liens({ liens }: { liens: ApprobationContratProps['liens'] }) {
     return (
         <Liste className="mt-3">
-            <Ligne href={liens.pdf} nouvelOnglet icone={FileText} ton="vert" titre="Consulter mon contrat" detail="PDF · s’ouvre dans un nouvel onglet" fin={ExternalLink} />
+            <Ligne href={liens.pdf} apercuPdf="Mon contrat de logement" icone={FileText} ton="vert" titre="Consulter mon contrat" detail="PDF · à consulter, enregistrer ou imprimer" fin={Eye} />
             <Ligne href={liens.entree} icone={CalendarCheck} titre="Mon entrée et notifications" detail="Rendez-vous d’entrée et messages du service Logement" fin={ChevronRight} />
             <Ligne href={liens.documents} icone={FolderOpen} titre="Mes documents" detail="Contrat, états des lieux, reçus" fin={ChevronRight} />
         </Liste>

@@ -11,8 +11,8 @@ class DossierWorkflow
     public const LABELS = [
         'brouillon'=>'Brouillon','soumis'=>'Soumis','incomplet'=>'Incomplet','en_etude'=>'En étude',
         'eligible'=>'Recevable','confirme'=>'Admis à loger','pre_attribue'=>'Pré-attribué','accepte'=>'Accepté par l’étudiant',
-        'attribue_definitif'=>'Attribué définitif','refuse'=>'Refusé','annule'=>'Annulé',
-        'expire'=>'Expiré','cloture'=>'Clôturé',
+        'attribue_definitif'=>'Résident','refuse'=>'Refusé','annule'=>'Annulé',
+        'expire'=>'Expiré','cloture'=>'Ancien résident',
     ];
     // Pas d'étape « En étude » : l'admin statue directement sur un dossier soumis ; un réexamen ou la
     // réouverture d'un refus ramène le dossier en « Soumis » (en_etude : dossiers de l'ancien parcours).

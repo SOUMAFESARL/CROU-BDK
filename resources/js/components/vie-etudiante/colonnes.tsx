@@ -32,7 +32,7 @@ export const COLONNES_DEMANDES: DataTableColumn<Demande>[] = [
     { key: 'date', header: 'Déposée le', cell: (d) => dateFr(d.date) },
     { key: 'niveau', header: 'Niveau demandé', cell: (d) => d.niveau ?? '—' },
     { key: 'statut', header: 'Statut', cell: (d) => (d.statut ? <BadgeStatut statut={d.statut} /> : <EtatDossierBadge etat={d.etat} />) },
-    { key: 'fiche', header: '', className: 'text-right', cell: (d) => <LienDocument href={d.fiche}>Consulter la fiche</LienDocument> },
+    { key: 'fiche', header: '', className: 'text-right', cell: (d) => <LienDocument href={d.fiche} titre="Fiche de demande">Consulter la fiche</LienDocument> },
 ];
 
 export const COLONNES_DOCUMENTS: DataTableColumn<DocumentDepose>[] = [
@@ -40,7 +40,7 @@ export const COLONNES_DOCUMENTS: DataTableColumn<DocumentDepose>[] = [
     { key: 'demande', header: 'Demande', cell: (d) => d.demande ?? '—' },
     { key: 'date', header: 'Déposé le', cell: (d) => dateFr(d.date) },
     statut(),
-    { key: 'url', header: '', className: 'text-right', cell: (d) => <LienDocument href={d.url}>Ouvrir</LienDocument> },
+    { key: 'url', header: '', className: 'text-right', cell: (d) => <LienDocument href={d.url} titre={d.type} fichierDepose>Ouvrir</LienDocument> },
 ];
 
 export const COLONNES_RECLAMATIONS: DataTableColumn<Reclamation>[] = [
@@ -98,7 +98,7 @@ export const COLONNES_SEJOURS: DataTableColumn<Sejour>[] = [
                 {s.contrat_approuve_le ? `Approuvé le ${dateFr(s.contrat_approuve_le)}` : <span className="text-muted">Non approuvé</span>}
                 {s.contrat && (
                     <span className="mt-1 block">
-                        <LienDocument href={s.contrat}>Contrat</LienDocument>
+                        <LienDocument href={s.contrat} titre="Contrat de logement">Contrat</LienDocument>
                     </span>
                 )}
             </Cellule>
@@ -120,7 +120,7 @@ export const COLONNES_LOYERS: DataTableColumn<LigneLoyer>[] = [
             </Cellule>
         ),
     },
-    { key: 'recu', header: '', className: 'text-right', cell: (l) => <LienDocument href={l.recu}>Reçu</LienDocument> },
+    { key: 'recu', header: '', className: 'text-right', cell: (l) => <LienDocument href={l.recu} titre="Reçu de paiement">Reçu</LienDocument> },
 ];
 
 export const COLONNES_REMBOURSEMENTS: DataTableColumn<Remboursement>[] = [
@@ -128,7 +128,7 @@ export const COLONNES_REMBOURSEMENTS: DataTableColumn<Remboursement>[] = [
     { key: 'du', header: 'À rembourser', ...DROITE, cell: (r) => fcfa(r.du) },
     { key: 'verse', header: 'Versé', ...DROITE, cell: (r) => (r.verse !== null ? <Cellule sous={dateFr(r.verse_le)}>{fcfa(r.verse)}</Cellule> : '—') },
     { key: 'statut', header: 'Statut', cell: (r) => <Cellule sous={r.motif_rejet}><BadgeStatut statut={r.statut} /></Cellule> },
-    { key: 'recu', header: '', className: 'text-right', cell: (r) => <LienDocument href={r.recu}>Reçu</LienDocument> },
+    { key: 'recu', header: '', className: 'text-right', cell: (r) => <LienDocument href={r.recu} titre="Reçu de remboursement">Reçu</LienDocument> },
 ];
 
 export const COLONNES_SANCTIONS: DataTableColumn<SanctionDossier>[] = [
@@ -166,7 +166,7 @@ export const COLONNES_ABSENCES: DataTableColumn<Absence>[] = [
     { key: 'retour', header: 'Retour', cell: (a) => a.retour },
     { key: 'motif', header: 'Motif', cell: (a) => <div className="max-w-72 min-w-40 whitespace-normal">{a.motif ?? '—'}</div> },
     { key: 'statut', header: 'Statut', cell: (a) => <Cellule sous={a.commentaire}><BadgeStatut statut={a.statut} /></Cellule> },
-    { key: 'fiche', header: '', className: 'text-right', cell: (a) => <LienDocument href={a.fiche}>Fiche</LienDocument> },
+    { key: 'fiche', header: '', className: 'text-right', cell: (a) => <LienDocument href={a.fiche} titre="Demande d’absence">Fiche</LienDocument> },
 ];
 
 export const COLONNES_REAFFECTATIONS: DataTableColumn<ReaffectationDossier>[] = [
@@ -204,7 +204,7 @@ export const COLONNES_ETATS_DES_LIEUX: DataTableColumn<Sorties['etats'][number]>
     { key: 'date', header: 'Date', cell: (e) => dateFr(e.date) },
     { key: 'logement', header: 'Logement', cell: (e) => <div className="max-w-72 min-w-44">{libelleLogement(e.logement) ?? '—'}</div> },
     { key: 'observation', header: 'Observation', cell: (e) => <div className="max-w-80 min-w-40 whitespace-normal">{e.observation ?? '—'}</div> },
-    { key: 'pdf', header: '', className: 'text-right', cell: (e) => <LienDocument href={e.pdf}>PDF</LienDocument> },
+    { key: 'pdf', header: '', className: 'text-right', cell: (e) => <LienDocument href={e.pdf} titre="État des lieux">PDF</LienDocument> },
 ];
 
 export const COLONNES_SORTIES: DataTableColumn<Sorties['demandes'][number]>[] = [
@@ -227,7 +227,7 @@ export const COLONNES_SORTIES: DataTableColumn<Sorties['demandes'][number]>[] = 
                 >
                     À restituer : {fcfa(d.decompte.a_restituer)}
                     <span className="mt-1 block">
-                        <LienDocument href={d.decompte.pdf}>Décompte</LienDocument>
+                        <LienDocument href={d.decompte.pdf} titre="Décompte de sortie">Décompte</LienDocument>
                     </span>
                 </Cellule>
             ) : (

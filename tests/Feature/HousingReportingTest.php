@@ -479,10 +479,11 @@ class HousingReportingTest extends TestCase
             array_map(fn ($table) => [$table['title'], $table['kind']], $report[0]['tables']),
         );
         $this->assertSame([['Campagne test', 2]], $report[0]['tables'][1]['rows']);
-        // « Attribué définitif » s'affiche « Résident » dans ce reporting.
+        // Mêmes libellés « Résident » et « Ancien résident » ici et dans le parcours du dossier.
         $this->assertSame('Résident', \App\Services\AdmissionReportingService::libellesEtats()['attribue_definitif']);
         $this->assertSame('Ancien résident', \App\Services\AdmissionReportingService::libellesEtats()['cloture']);
-        $this->assertSame('Attribué définitif', \App\Http\Services\DossierWorkflow::LABELS['attribue_definitif']);
+        $this->assertSame('Résident', \App\Http\Services\DossierWorkflow::LABELS['attribue_definitif']);
+        $this->assertSame('Ancien résident', \App\Http\Services\DossierWorkflow::LABELS['cloture']);
     }
 
     public function test_admissions_follow_the_selected_campaign_without_period_limit(): void

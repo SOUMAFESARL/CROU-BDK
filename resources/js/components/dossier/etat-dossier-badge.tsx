@@ -10,11 +10,11 @@ export const LIBELLES_ETAT_DOSSIER: Record<string, string> = {
     confirme: 'Admis à loger',
     pre_attribue: 'Pré-attribué',
     accepte: 'Accepté par l’étudiant',
-    attribue_definitif: 'Attribué définitif',
+    attribue_definitif: 'Résident',
     refuse: 'Refusé',
     annule: 'Annulé',
     expire: 'Expiré',
-    cloture: 'Clôturé',
+    cloture: 'Ancien résident',
 };
 
 const VARIANTES: Record<string, 'success' | 'neutral' | 'warning' | 'danger' | 'info'> = {

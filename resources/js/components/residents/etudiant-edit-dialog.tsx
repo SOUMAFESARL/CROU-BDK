@@ -76,7 +76,7 @@ const creerSchema = (terminales: string[]) =>
         .superRefine((valeurs, ctx) => {
             const bachelier = terminales.includes(valeurs.niveau_etude_precedent_code);
             const bareme = baremeBac(valeurs.type_bac);
-            if (bachelier && bareme === null) ctx.addIssue({ code: 'custom', path: ['type_bac'], message: 'Choisissez le type de baccalauréat.' });
+            if (bachelier && bareme === null) ctx.addIssue({ code: 'custom', path: ['type_bac'], message: 'Choisissez le type d’enseignement.' });
             const max = bachelier ? bareme : 20;
             const message = bachelier ? `La note au bac doit être comprise entre 1 et ${bareme}.` : 'La moyenne doit être comprise entre 1 et 20.';
             if (max !== null && !nombre(1, max, message).safeParse(valeurs.moyenne).success) ctx.addIssue({ code: 'custom', path: ['moyenne'], message });
@@ -311,7 +311,7 @@ export function EtudiantEditDialog({ etudiant, options, onClose }: Props) {
                                             options.niveaux.filter((niveau) => !niveau.terminale),
                                         )}
                                     {avecDemande && <div className="sm:col-span-2">{liste('filiere_code', 'Filière', options.filieres)}</div>}
-                                    {bachelier && liste('type_bac', 'Type de baccalauréat', OPTIONS_TYPE_BAC, { required: true })}
+                                    {bachelier && liste('type_bac', 'Type d’enseignement', OPTIONS_TYPE_BAC, { required: true })}
                                     {avecDemande &&
                                         champ('moyenne', bachelier ? (bareme ? `Note au bac (sur ${bareme})` : 'Note au bac') : 'Moyenne (sur 20)', { inputMode: 'decimal' })}
                                     {avecDemande && !bachelier && champ('credit_valider', 'Crédits validés (sur 60)', { inputMode: 'numeric' })}

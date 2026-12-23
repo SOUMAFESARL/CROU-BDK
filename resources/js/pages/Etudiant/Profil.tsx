@@ -1,7 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Check, Circle, CircleCheck, Eye, EyeOff, Gavel, IdCard, KeyRound, Loader2, Lock, Phone } from 'lucide-react';
-import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { Check, Gavel, IdCard, Loader2, Lock, Phone } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
+import { FormulaireMotDePasse } from '@/components/auth/formulaire-mot-de-passe';
 import { HistoriqueSanctions, NoteConduite, type Conduite } from '@/components/etudiant/conduite';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
@@ -14,10 +15,7 @@ import { avecFormatTelephone, formatTelephone, PROPS_TELEPHONE } from '@/lib/tel
 import { cn } from '@/lib/utils';
 import {
     coordonneesSchema,
-    motDePasseSchema,
-    reglesActives,
     type Coordonnees,
-    type MotDePasse,
     type ReglesMotDePasse,
 } from '@/schemas/etudiant-profil';
 
@@ -116,7 +114,7 @@ export default function Profil({ onglet, etudiant, conduite, coordonnees, regles
                     </TabsContent>
                     <TabsContent value="securite">
                         <Panneau surtitre="Sécurité" titre="Modifier mon mot de passe">
-                            <FormulaireMotDePasse regles={reglesMotDePasse} url={urls.motDePasse} />
+                            <FormulaireMotDePasse regles={reglesMotDePasse} url={urls.motDePasse} errorBag="passwordChange" />
                         </Panneau>
                     </TabsContent>
                 </Tabs>
@@ -228,91 +226,5 @@ function FormulaireCoordonnees({ valeurs, email1, url }: { valeurs: Coordonnees;
                 </Button>
             </div>
         </form>
-    );
-}
-
-const CHAMPS_MOT_DE_PASSE = ['password', 'password_confirmation'] as const;
-
-function FormulaireMotDePasse({ regles, url }: { regles: ReglesMotDePasse; url: string }) {
-    const schema = useMemo(() => motDePasseSchema(regles), [regles]);
-    const actives = useMemo(() => reglesActives(regles), [regles]);
-    const {
-        register,
-        handleSubmit,
-        setError,
-        reset,
-        watch,
-        formState: { errors, isSubmitting },
-    } = useForm<MotDePasse>({ resolver: zodResolver(schema), defaultValues: { password: '', password_confirmation: '' }, mode: 'onTouched' });
-    const saisie = watch('password');
-
-    const envoyerMotDePasse = handleSubmit((donnees) =>
-        envoyer<MotDePasse>(url, donnees, {
-            method: 'put',
-            setError,
-            champs: CHAMPS_MOT_DE_PASSE,
-            errorBag: 'passwordChange',
-            onSuccess: () => reset(),
-        }),
-    );
-
-    return (
-        <form onSubmit={envoyerMotDePasse} noValidate className="flex flex-col gap-4">
-            <Field id="password" label="Nouveau mot de passe" required error={errors.password?.message}>
-                <ChampMotDePasse id="password" invalid={!!errors.password} describedBy="password-rules" {...register('password')} />
-            </Field>
-            <ul id="password-rules" className="-mt-2 grid gap-1.5 text-sm" aria-label="Règles du mot de passe">
-                {actives.map((regle) => {
-                    const ok = regle.test(saisie);
-
-                    return (
-                        <li key={regle.cle} className={cn('flex items-center gap-2', ok ? 'text-primary' : 'text-muted')}>
-                            {ok ? <CircleCheck {...ICON} size={16} /> : <Circle {...ICON} size={16} />}
-                            {regle.libelle}
-                            <span className="sr-only">{ok ? ' : respectée' : ' : non respectée'}</span>
-                        </li>
-                    );
-                })}
-            </ul>
-            <Field id="password_confirmation" label="Confirmer le nouveau mot de passe" required error={errors.password_confirmation?.message}>
-                <ChampMotDePasse id="password_confirmation" invalid={!!errors.password_confirmation} {...register('password_confirmation')} />
-            </Field>
-            <div className="flex justify-end pt-1">
-                <Button type="submit" disabled={isSubmitting} className="w-full font-medium sm:w-auto">
-                    {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <KeyRound {...ICON} />}
-                    Modifier mon mot de passe
-                </Button>
-            </div>
-        </form>
-    );
-}
-
-type ChampMotDePasseProps = Omit<ComponentProps<typeof Input>, 'type'> & { describedBy?: string };
-
-/** Champ mot de passe avec bouton afficher / masquer. */
-function ChampMotDePasse({ id, invalid, describedBy, ...props }: ChampMotDePasseProps) {
-    const [visible, setVisible] = useState(false);
-    const decrit = [invalid ? `${id}-error` : null, describedBy].filter(Boolean).join(' ') || undefined;
-
-    return (
-        <Input
-            id={id}
-            type={visible ? 'text' : 'password'}
-            autoComplete="new-password"
-            invalid={invalid}
-            aria-describedby={decrit}
-            trailing={
-                <button
-                    type="button"
-                    onClick={() => setVisible((v) => !v)}
-                    aria-label={visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                    aria-pressed={visible}
-                    className="grid size-9 cursor-pointer place-items-center rounded-brand text-muted hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
-                >
-                    {visible ? <EyeOff {...ICON} /> : <Eye {...ICON} />}
-                </button>
-            }
-            {...props}
-        />
     );
 }

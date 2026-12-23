@@ -227,7 +227,7 @@ export default function UsersIndex({ users, filters, showPersonal, createUrl, ex
                                 download
                                 aria-disabled={users.total === 0 || undefined}
                                 className={cn(
-                                    buttonVariants({ variant: 'outline', size: 'sm' }),
+                                    buttonVariants({ variant: 'secondary', size: 'sm' }),
                                     'h-10 px-4 sm:ml-auto',
                                     users.total === 0 && 'pointer-events-none opacity-60',
                                 )}

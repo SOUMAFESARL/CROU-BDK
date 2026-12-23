@@ -16,6 +16,7 @@ import {
 } from "@/components/etudiant/paiement-loyer";
 import { ICON } from "@/components/layout/app-sidebar";
 import { EtudiantLayout } from "@/components/layout/etudiant-layout";
+import { LienPdf } from "@/components/pdf/lien-pdf";
 import { Separator } from '@/components/ui/separator';
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ type Loyer = {
     quittance: DocumentPdf | null;
 };
 
-/** Document PDF à voir (nouvel onglet) ou télécharger. */
+/** Document PDF à voir (fenêtre d'aperçu) ou télécharger. */
 type DocumentPdf = { voir: string; telecharger: string };
 
 type Paiement = {
@@ -399,22 +400,21 @@ export default function MesPaiements({
 const classeIcone =
     "grid size-9 shrink-0 place-items-center rounded-brand text-muted hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none";
 
-/** Voir (nouvel onglet) et télécharger un document : quittance d'un mois payé ou reçu d'un paiement. */
+/** Voir (fenêtre d'aperçu) et télécharger un document : quittance d'un mois payé ou reçu d'un paiement. */
 function ActionsDocument({ pdf, libelle }: { pdf: DocumentPdf | null; libelle: string }) {
     if (!pdf) return <span className="inline-block size-9 shrink-0" aria-hidden />;
 
     return (
         <span className="flex shrink-0 items-center">
-            <a
+            <LienPdf
                 href={pdf.voir}
-                target="_blank"
-                rel="noopener noreferrer"
+                titre={libelle.charAt(0).toUpperCase() + libelle.slice(1)}
                 title={`Voir ${libelle}`}
                 aria-label={`Voir ${libelle}`}
                 className={classeIcone}
             >
                 <Eye {...ICON} />
-            </a>
+            </LienPdf>
             <a
                 href={pdf.telecharger}
                 title={`Télécharger ${libelle}`}

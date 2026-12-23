@@ -60,10 +60,12 @@ type StatCardProps = {
      * Sans valeur, la carte cliquable ouvre une fenêtre de détail.
      */
     selected?: boolean;
+    /** Flèche en haut à droite ; affichée d'office avec `onClick` ou `href`, à demander si la carte est placée dans un bouton ou un lien. */
+    fleche?: boolean;
 };
 
 /** Carte KPI compacte et teintée, utilisée en tête des pages d’administration. */
-export function StatCard({ label, value, tone, extra, highlight = false, children, className, compact = false, onClick, href, selected }: StatCardProps) {
+export function StatCard({ label, value, tone, extra, highlight = false, children, className, compact = false, onClick, href, selected, fleche = Boolean(onClick || href) }: StatCardProps) {
     const colors = KPI_TONES[tone];
     const classes = cn('flex items-center rounded-md border p-3.5', colors.card, className);
 
@@ -71,7 +73,7 @@ export function StatCard({ label, value, tone, extra, highlight = false, childre
         <div className="flex w-full min-w-0 flex-col gap-2">
             <small className="flex min-w-0 items-center justify-between gap-2 text-xs leading-4 font-medium">
                 <span className="truncate">{label}</span>
-                {(onClick || href) && (
+                {fleche && (
                     <ChevronRight size={16} strokeWidth={1.25} className="shrink-0 opacity-70 transition-transform group-hover:translate-x-0.5" aria-hidden />
                 )}
             </small>

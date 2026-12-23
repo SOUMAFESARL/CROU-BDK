@@ -19,6 +19,7 @@ import { nomComplet, type NomPrenoms } from '@/components/etudiant/colonnes-nom'
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { fcfa } from '@/components/paiements/shared';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Accordion } from '@/components/ui/accordion';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -74,9 +75,9 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
                 title="Dossier de l’étudiant"
                 aside={
                     urls.pdf && (
-                        <a href={urls.pdf} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
+                        <LienPdf href={urls.pdf} titre="Dossier de l’étudiant" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
                             <Printer {...ICON} aria-hidden /> Imprimer / PDF
-                        </a>
+                        </LienPdf>
                     )
                 }
             />

@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ICON } from '@/components/layout/app-sidebar';
+import { LienOuPdf } from '@/components/pdf/lien-pdf';
 import { PaginationNext, PaginationPrevious } from '@/components/ui/pagination';
 import { cn } from '@/lib/utils';
 
@@ -73,13 +74,14 @@ type LigneProps = {
     complement?: ReactNode;
     /** Ligne entièrement cliquable. */
     href?: string;
-    nouvelOnglet?: boolean;
+    /** Le lien est un PDF : ouvert dans la fenêtre d'aperçu, sous ce titre. */
+    apercuPdf?: string;
     /** Ligne entièrement cliquable qui déclenche une action (aperçu…) au lieu d'un lien. */
     onClick?: () => void;
     fin?: LucideIcon;
 };
 
-export function Ligne({ icone, titre, detail, libelle, ton, complement, href, nouvelOnglet, onClick, fin: Fin }: LigneProps) {
+export function Ligne({ icone, titre, detail, libelle, ton, complement, href, apercuPdf, onClick, fin: Fin }: LigneProps) {
     const contenu = (
         <>
             <IconeLigne icone={icone} ton={ton} />
@@ -98,13 +100,9 @@ export function Ligne({ icone, titre, detail, libelle, ton, complement, href, no
     return (
         <li>
             {href ? (
-                <a
-                    href={href}
-                    {...(nouvelOnglet ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                    className={cn(classe, cliquable)}
-                >
+                <LienOuPdf href={href} apercuPdf={apercuPdf} className={cn(classe, cliquable)}>
                     {contenu}
-                </a>
+                </LienOuPdf>
             ) : onClick ? (
                 <button type="button" onClick={onClick} className={cn(classe, cliquable, 'w-full cursor-pointer text-left')}>
                     {contenu}

@@ -5,6 +5,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { VignettesEdl } from '@/components/etudiant/photos-edl';
 import { SignaturePad } from '@/components/etudiant/signature-pad';
 import { ICON } from '@/components/layout/app-sidebar';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -181,9 +182,9 @@ export function ConsultationDialog({ cible, onClose }: { cible: { resident: Resi
                         </DialogBody>
                         <DialogFooter>
                             {constat.urls.pdf && (
-                                <a href={constat.urls.pdf} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10')}>
-                                    <FileDown {...ICON} aria-hidden /> Télécharger le PDF
-                                </a>
+                                <LienPdf href={constat.urls.pdf} titre="État des lieux" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10')}>
+                                    <FileDown {...ICON} aria-hidden /> Voir le PDF
+                                </LienPdf>
                             )}
                             <Button size="sm" className="h-10" onClick={onClose}>
                                 Fermer

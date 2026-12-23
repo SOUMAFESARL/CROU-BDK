@@ -96,6 +96,8 @@ return [
         'admin.two-factor.verify' => ['login', 'Connexion à l’administration (code de vérification)', null, null],
         'admin.logout' => ['logout', 'Déconnexion de l’administration', null, null],
         'admin.profile.password' => ['update', 'Changement de son mot de passe', null, null],
+        'admin.profile.photo.update' => ['update', 'Changement de sa photo de profil', null, null],
+        'admin.profile.photo.destroy' => ['delete', 'Suppression de sa photo de profil', null, null],
         'admin.cite-active.update' => ['action', 'Changement de la cité affichée', 'cite', 'cite_id'],
 
         // Dossiers, admissions et campagnes
@@ -208,6 +210,8 @@ return [
         $i.'quickCreateChambre' => ['update', 'Configuration d’une chambre', 'chambre', 'code'],
         $i.'quickCreateAllChambre' => ['update', 'Configuration des chambres à partir d’une chambre', 'chambre', 'code'],
         $i.'toggle-status' => ['update', ['type', 'campus' => 'Changement de statut d’un campus', 'cite' => 'Changement de statut d’une cité', 'batiment' => 'Changement de statut d’un bâtiment', 'chambre' => 'Changement de statut d’une chambre', '*' => 'Changement de statut d’un élément du parc'], '@type', 'code'],
+        $i.'destroyBatiments' => ['delete', 'Suppression de plusieurs bâtiments', 'cite', 'cite'],
+        $i.'destroyChambres' => ['delete', 'Suppression de plusieurs chambres', 'batiment', 'batiment'],
         $i.'destroy' => ['delete', ['type', 'campus' => 'Suppression d’un campus', 'cite' => 'Suppression d’une cité', 'batiment' => 'Suppression d’un bâtiment', 'chambre' => 'Suppression d’une chambre', '*' => 'Suppression d’un élément du parc'], '@type', 'code'],
 
         // Paramétrage de l'hébergement

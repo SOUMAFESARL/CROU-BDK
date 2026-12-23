@@ -11,16 +11,8 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { initiales } from '@/lib/text';
 import type { SharedProps } from '@/types/global';
-
-function initiales(nom: string): string {
-    return nom
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((mot) => mot[0]?.toUpperCase())
-        .join('');
-}
 
 function metaCsrfToken(): string {
     return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';

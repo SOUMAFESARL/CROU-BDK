@@ -1,5 +1,6 @@
 import { FileText, Minus, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
@@ -176,9 +177,9 @@ export function PlanUpload({ id, file, onFileChange, existingUrl, removeExisting
                         </span>
                     )}
                     <div className="min-w-0 flex-1 text-sm">
-                        <a href={existingUrl} target="_blank" rel="noopener" className="text-primary hover:underline">
+                        <LienPdf href={existingUrl} titre="Plan actuel" fichierDepose className="text-primary hover:underline">
                             Voir le plan actuel
-                        </a>
+                        </LienPdf>
                         <p className="text-xs text-muted">{removeExisting ? 'Sera supprimé à l’enregistrement.' : 'Déposez un fichier pour le remplacer.'}</p>
                     </div>
                     {onRemoveExistingChange && (

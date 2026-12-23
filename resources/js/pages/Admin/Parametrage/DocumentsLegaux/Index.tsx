@@ -137,7 +137,7 @@ export default function DocumentsLegauxIndex({ documents, types, kpis, filters, 
             className: 'text-right',
             cell: (d) => (
                 <RowActions>
-                    {d.urls.pdf && <RowAction label="Consulter le PDF" icon={FileText} href={d.urls.pdf} newTab tone="view" />}
+                    {d.urls.pdf && <RowAction label="Consulter le PDF" icon={FileText} href={d.urls.pdf} apercuPdf={d.title} tone="view" />}
                     {d.urls.edit && <RowAction label="Ouvrir le document" icon={FolderOpen} href={d.urls.edit} tone="edit" />}
                     {d.urls.destroy && <RowAction label="Retirer le document" icon={Trash2} tone="danger" onClick={() => setARetirer(d)} />}
                 </RowActions>

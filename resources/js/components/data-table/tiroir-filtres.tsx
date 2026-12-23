@@ -1,5 +1,13 @@
 import { SlidersHorizontal, X, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+    Children,
+    createContext,
+    Fragment,
+    isValidElement,
+    useContext,
+    useState,
+    type ReactNode,
+} from "react";
 import { ICON } from "@/components/layout/app-sidebar";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -22,11 +30,28 @@ export type OptionFiltre = { id: string; name: string };
 
 const TOUS = "all";
 
+/** Jusqu'à ce nombre de champs, les filtres sont affichés dans la barre de la liste ; au-delà, dans le tiroir. */
+const MAX_FILTRES_DANS_LA_BARRE = 3;
+
+/** Vrai quand les `ChoixFiltre` sont affichés dans la barre (sans libellé au-dessus). */
+const DansLaBarre = createContext(false);
+
+/** Nombre de `ChoixFiltre` parmi les enfants, fragments compris. */
+function compterChoix(children: ReactNode): number {
+    return Children.toArray(children).reduce<number>((total, enfant) => {
+        if (!isValidElement<{ children?: ReactNode }>(enfant)) return total;
+        if (enfant.type === ChoixFiltre) return total + 1;
+        return enfant.type === Fragment
+            ? total + compterChoix(enfant.props.children)
+            : total;
+    }, 0);
+}
+
 /**
  * Bouton « Filtres » de la barre d'une liste : ouvre le tiroir des filtres ; la pastille donne le nombre de filtres
  * du tiroir en cours.
  */
-export function BoutonFiltres({
+function BoutonFiltres({
     actifs,
     onClick,
 }: {
@@ -50,7 +75,10 @@ export function BoutonFiltres({
     );
 }
 
-/** Liste déroulante d'un filtre du tiroir, avec son libellé ; « Tous » vaut la chaîne vide. */
+/**
+ * Liste déroulante d'un filtre, enfant direct (ou dans un fragment) de `FiltresListe` : libellé au-dessus dans le
+ * tiroir, libellé pour lecteur d'écran seulement dans la barre. « Tous » vaut la chaîne vide.
+ */
 export function ChoixFiltre({
     id,
     valeur,
@@ -70,49 +98,48 @@ export function ChoixFiltre({
     icone: LucideIcon;
     disabled?: boolean;
 }) {
-    return (
-        <Field id={id} label={label}>
-            <Select
-                disabled={disabled}
-                value={valeur || TOUS}
-                onValueChange={(value) => onChange(value === TOUS ? "" : value)}
+    const dansLaBarre = useContext(DansLaBarre);
+    const liste = (
+        <Select
+            disabled={disabled}
+            value={valeur || TOUS}
+            onValueChange={(value) => onChange(value === TOUS ? "" : value)}
+        >
+            <SelectTrigger
+                id={id}
+                aria-label={dansLaBarre ? label : undefined}
+                className={dansLaBarre ? "h-10 w-full sm:w-60" : "h-10 w-full"}
             >
-                <SelectTrigger id={id} className="h-10 w-full">
-                    <span className="flex min-w-0 items-center gap-2">
-                        <Icone
-                            {...ICON}
-                            className="shrink-0 text-primary"
-                            aria-hidden
-                        />
-                        <SelectValue />
-                    </span>
-                </SelectTrigger>
-                <SelectContent>
-                    <SelectItem value={TOUS}>{tous}</SelectItem>
-                    {options.map((option) => (
-                        <SelectItem key={option.id} value={option.id}>
-                            {option.name}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
+                <span className="flex min-w-0 items-center gap-2">
+                    <Icone
+                        {...ICON}
+                        className="shrink-0 text-primary"
+                        aria-hidden
+                    />
+                    <SelectValue />
+                </span>
+            </SelectTrigger>
+            <SelectContent>
+                <SelectItem value={TOUS}>{tous}</SelectItem>
+                {options.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                        {option.name}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    );
+
+    return dansLaBarre ? (
+        liste
+    ) : (
+        <Field id={id} label={label}>
+            {liste}
         </Field>
     );
 }
 
-/**
- * Tiroir (à droite) des filtres d'une liste : chaque choix recharge la liste aussitôt ; « Effacer les filtres » vide
- * ceux du tiroir, le bouton principal (« Voir N … ») ferme le tiroir.
- */
-export function TiroirFiltres({
-    ouvert,
-    onOpenChange,
-    sujet,
-    actifs,
-    onEffacer,
-    voir,
-    children,
-}: {
+type TiroirFiltresProps = {
     ouvert: boolean;
     onOpenChange: (ouvert: boolean) => void;
     /** Liste filtrée, affichée au-dessus du titre (« Liste des chambres »). */
@@ -123,7 +150,48 @@ export function TiroirFiltres({
     /** Libellé du bouton qui ferme le tiroir (« Voir 12 chambres »). */
     voir: string;
     children: ReactNode;
-}) {
+};
+
+/**
+ * Filtres d'une liste, à placer dans sa barre : affichés directement jusqu'à trois champs, sinon rangés dans un tiroir
+ * ouvert par le bouton « Filtres ».
+ */
+export function FiltresListe({
+    children,
+    ...tiroir
+}: Omit<TiroirFiltresProps, "ouvert" | "onOpenChange">) {
+    const [ouvert, setOuvert] = useState(false);
+
+    if (compterChoix(children) <= MAX_FILTRES_DANS_LA_BARRE) {
+        return <DansLaBarre value={true}>{children}</DansLaBarre>;
+    }
+
+    return (
+        <>
+            <BoutonFiltres
+                actifs={tiroir.actifs}
+                onClick={() => setOuvert(true)}
+            />
+            <TiroirFiltres ouvert={ouvert} onOpenChange={setOuvert} {...tiroir}>
+                {children}
+            </TiroirFiltres>
+        </>
+    );
+}
+
+/**
+ * Tiroir (à droite) des filtres d'une liste : chaque choix recharge la liste aussitôt ; « Effacer les filtres » vide
+ * ceux du tiroir, le bouton principal (« Voir N … ») ferme le tiroir.
+ */
+function TiroirFiltres({
+    ouvert,
+    onOpenChange,
+    sujet,
+    actifs,
+    onEffacer,
+    voir,
+    children,
+}: TiroirFiltresProps) {
     return (
         <Sheet open={ouvert} onOpenChange={onOpenChange}>
             <SheetContent

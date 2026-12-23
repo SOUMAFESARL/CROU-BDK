@@ -16,7 +16,7 @@
         .entete h1 { margin: 0; font-size: 15px; color: #1f2328; font-weight: normal; }
         .entete p { margin: 3px 0 0; color: #54595f; font-size: 9px; }
         table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 4px 5px; border: 1px solid #e6e9e2; text-align: left; vertical-align: top; }
+        th, td { padding: 4px 5px; border: 1px solid #e6e9e2; text-align: left; vertical-align: top; word-wrap: break-word; }
         th { background: #ebf8de; color: #006400; font-weight: normal; }
         thead { display: table-header-group; }
         tr { page-break-inside: avoid; }
@@ -32,8 +32,9 @@
         // Longue liste : `par_page` lignes par tableau, un tableau par page (dompdf ralentit fortement sur un seul grand tableau) ;
         // `largeurs` (% par colonne) garde alors les mêmes colonnes d'une page à l'autre. Par défaut : un seul tableau.
         // Le premier tableau est plus court : l'en-tête du document occupe le haut de la première page.
-        $tableaux = empty($par_page) || ! $lignes ? [$lignes]
-            : [array_slice($lignes, 0, $par_page - 5), ...array_chunk(array_slice($lignes, $par_page - 5), $par_page)];
+        // `pages` : lignes déjà réparties par page (hauteurs variables).
+        $tableaux = ! empty($pages) ? $pages : (empty($par_page) || ! $lignes ? [$lignes]
+            : [array_slice($lignes, 0, $par_page - 5), ...array_chunk(array_slice($lignes, $par_page - 5), $par_page)]);
     @endphp
     <table class="institution">
         <tr>

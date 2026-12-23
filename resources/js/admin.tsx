@@ -2,6 +2,7 @@ import '../css/admin.css';
 import { createInertiaApp, router } from '@inertiajs/react';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createRoot } from 'react-dom/client';
+import { ApercuPdfHote } from '@/components/pdf/lien-pdf';
 import { Toaster } from '@/components/ui/sonner';
 import { definirSysteme, systeme, type Systeme } from '@/lib/systeme';
 
@@ -26,6 +27,7 @@ createInertiaApp({
             <>
                 <Toaster />
                 <App {...props} />
+                <ApercuPdfHote />
             </>,
         );
     },

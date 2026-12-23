@@ -327,7 +327,7 @@ class AdmissionResultDiffusion
         $sansMotDePasse = $delivery->resultat === AdmissionSmsTemplates::DEFINITIVE
             && $etudiant && blank($etudiant->getRawOriginal('password'));
         $valeurs = [AdmissionSmsTemplates::PASSWORD => $motDePasse ?? ($sansMotDePasse
-            ? 'vos accès seront envoyés après l’attribution définitive de votre chambre'
+            ? 'vos accès seront envoyés dès que vous serez résident'
             : 'votre mot de passe actuel (à défaut, « Mot de passe oublié » sur la page de connexion)')];
         $delivery->body = AdmissionSmsTemplates::fill($delivery->body, $valeurs);
         if ($html !== null) {

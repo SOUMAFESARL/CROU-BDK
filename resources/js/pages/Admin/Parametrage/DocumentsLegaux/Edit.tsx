@@ -10,6 +10,7 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { RecapSection } from '@/components/parc-immobilier/form/inputs';
 import { FormAlert, SectionTitle, useWizard, Wizard, type WizardStep } from '@/components/parc-immobilier/form/wizard';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Field } from '@/components/ui/field';
@@ -267,10 +268,9 @@ function Editeur({ document, versions, urls }: Props) {
                             <ArrowLeft {...ICON} aria-hidden /> Retour aux documents
                         </a>
                         {urls.pdf && (
-                            <a
+                            <LienPdf
                                 href={urls.pdf}
-                                target="_blank"
-                                rel="noopener"
+                                titre={document.title || document.type_label}
                                 className={cn(
                                     buttonVariants({
                                         variant: 'secondary',
@@ -280,7 +280,7 @@ function Editeur({ document, versions, urls }: Props) {
                                 )}
                             >
                                 <FileText {...ICON} aria-hidden /> Consulter le PDF
-                            </a>
+                            </LienPdf>
                         )}
                         {urls.destroy && (
                             <Button
@@ -407,9 +407,9 @@ function Editeur({ document, versions, urls }: Props) {
                                         </span>
                                     </span>
                                     {urls.pdf && (
-                                        <a href={urls.pdf} target="_blank" rel="noopener" className="text-sm font-medium text-primary hover:underline">
+                                        <LienPdf href={urls.pdf} titre={document.title || document.type_label} className="text-sm font-medium text-primary hover:underline">
                                             Consulter le PDF
-                                        </a>
+                                        </LienPdf>
                                     )}
                                 </div>
                             )}
@@ -530,14 +530,13 @@ function Editeur({ document, versions, urls }: Props) {
                                             </span>
                                         </span>
                                         {version.pdf && (
-                                            <a
+                                            <LienPdf
                                                 href={version.pdf}
-                                                target="_blank"
-                                                rel="noopener"
+                                                titre={document.title || document.type_label}
                                                 className="flex items-center gap-1.5 font-medium text-primary hover:underline"
                                             >
                                                 <FileText className="size-4" aria-hidden /> PDF
-                                            </a>
+                                            </LienPdf>
                                         )}
                                     </li>
                                 ))}

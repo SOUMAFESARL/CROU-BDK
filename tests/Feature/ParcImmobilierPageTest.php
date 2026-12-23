@@ -366,6 +366,52 @@ class ParcImmobilierPageTest extends TestCase
         $this->assertNotNull(\App\Models\Chambre::find('r1'));
     }
 
+    public function test_suppression_des_chambres_cochees_garde_les_occupees_et_les_autres_batiments(): void
+    {
+        DB::table('chambre')->insert(['id_chambre' => 'autre', 'numero_chambre' => '900', 'batiment_id' => 'b2']);
+        $this->assertStringEndsWith('/batiments/b1/chambres', $this->parcPage(['batiment' => 'b1'])['props']['urls']['destroySelection']);
+        $this->assertNull($this->parcPage([])['props']['urls']['destroySelection']);
+
+        $this->supprimerChambres(['r1', 'r2', 'r3', 'autre']);
+
+        $this->assertSame('2 chambres supprimées.', session('success'));
+        $this->assertStringContainsString('occupées ou réservées : 101.', session('error'));
+        $this->assertEqualsCanonicalizing(['r1', 'r4', 'autre'], \App\Models\Chambre::pluck('id_chambre')->all());
+    }
+
+    public function test_suppression_des_batiments_coches_garde_ceux_qui_ont_des_chambres(): void
+    {
+        // b2 : une seule chambre, non configurée ; elle bloque quand même la suppression.
+        DB::table('chambre')->insert(['id_chambre' => 'nc', 'numero_chambre' => '900', 'batiment_id' => 'b2']);
+        DB::table('batiment')->insert(['id_batiment' => 'ailleurs', 'name' => 'Ailleurs', 'cite_id' => 'cB']);
+        $props = $this->parcPage(['cite' => 'cA'])['props'];
+        $this->assertStringEndsWith('/cites/cA/batiments', $props['urls']['destroySelection']);
+        $supprimables = array_column($props['items']['data'], 'supprimable', 'id');
+        $this->assertSame([false, false, true], [$supprimables['b1'], $supprimables['b2'], $supprimables['b3']]);
+
+        $request = Request::create('/admin/gestion-hebergement/parc-immobilier/cites/cA/batiments', 'DELETE', ['batiments' => ['b1', 'b2', 'b3', 'b4', 'ailleurs']]);
+        app(ParcImmobilierController::class)->destroyBatiments($request, \App\Models\Cite::findOrFail('cA'));
+
+        $this->assertSame('2 bâtiments supprimés.', session('success'));
+        $this->assertStringContainsString('encore des chambres : Bâtiment 01, Bâtiment 02.', session('error'));
+        $restants = \App\Models\Batiment::pluck('id_batiment');
+        $this->assertCount(10, $restants);
+        $this->assertTrue($restants->contains('ailleurs'));
+        $this->assertFalse($restants->contains('b3'));
+    }
+
+    public function test_suppression_groupee_sans_chambre_cochee_refusee(): void
+    {
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->supprimerChambres([]);
+    }
+
+    private function supprimerChambres(array $ids): void
+    {
+        $request = Request::create('/admin/gestion-hebergement/parc-immobilier/batiments/b1/chambres', 'DELETE', ['chambres' => $ids]);
+        app(ParcImmobilierController::class)->destroyChambres($request, \App\Models\Batiment::findOrFail('b1'));
+    }
+
     public function test_le_parc_n_a_plus_d_onglet_des_equipements_affectes(): void
     {
         // Le matériel affecté au parc est un onglet de « Gestion de stocks ».

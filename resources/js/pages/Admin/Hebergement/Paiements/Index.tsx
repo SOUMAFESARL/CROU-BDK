@@ -173,7 +173,7 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                 <RowActions>
                     {p.urls.valider && <RowAction label="Valider le paiement" icon={Check} tone="success" onClick={() => setAction({ type: 'valider', paiement: p })} />}
                     {p.urls.annuler && <RowAction label="Annuler le paiement" icon={X} tone="danger" onClick={() => setAction({ type: 'annuler', paiement: p })} />}
-                    {p.urls.recu && <RowAction label="Imprimer le reçu" icon={Printer} href={p.urls.recu} newTab />}
+                    {p.urls.recu && <RowAction label="Imprimer le reçu" icon={Printer} href={p.urls.recu} apercuPdf="Reçu de paiement" />}
                     {p.urls.show && <RowAction label="Voir le détail" icon={Eye} href={p.urls.show} tone="view" />}
                 </RowActions>
             ),
@@ -308,7 +308,7 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                                             </Button>
                                         )}
                                         {urls.export && (
-                                            <a href={urls.export} title="Export CSV" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
+                                            <a href={urls.export} title="Export CSV" className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
                                                 <Download {...ICON} aria-hidden /> Exporter
                                             </a>
                                         )}

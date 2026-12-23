@@ -109,7 +109,7 @@ export default function EntreeLogement({ prochainRendezVous, rendezVous, contrat
                         </div>
                     ) : (
                         <Notice icone={Info}>
-                            Le rendez-vous est programmé après l’attribution définitive et votre approbation du contrat, selon les créneaux d’accueil disponibles.
+                            Le rendez-vous est programmé une fois que vous êtes résident et que vous avez approuvé le contrat, selon les créneaux d’accueil disponibles.
                         </Notice>
                     )}
 

@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ArrowRight, Layers, MapPin, UserRound } from 'lucide-react';
 import type { MouseEvent } from 'react';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { ItemActionsMenu, type ParcActions } from './actions';
 import { estActif, nombre, StatutBadge } from './labels';
@@ -8,7 +9,16 @@ import { OccupationBar, tauxOccupation } from './occupation-bar';
 import type { BatimentItem, CiteItem } from './types';
 
 /** Carte d'une cité ou d'un bâtiment : identité, chiffres clés, occupation et accès au niveau suivant (clic sur la carte = détail). */
-export function EntityCard({ item, actions }: { item: CiteItem | BatimentItem; actions: ParcActions }) {
+export function EntityCard({
+    item,
+    actions,
+    selection = null,
+}: {
+    item: CiteItem | BatimentItem;
+    actions: ParcActions;
+    /** Case à cocher de la carte (`motif` : raison pour laquelle elle est bloquée). */
+    selection?: { cochee: boolean; motif: string | null; onChange: (coche: boolean) => void } | null;
+}) {
     const actif = estActif(item);
     const { resume } = item;
     const chiffres =
@@ -39,9 +49,21 @@ export function EntityCard({ item, actions }: { item: CiteItem | BatimentItem; a
             className={cn(
                 'group flex cursor-pointer flex-col rounded-brand border bg-white transition-shadow hover:shadow-[0_6px_20px_rgba(0,100,0,0.08)]',
                 !actif && 'bg-gray-50/60',
+                selection?.cochee && 'border-primary ring-1 ring-primary',
             )}
         >
             <div className="flex items-start gap-3 p-4">
+                {selection && (
+                    // L'infobulle est sur l'enveloppe : une case désactivée ne reçoit pas toujours le survol.
+                    <span title={selection.motif ?? undefined} className="mt-0.5 inline-flex">
+                        <Checkbox
+                            aria-label={`Cocher ${item.name}${selection.motif ? ` (${selection.motif})` : ''}`}
+                            disabled={selection.motif !== null}
+                            checked={selection.cochee}
+                            onCheckedChange={(coche) => selection.onChange(coche === true)}
+                        />
+                    </span>
+                )}
                 <div className="min-w-0 flex-1">
                     <button
                         type="button"

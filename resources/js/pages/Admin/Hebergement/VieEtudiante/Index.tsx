@@ -7,6 +7,7 @@ import { colonnesNomPrenoms, nomComplet, type NomPrenoms } from '@/components/et
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -278,7 +279,7 @@ export default function VieEtudianteIndex({ etudiants, compteurs, filters, statu
                                 {exports && (
                                     <DropdownMenu modal={false}>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="outline" size="sm" className="h-10 px-4">
+                                            <Button variant="secondary" size="sm" className="h-10 px-4">
                                                 <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                             </Button>
                                         </DropdownMenuTrigger>
@@ -290,9 +291,9 @@ export default function VieEtudianteIndex({ etudiants, compteurs, filters, statu
                                             </DropdownMenuItem>
                                             {exports.pdf ? (
                                                 <DropdownMenuItem asChild className="cursor-pointer">
-                                                    <a href={exports.pdf} target="_blank" rel="noreferrer">
+                                                    <LienPdf href={exports.pdf} titre="Liste des étudiants">
                                                         <Printer {...ICON} aria-hidden /> Imprimer (PDF)
-                                                    </a>
+                                                    </LienPdf>
                                                 </DropdownMenuItem>
                                             ) : (
                                                 <DropdownMenuItem disabled>

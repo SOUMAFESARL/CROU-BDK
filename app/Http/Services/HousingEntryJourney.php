@@ -51,7 +51,7 @@ class HousingEntryJourney
                     if ($dossier->etat_dossier==='attribue_definitif' && $assignment->estActive()){
                         if (!StudentContractApproval::where('assignment_id',$assignment->getKey())->exists())
                             app(StudentContractApprovalService::class)->current(Etudiant::findOrFail($assignment->etudiant_id));
-                        $this->message($assignment,'contract','Votre attribution définitive et votre contrat',
+                        $this->message($assignment,'contract','Vous êtes résident : votre contrat',
                             'Votre attribution est validée. Consultez et approuvez votre contrat : '.route('etudiants.contract.approval')
                             .'. Votre rendez-vous d’entrée sera proposé après approbation, selon les créneaux du service Logement.');
                         app(EntryAppointmentService::class)->schedule($assignment->getKey());
