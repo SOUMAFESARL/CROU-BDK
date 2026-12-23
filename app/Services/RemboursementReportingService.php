@@ -166,6 +166,7 @@ class RemboursementReportingService
             'matricule' => $dossier->etudiant?->matricule ?: '—',
             'cite' => $chambre?->cite?->name ?? '—',
             'batiment' => $chambre?->batiment?->name ?? '—',
+            'chambre' => $chambre?->numero_chambre ?: null,
             'logement' => $chambre?->numero_chambre ? 'Chambre '.$chambre->numero_chambre : '—',
             // Montants du décompte de sortie (inconnus tant que l'état des lieux n'est pas fait).
             'caution' => $decompte ? (float) $decompte->caution_disponible : null,

@@ -142,6 +142,12 @@ class ReportingHebergementController extends Controller
                     ],
                 ];
             },
+            // Vue générale des loyers et paiements : étudiants de la campagne ayant des impayés.
+            'etudiantsImpayes' => fn () => $module === 'finances' && $campagne !== null
+                ? app(FinanceReportingService::class)->etudiantsImpayes($campagne) : null,
+            // Graphique « Encaissements » de la même vue : montants validés par jour.
+            'encaissements' => fn () => $module === 'finances' && $campagne !== null
+                ? app(FinanceReportingService::class)->encaissementsParJour($campagne) : null,
             // Onglet « Détail des remboursements » des loyers et paiements (agents qui consultent les remboursements de caution).
             'remboursements' => function () use ($module, $campagne, $request, $user) {
                 $service = app(RemboursementReportingService::class);

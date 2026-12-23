@@ -424,8 +424,7 @@ class HousingReportingService
     /**
      * Loyers et paiements, sur le modèle des campagnes et des résidents : chiffres de la campagne affichée (ou de toutes
      * les campagnes ; la synthèse de direction, sans choix, prend toutes les campagnes), calculés comme sur la page
-     * Paiements (FinanceReportingService). Indicateurs groupés côté React (DISPOSITIONS['finances']), puis quatre graphiques
-     * sur deux colonnes. Onglets « Détail des paiements » et, pour les agents qui consultent les remboursements de caution,
+     * Paiements (FinanceReportingService). Vue générale en tableau de bord côté React (vue-finances.tsx). Onglets « Détail des paiements » et, pour les agents qui consultent les remboursements de caution,
      * « Détail des remboursements » (listes, filtres, exports). Les clés « Taux de recouvrement (%) »,
      * « Impayés (F CFA) » et « Encaissements validés (F CFA) » sont reprises par la synthèse de direction.
      */

@@ -31,10 +31,10 @@ class FinancesReportingTest extends TestCase
                 $this->campagnesImpayes[] = $campagne;
 
                 return [
-                    ['id' => 'f1', 'residence' => 'Cité B', 'en_retard' => 1, 'montant' => 15000.0, 'mois' => [
+                    ['id' => 'f1', 'nom' => 'KONE', 'prenoms' => 'Awa', 'residence' => 'Cité B', 'en_retard' => 1, 'montant' => 15000.0, 'mois' => [
                         ['cle' => '2026-09', 'montant' => 15000.0, 'en_retard' => true],
                     ]],
-                    ['id' => 'x1', 'residence' => 'Cité A', 'en_retard' => 0, 'montant' => 40000.0, 'mois' => [
+                    ['id' => 'x1', 'nom' => 'BAMBA', 'prenoms' => 'Ali', 'residence' => 'Cité A', 'en_retard' => 0, 'montant' => 40000.0, 'mois' => [
                         ['cle' => '2026-09', 'montant' => 20000.0, 'en_retard' => false],
                         ['cle' => '2026-10', 'montant' => 20000.0, 'en_retard' => false],
                     ]],
@@ -131,6 +131,8 @@ class FinancesReportingTest extends TestCase
             $paiement('p3', 'f1', 'a2', 'caution', 'especes', 'valide', 10000, '2026-09-20 08:00:00', 'B', 'r3'),
             $paiement('p4', 'x1', 'a3', 'loyer', 'mtn_money', 'en_attente', 20000, '2026-09-24 11:00:00', 'A', 'r1', json_encode(['2026-09'])),
             $paiement('p5', 'x1', 'a3', 'frais_dossier', 'especes', 'valide', 2000, '2026-08-30 15:00:00', 'A', 'r1'),
+            // Versement d'un remboursement de caution : seulement dans « Détail des remboursements ».
+            $paiement('p7', 'f1', 'a2', 'caution', 'virement', 'rembourse', 8000, '2026-09-24 12:00:00', 'B', 'r3'),
             // Autre campagne.
             $paiement('p6', 'o1', 'a5', 'loyer', 'especes', 'valide', 30000, '2025-10-01 10:00:00', 'A', 'r1'),
         ]);
@@ -162,17 +164,16 @@ class FinancesReportingTest extends TestCase
         // Plus de carte « Autres frais » ; sans table des remboursements, pas de carte « Cautions remboursées ».
         $this->assertArrayNotHasKey('Autres frais (F CFA)', $m);
         $this->assertArrayNotHasKey('Cautions remboursées (F CFA)', $m);
-        $this->assertEquals([1, 20000], [$m['Paiements en attente'], $m['Paiements en attente (F CFA)']]);
+        // Paiements en attente : plus de carte (demande du CROU), ils se filtrent dans « Détail des paiements ».
+        $this->assertArrayNotHasKey('Paiements en attente', $m);
         // Sans table des paiements en ligne, pas de carte « à vérifier ».
         $this->assertArrayNotHasKey('Paiements en ligne à vérifier', $m);
 
         $tables = collect($vue['tables'])->keyBy('title');
-        $this->assertSame(['breakdown', 'stacked', 'monthly', 'breakdown'], array_column($vue['tables'], 'kind'));
-        $this->assertEquals([['Recouvré', 25000], ['À échoir', 40000], ['En retard', 15000]], $tables['Situation des loyers']['rows']);
+        $this->assertSame(['Recouvrement par cité', 'Encaissements par mois'], array_column($vue['tables'], 'title'));
         $this->assertEquals([['Cité A', 20000, 40000, 0], ['Cité B', 5000, 0, 15000]], $tables['Recouvrement par cité']['rows']);
         $this->assertSame(FinanceReportingService::COULEURS_SITUATION, $tables['Recouvrement par cité']['colors']);
         $this->assertEquals([['2026-08', 2000], ['2026-09', 35000]], $tables['Encaissements par mois']['rows']);
-        $this->assertEquals([['Espèces', 32000], ['Orange Money', 5000]], $tables['Encaissements par moyen de paiement']['rows']);
     }
 
     public function test_all_campaigns_include_other_campaigns(): void
@@ -202,7 +203,7 @@ class FinancesReportingTest extends TestCase
         $service = app(FinanceReportingService::class);
         $ids = fn (array $entree, string $campagne = 'c26') => $service->requete($campagne, $service->filtresEtOptions($entree, $campagne)['filtres'])->pluck('id_paiement')->all();
 
-        // Les plus récents d'abord, tous statuts, sans les paiements d'une autre campagne.
+        // Les plus récents d'abord, tous statuts, sans les remboursements ni les paiements d'une autre campagne.
         $this->assertSame(['p4', 'p2', 'p3', 'p1', 'p5'], $ids([]));
         $this->assertSame(['p4'], $ids(['statut' => 'en_attente']));
         $this->assertSame(['p3'], $ids(['type' => 'caution']));
@@ -216,6 +217,19 @@ class FinancesReportingTest extends TestCase
         // Valeurs inconnues ou plus proposées : ignorées (le bâtiment b1 n'est pas dans la cité B).
         $this->assertSame(['p2', 'p3'], $ids(['residence' => 'B', 'batiment' => 'b1', 'statut' => 'inconnu']));
         $this->assertSame(['p4', 'p2', 'p3', 'p1', 'p5', 'p6'], $ids([], HousingReportingService::TOUTES_CAMPAGNES));
+
+        // Graphique : paiements validés seulement, par jour ; le total est celui des encaissements validés (37 000).
+        $this->assertEquals([['2026-08-30', 2000], ['2026-09-12', 20000], ['2026-09-20', 10000], ['2026-09-21', 5000]], $service->encaissementsParJour('c26'));
+        // Vue générale : étudiants ayant des impayés, f1 (en retard) avant x1 (plus gros montant, mais à échoir).
+        $impayes = $service->etudiantsImpayes('c26');
+        $this->assertSame(['KONE Awa', 'BAMBA Ali'], array_column($impayes['lignes'], 'resident'));
+        $this->assertEquals([[1, 1, 15000], [2, 0, 40000]], array_map(fn ($l) => [$l['mois'], $l['en_retard'], $l['montant']], $impayes['lignes']));
+        $this->assertStringContainsString('campagne=c26', $impayes['lien']);
+        $un = $service->etudiantsImpayes('c26', 1);
+        $this->assertSame([2, 1], [$un['total'], count($un['lignes'])]);
+        // Indicateurs et liste : une seule lecture des impayés.
+        $service->vueGenerale('c26');
+        $this->assertSame(['c26'], $this->campagnesImpayes);
 
         ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions([], 'c26');
         $this->assertSame(['Cité A', 'Cité B'], $options['cites']->pluck('name')->all());

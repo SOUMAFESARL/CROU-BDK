@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { BoutonFiltres, ChoixFiltre, TiroirFiltres, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
+import { CelluleLogement } from '@/components/reporting/cellule-logement';
 import { PeriodeDepot } from '@/components/reporting/liste-demandes';
 import { nombre } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
@@ -20,15 +21,16 @@ export type LignePaiement = {
     matricule: string;
     cite: string;
     batiment: string;
-    /** « Chambre 101 · lit 2 », ou « — » sans chambre (paiement avant l’attribution). */
-    logement: string;
+    /** Chambre et lit ; null si inconnus. */
+    chambre: string | null;
+    lit: number | null;
     type: string;
     /** Nature du type (`FinanceReportingService::NATURES`) : loyers (loyer, avance), cautions ou autres frais. */
     nature: 'loyers' | 'cautions' | 'autres' | string;
     mois: string;
     canal: string;
     montant: number;
-    statut: 'valide' | 'en_attente' | 'echoue' | 'annule' | 'rembourse' | string;
+    statut: 'valide' | 'en_attente' | 'echoue' | 'annule' | string;
     statut_label: string;
     /** Dossier de l’étudiant, si l’agent peut l’ouvrir. */
     lien: string | null;
@@ -91,14 +93,7 @@ const colonnes: DataTableColumn<LignePaiement>[] = [
     {
         key: 'logement',
         header: 'Logement',
-        cell: (ligne) => (
-            <div className="flex flex-col">
-                <span className="font-medium text-gray-900">{ligne.logement}</span>
-                {[ligne.batiment, ligne.cite].some((part) => part !== '—') && (
-                    <span className="text-xs text-muted">{[ligne.batiment, ligne.cite].filter((part) => part !== '—').join(' · ')}</span>
-                )}
-            </div>
-        ),
+        cell: (ligne) => <CelluleLogement ligne={ligne} />,
     },
     { key: 'type', header: 'Type', cell: (ligne) => <Badge variant={COULEURS_TYPE[ligne.nature] ?? 'neutral'}>{ligne.type}</Badge> },
     { key: 'mois', header: 'Mois', cell: (ligne) => ligne.mois },

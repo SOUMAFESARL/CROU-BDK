@@ -30,6 +30,8 @@ import { ListeRemboursements, type RemboursementsProps } from '@/components/repo
 import { ListeResidents, type ResidentsProps } from '@/components/reporting/liste-residents';
 import { ChoixCampagne, type CampagneOption } from '@/components/paiements/shared';
 import { nombre, ReportChartCard, type ReportTable } from '@/components/reporting/report-charts';
+import type { LigneEncaissement } from '@/components/reporting/encaissements-chart';
+import { VueFinances, type EtudiantsImpayes } from '@/components/reporting/vue-finances';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { PageHeader } from '@/components/ui/page-header';
@@ -68,6 +70,10 @@ type ReportingProps = {
     residents: ResidentsProps | null;
     /** Onglet « Détail des paiements » des loyers et paiements (null pour les autres modules). */
     paiements: PaiementsProps | null;
+    /** Étudiants ayant des impayés, dans la vue générale des loyers et paiements (null pour les autres modules). */
+    etudiantsImpayes: EtudiantsImpayes | null;
+    /** Encaissements validés par jour de la même vue (null pour les autres modules). */
+    encaissements: LigneEncaissement[] | null;
     /** Onglet « Détail des remboursements » des loyers et paiements (null sans droit sur les remboursements de caution). */
     remboursements: RemboursementsProps | null;
     canExport: boolean;
@@ -101,7 +107,7 @@ const MODULES: Record<string, { icon: LucideIcon; description: string }> = {
 const PAR_CAMPAGNE = ['campagnes', 'residents', 'finances'];
 
 /** Modules dont les graphiques de la vue générale sont rangés dans un accordéon « Graphiques », sous les indicateurs (demande du CROU). */
-const GRAPHIQUES_EN_ACCORDEON = ['residents', 'finances'];
+const GRAPHIQUES_EN_ACCORDEON = ['residents'];
 
 /** Teintes des KPI dans un ordre fixe (voir components/ui/stat-card.tsx). */
 const TONES: KpiTone[] = ['green', 'blue', 'amber', 'plum', 'neutral', 'red'];
@@ -119,7 +125,7 @@ function ongletInitial(onglets: string[]) {
     return demande && onglets.includes(demande) ? demande : 'overview';
 }
 
-export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, residents, paiements, remboursements, exportsEquipements, generatedAt }: ReportingProps) {
+export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, residents, paiements, etudiantsImpayes, encaissements, remboursements, exportsEquipements, generatedAt }: ReportingProps) {
     const { errors } = usePage<SharedProps>().props;
     const courant = modules.find((item) => item.key === module);
     const titre = courant?.label ?? 'Statistiques par module';
@@ -170,7 +176,16 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                                         ))}
                                     </TabsList>
                                     <TabsContent value="overview" className="flex flex-col gap-5">
-                                        {(overview ? [overview] : sections).map((section) => (
+                                        {module === 'finances' && overview && !overview.unavailable ? (
+                                                <VueFinances
+                                                    metrics={overview.metrics}
+                                                    tables={overview.tables}
+                                                    impayes={etudiantsImpayes}
+                                                    encaissements={encaissements ?? []}
+                                                    remboursements={remboursements !== null}
+                                                    onOnglet={setOnglet}
+                                                />
+                                        ) : (overview ? [overview] : sections).map((section) => (
                                             <SectionRapport
                                                 key={section.title}
                                                 section={section}
@@ -377,6 +392,31 @@ function GrilleGraphiques({ tables, detail, pleine, repartitions }: { tables: Re
     );
 }
 
+/** Graphiques repliés sous les indicateurs : fermé à l’ouverture, le libellé suit l’état (« Voir » / « Masquer »). */
+function AccordeonGraphiques({ tables }: { tables: ReportTable[] }) {
+    const [graphiques, setGraphiques] = useState('');
+    return (
+        <Accordion type="single" collapsible value={graphiques} onValueChange={setGraphiques}>
+            <AccordionItem value="graphiques">
+                <AccordionTrigger>
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-brand bg-soft text-primary" aria-hidden>
+                        <BarChart3 {...ICON} />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                        <span>Graphiques</span>
+                        <span className="text-xs font-medium text-primary">
+                            {graphiques ? 'Masquer les graphiques' : `Voir les graphiques (${tables.length})`}
+                        </span>
+                    </span>
+                </AccordionTrigger>
+                <AccordionContent className="p-4">
+                    <GrilleGraphiques tables={tables} detail={false} pleine={tables.length === 1} repartitions />
+                </AccordionContent>
+            </AccordionItem>
+        </Accordion>
+    );
+}
+
 function SectionRapport({
     section,
     detail = false,
@@ -390,8 +430,6 @@ function SectionRapport({
     accordeon?: boolean;
 }) {
     const metrics = Object.entries(section.metrics).map(([label, value]) => metrique(label, value));
-    // Accordéon des graphiques : fermé à l’ouverture ; son libellé d’action suit l’état (« Voir » / « Masquer »).
-    const [graphiques, setGraphiques] = useState('');
     // Un seul tableau prend toute la largeur ; deux ou plus se partagent la ligne.
     const pleine = section.tables.length === 1;
     // Répartitions, parcours et barres empilées : deux colonnes au plus, pour garder des cartes lisibles.
@@ -430,25 +468,7 @@ function SectionRapport({
                     )}
                     {section.tables.length > 0 &&
                         (accordeon ? (
-                            // Résidents et contrats : graphiques repliés sous les indicateurs, ouverts d'un clic.
-                            <Accordion type="single" collapsible value={graphiques} onValueChange={setGraphiques}>
-                                <AccordionItem value="graphiques">
-                                    <AccordionTrigger>
-                                        <span className="flex size-9 shrink-0 items-center justify-center rounded-brand bg-soft text-primary" aria-hidden>
-                                            <BarChart3 {...ICON} />
-                                        </span>
-                                        <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                                            <span>Graphiques</span>
-                                            <span className="text-xs font-medium text-primary">
-                                                {graphiques ? 'Masquer les graphiques' : `Voir les graphiques (${section.tables.length})`}
-                                            </span>
-                                        </span>
-                                    </AccordionTrigger>
-                                    <AccordionContent className="p-4">
-                                        <GrilleGraphiques tables={section.tables} detail={detail} pleine={pleine} repartitions={repartitions} />
-                                    </AccordionContent>
-                                </AccordionItem>
-                            </Accordion>
+                            <AccordeonGraphiques tables={section.tables} />
                         ) : (
                             <GrilleGraphiques tables={section.tables} detail={detail} pleine={pleine} repartitions={repartitions} />
                         ))}

@@ -2,9 +2,7 @@ import { Building, Building2, DoorOpen, FilePlus2, FileText, RotateCcw, ShieldCh
 import { ICON } from '@/components/layout/app-sidebar';
 import { nombre } from '@/components/reporting/report-charts';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
-import { VueFinances } from '@/components/reporting/vue-finances';
 import { cn } from '@/lib/utils';
-import type { ComponentType } from 'react';
 
 type Metriques = Record<string, number>;
 
@@ -35,8 +33,6 @@ export type Disposition = {
     groupes: Groupe[];
     /** Métriques reprises dans les lignes d’explication : jamais reportées dans « Autres indicateurs ». */
     masquees?: string[];
-    /** Vue propre au module, à la place du contexte et des groupes (toutes les métriques lui sont confiées). */
-    composant?: ComponentType<{ metrics: Metriques }>;
 };
 
 const f = (value: number | undefined) => (value === undefined ? '—' : nombre.format(value));
@@ -257,9 +253,7 @@ export const DISPOSITIONS: Record<string, Disposition> = {
             },
         ],
     },
-    // Loyers et paiements : trois panneaux de lecture au lieu des rangées de cartes, jugées peu intuitives par le CROU
-    // (voir vue-finances.tsx et FinanceReportingService::vueGenerale).
-    finances: { contexte: [], groupes: [], composant: VueFinances },
+    // Loyers et paiements : tableau de bord propre au module (vue-finances.tsx), sans disposition ici.
 };
 
 /** Colonnes selon le nombre de cartes, sans vide en fin de rangée. */
@@ -315,10 +309,6 @@ function CarteGenre({ label, valeur, metrics }: { label: string; valeur: string;
 
 /** Vue générale lisible : bloc de contexte, puis les indicateurs par thème. */
 export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; disposition: Disposition }) {
-    if (disposition.composant) {
-        const Vue = disposition.composant;
-        return <Vue metrics={metrics} />;
-    }
     const utilisees = new Set([
         ...disposition.contexte.map((item) => item.cle),
         ...disposition.groupes.flatMap((groupe) =>

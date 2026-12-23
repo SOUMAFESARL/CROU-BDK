@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { BoutonFiltres, ChoixFiltre, TiroirFiltres, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
+import { CelluleLogement } from '@/components/reporting/cellule-logement';
 import { nombre } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,8 +20,8 @@ export type LigneRemboursement = {
     matricule: string;
     cite: string;
     batiment: string;
-    /** « Chambre 101 », chambre quittée. */
-    logement: string;
+    /** Chambre quittée ; null si inconnue. */
+    chambre: string | null;
     /** Montants du décompte de sortie : null tant que l’état des lieux n’est pas fait. */
     caution: number | null;
     retenues: number | null;
@@ -86,14 +87,7 @@ const colonnes: DataTableColumn<LigneRemboursement>[] = [
     {
         key: 'logement',
         header: 'Logement quitté',
-        cell: (ligne) => (
-            <div className="flex flex-col">
-                <span className="font-medium text-gray-900">{ligne.logement}</span>
-                {[ligne.batiment, ligne.cite].some((part) => part !== '—') && (
-                    <span className="text-xs text-muted">{[ligne.batiment, ligne.cite].filter((part) => part !== '—').join(' · ')}</span>
-                )}
-            </div>
-        ),
+        cell: (ligne) => <CelluleLogement ligne={ligne} />,
     },
     { key: 'caution', header: 'Caution', className: 'text-right tabular-nums whitespace-nowrap', cell: (ligne) => montant(ligne.caution) },
     { key: 'retenues', header: 'Retenues', className: 'text-right tabular-nums whitespace-nowrap', cell: (ligne) => montant(ligne.retenues) },

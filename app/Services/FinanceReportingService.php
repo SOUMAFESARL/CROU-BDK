@@ -27,19 +27,20 @@ use Illuminate\Support\Facades\Schema;
  *   **taux de recouvrement** = recouvrés / attendus (borné à 100 %), comme la carte de la page Paiements.
  * - **Impayés** : lignes de la page « Loyers impayés » (`EtudiantPaiements::impayesDesResidents` : soldes des loyers
  *   facturés et mois écoulés non facturés), séparés en **en retard** (échéance passée) et **à échoir** ; la carte « Impayés à échoir » a été retirée à la
- *   demande du CROU (la part à échoir reste dans les graphiques « Situation des loyers » et « Recouvrement par cité »).
+ *   demande du CROU (la part à échoir reste dans « Recouvrement par cité »).
  * - **Encaissements** : paiements validés de la campagne (`Paiement::scopeDeCampagne`), tous types (loyer, avance,
  *   caution…), datés du paiement (à défaut de la création), comme « Total encaissé » ; cartes « Loyers et avances » et
  *   « Cautions versées ».
  * - **Cautions remboursées** : montants versés des dossiers de remboursement « Remboursé » de la campagne
  *   (`RemboursementReportingService::rembourses`), part des cautions versées.
  *
- * La liste « Détail des paiements » reprend tous les paiements de la campagne (tous statuts), avec filtres et exports.
+ * La liste « Détail des paiements » reprend tous les paiements de la campagne (tous statuts), avec filtres et exports,
+ * sauf les versements de remboursement de caution (`rembourse`), présentés dans « Détail des remboursements » seulement.
  * Les données sont lues une fois par requête (service `scoped`).
  */
 class FinanceReportingService
 {
-    public const STATUTS = ['valide' => 'Validé', 'en_attente' => 'En attente', 'echoue' => 'Échoué', 'annule' => 'Annulé', 'rembourse' => 'Remboursé'];
+    public const STATUTS = ['valide' => 'Validé', 'en_attente' => 'En attente', 'echoue' => 'Échoué', 'annule' => 'Annulé'];
 
     /** Moyens de paiement (`Paiement::getMethodeLabelAttribute`). */
     public const CANAUX = [
@@ -67,9 +68,12 @@ class FinanceReportingService
     /** Vue générale par campagne (une lecture par requête). */
     private array $vues = [];
 
+    /** Impayés par résident et par campagne (une lecture par requête, partagée par les indicateurs et la liste). */
+    private array $impayes = [];
+
     /**
-     * Indicateurs et graphiques de la vue générale. Graphiques sur deux colonnes : « Situation des loyers » (anneau +
-     * tableau) | « Recouvrement par cité » (barres empilées), puis « Encaissements par mois » | « Encaissements par moyen de paiement ».
+     * Indicateurs et tableaux de la vue générale : « Recouvrement par cité » (carte de la vue) et « Encaissements par
+     * mois » (repris par la synthèse de direction).
      *
      * @return array{metrics: array<string, int|float>, tables: list<array>}
      */
@@ -86,7 +90,7 @@ class FinanceReportingService
         $loyers = Loyer::query()->where('statut', '!=', 'annule')->when($id, fn ($q) => $q->deCampagne($id))
             ->toBase()->get(['cite_id', 'montant_total', 'total_paye', 'solde_restant']);
         // Page « Loyers impayés » : soldes des loyers facturés et mois écoulés non facturés, un résident par ligne.
-        $impayes = collect(app(EtudiantPaiements::class)->impayesDesResidents($id));
+        $impayes = $this->impayes($campagne);
         $mois = $impayes->flatMap(fn (array $resident) => collect($resident['mois'])->map(fn (array $ligne) => $ligne + ['residence' => $resident['residence'] ?? null]));
 
         $impayesTotal = (float) $impayes->sum('montant');
@@ -108,7 +112,6 @@ class FinanceReportingService
         $paiements = $this->base($campagne)->toBase()->get(['type_paiement', 'methode_paiement', 'statut_paiement', 'montant', 'date_paiement', 'created_at']);
         $valides = $paiements->where('statut_paiement', 'valide');
         $encaisse = (float) $valides->sum(fn ($paiement) => (float) $paiement->montant);
-        $attente = $paiements->where('statut_paiement', 'en_attente');
 
         $metrics = [
             'Loyers attendus (F CFA)' => $attendu,
@@ -140,10 +143,6 @@ class FinanceReportingService
             $metrics['Cautions remboursées (%)'] = $this->part($remboursees['montant'], $metrics['Cautions versées (F CFA)']);
             $metrics['Cautions remboursées · dossiers'] = $remboursees['nombre'];
         }
-        $metrics += [
-            'Paiements en attente' => $attente->count(),
-            'Paiements en attente (F CFA)' => (float) $attente->sum(fn ($paiement) => (float) $paiement->montant),
-        ];
         // Paiements en ligne signalés par le réseau, à vérifier par le service financier (loyers de la campagne).
         if (Schema::hasTable((new OnlinePayment)->getTable())) {
             $metrics['Paiements en ligne à vérifier'] = OnlinePayment::query()->where('status', 'review')
@@ -161,21 +160,14 @@ class FinanceReportingService
         }
         uksort($parCite, fn ($a, $b) => [$a === 'Non renseignée', $a] <=> [$b === 'Non renseignée', $b]);
 
-        $parCanal = $valides->groupBy(fn ($paiement) => (string) ($paiement->methode_paiement ?: 'autre'))
-            ->map(fn (Collection $lot) => (float) $lot->sum(fn ($paiement) => (float) $paiement->montant))->sortDesc();
         $parMois = $valides->groupBy(fn ($paiement) => Carbon::parse($paiement->date_paiement ?? $paiement->created_at)->format('Y-m'))
             ->map(fn (Collection $lot) => (float) $lot->sum(fn ($paiement) => (float) $paiement->montant))->sortKeys();
 
         return $this->vues[$campagne] = ['metrics' => $metrics, 'tables' => [
-            ['kind' => 'breakdown', 'title' => 'Situation des loyers', 'headers' => ['Situation', 'Montant (F CFA)'], 'colors' => self::COULEURS_SITUATION, 'rows' => [
-                ['Recouvré', $recouvre], ['À échoir', max(0, $impayesTotal - $retard)], ['En retard', $retard],
-            ]],
             ['kind' => 'stacked', 'title' => 'Recouvrement par cité', 'headers' => ['Cité', 'Recouvré (F CFA)', 'À échoir (F CFA)', 'En retard (F CFA)'], 'colors' => self::COULEURS_SITUATION,
                 'rows' => collect($parCite)->map(fn (array $montants, string $cite) => [$cite, $montants[0] ?? 0.0, $montants[1] ?? 0.0, $montants[2] ?? 0.0])->values()->all()],
             ['kind' => 'monthly', 'title' => 'Encaissements par mois', 'headers' => ['Mois', 'Montant (F CFA)'],
                 'rows' => $parMois->map(fn (float $montant, string $cle) => [$cle, $montant])->values()->all()],
-            ['kind' => 'breakdown', 'title' => 'Encaissements par moyen de paiement', 'headers' => ['Moyen de paiement', 'Montant (F CFA)'],
-                'rows' => $parCanal->map(fn (float $montant, string $canal) => [self::CANAUX[$canal] ?? $canal, $montant])->values()->all()],
         ]];
     }
 
@@ -267,6 +259,54 @@ class FinanceReportingService
             ->through(fn (Paiement $paiement) => $this->affichage($paiement, $fiche));
     }
 
+    /** Lignes de la page « Loyers impayés », un résident par ligne. */
+    private function impayes(string $campagne): Collection
+    {
+        return $this->impayes[$campagne] ??= collect(app(EtudiantPaiements::class)
+            ->impayesDesResidents($campagne === HousingReportingService::TOUTES_CAMPAGNES ? null : $campagne));
+    }
+
+    /**
+     * Étudiants ayant des impayés, pour la vue générale : ceux en retard d'abord, puis du plus gros montant dû au plus
+     * petit. `total` compte tous les étudiants concernés ; `lien` ouvre la page « Loyers impayés » de la campagne.
+     */
+    public function etudiantsImpayes(string $campagne, int $nombre = 5): array
+    {
+        $fiche = $this->ficheAccessible();
+        $impayes = $this->impayes($campagne);
+
+        return [
+            'total' => $impayes->count(),
+            'lien' => route('admin.hebergement.paiements.impayes', ['campagne' => $campagne]),
+            'lignes' => $impayes->sortBy([fn ($a, $b) => ($b['en_retard'] > 0) <=> ($a['en_retard'] > 0), ['montant', 'desc']])->take($nombre)
+                ->map(fn (array $resident) => [
+                    'id' => (string) $resident['id'],
+                    'resident' => trim(($resident['nom'] ?? '').' '.($resident['prenoms'] ?? '')) ?: '—',
+                    'chambre' => $resident['chambre'] ?? null,
+                    'lit' => $resident['lit'] ?? null,
+                    'mois' => count($resident['mois']),
+                    'en_retard' => (int) $resident['en_retard'],
+                    'montant' => (float) $resident['montant'],
+                    'lien' => $fiche ? route('admin.hebergement.campagnes_admission.show', (string) $resident['id']) : null,
+                ])->values()->all(),
+        ];
+    }
+
+    /**
+     * Encaissements validés par jour, pour le graphique interactif de la vue générale : lignes [`aaaa-mm-jj`, montant],
+     * dans l'ordre des dates. Même total que « Encaissements validés ».
+     *
+     * @return list<array{0: string, 1: float}>
+     */
+    public function encaissementsParJour(string $campagne): array
+    {
+        return $this->base($campagne)->where('statut_paiement', 'valide')->toBase()->get(['montant', 'date_paiement', 'created_at'])
+            ->groupBy(fn ($paiement) => Carbon::parse($paiement->date_paiement ?? $paiement->created_at)->format('Y-m-d'))
+            ->sortKeys()
+            ->map(fn (Collection $lot, string $jour) => [$jour, (float) $lot->sum(fn ($paiement) => (float) $paiement->montant)])
+            ->values()->all();
+    }
+
     /** Colonnes des exports : celles du tableau (sans le statut, retiré du tableau à la demande du CROU). */
     public function export(string $campagne, array $filtres): array
     {
@@ -281,10 +321,15 @@ class FinanceReportingService
         ];
     }
 
-    /** Paiements de la campagne (`Paiement::scopeDeCampagne`), ou de toutes les campagnes. */
+    /**
+     * Paiements reçus de la campagne (`Paiement::scopeDeCampagne`), ou de toutes les campagnes. Le versement d'un
+     * remboursement de caution est enregistré comme un paiement `rembourse` (RemboursementCautionService) : argent rendu,
+     * il n'a pas sa place ici.
+     */
     private function base(string $campagne): Builder
     {
-        return Paiement::query()->when($campagne !== HousingReportingService::TOUTES_CAMPAGNES, fn ($q) => $q->deCampagne($campagne));
+        return Paiement::query()->where('statut_paiement', '!=', 'rembourse')
+            ->when($campagne !== HousingReportingService::TOUTES_CAMPAGNES, fn ($q) => $q->deCampagne($campagne));
     }
 
     private function relations(): array
@@ -308,6 +353,8 @@ class FinanceReportingService
             'matricule' => $paiement->resident?->matricule ?: '—',
             'cite' => $paiement->cite?->name ?? '—',
             'batiment' => $chambre?->batiment?->name ?? '—',
+            'chambre' => $chambre?->numero_chambre ?: null,
+            'lit' => $lit ? (int) $lit : null,
             'logement' => $chambre?->numero_chambre ? 'Chambre '.$chambre->numero_chambre.($lit ? ' · lit '.$lit : '') : '—',
             'type' => (string) (TypePaiement::libelle($paiement->type_paiement) ?: '—'),
             // Nature du type (NATURES) : couleur de la colonne « Type » (une avance compte comme un loyer).

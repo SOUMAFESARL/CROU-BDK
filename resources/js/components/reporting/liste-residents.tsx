@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { BoutonFiltres, ChoixFiltre, TiroirFiltres, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
+import { CelluleLogement } from '@/components/reporting/cellule-logement';
 import { nombre } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,8 +22,9 @@ export type LigneResident = {
     campagne: string;
     cite: string;
     batiment: string;
-    /** « Chambre 101 · lit 2 », ou « — » sans logement en cours. */
-    logement: string;
+    /** Chambre et lit ; null si inconnus. */
+    chambre: string | null;
+    lit: number | null;
     type: string;
     entree: string;
     contrat: 'approuve' | 'a_approuver';
@@ -88,12 +90,7 @@ const colonnes = (toutes: boolean): DataTableColumn<LigneResident>[] => [
     {
         key: 'logement',
         header: 'Logement',
-        cell: (ligne) => (
-            <div className="flex flex-col">
-                <span className="font-medium text-gray-900">{ligne.logement}</span>
-                {ligne.logement !== '—' && <span className="text-xs text-muted">{[ligne.batiment, ligne.cite].filter((part) => part !== '—').join(' · ')}</span>}
-            </div>
-        ),
+        cell: (ligne) => <CelluleLogement ligne={ligne} />,
     },
     { key: 'type', header: 'Type de chambre', cell: (ligne) => ligne.type },
     { key: 'entree', header: 'Entrée', className: 'tabular-nums', cell: (ligne) => ligne.entree },

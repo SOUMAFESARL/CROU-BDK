@@ -254,6 +254,8 @@ class ResidentReportingService
             'campagne' => $ligne['campagne'],
             'cite' => $ligne['cite'],
             'batiment' => $ligne['batiment'],
+            'chambre' => $ligne['chambre'] === '—' ? null : $ligne['chambre'],
+            'lit' => $ligne['lit'] ? (int) $ligne['lit'] : null,
             'logement' => $ligne['chambre'] === '—' ? '—' : 'Chambre '.$ligne['chambre'].($ligne['lit'] ? ' · lit '.$ligne['lit'] : ''),
             'type' => $ligne['type'],
             'entree' => $ligne['entree']?->format('d/m/Y') ?? '—',
