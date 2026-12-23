@@ -27,7 +27,7 @@ class ReadmissionPageController extends Controller
         $student = $request->attributes->get('student') ?? auth('etudiant')->user();
         abort_unless($student, 401);
 
-        return Inertia::render('Etudiant/Readmission', [
+        $donnees = [
             'campagnes' => Campagne::where('statut', 'active')->get()->map(fn ($campagne) => [
                 'id' => $campagne->getKey(),
                 'libelle' => $this->libelleCampagne($campagne),
@@ -49,7 +49,13 @@ class ReadmissionPageController extends Controller
             // Pré-sélection : la filière de la dernière demande de l'étudiant.
             'filierePrecedente' => $formulaire->filierePrecedente($student),
             'liens' => ['envoyer' => route('etudiants.readmission.store'), 'demandes' => route('etudiants.dashboard', ['section' => 'demandes'])],
-        ]);
+        ];
+        if ($request->attributes->has('student')) {
+            unset($donnees['liens']);
+            $donnees['tailleMaxDocumentOctets'] = 2097152;
+            return response()->json(['data' => $donnees])->header('Cache-Control', 'private, no-store');
+        }
+        return Inertia::render('Etudiant/Readmission', $donnees);
     }
 
     /**
@@ -73,7 +79,7 @@ class ReadmissionPageController extends Controller
             throw $e;
         }
 
-        if ($request->expectsJson()) {
+        if ($request->attributes->has('student') || $request->expectsJson()) {
             return response()->json(['success' => true, 'message' => 'Demande de réadmission soumise.', 'data' => $dossier], 201);
         }
 

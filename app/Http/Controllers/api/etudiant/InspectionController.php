@@ -13,7 +13,7 @@ class InspectionController extends Controller
 {
     public function index(Request $request)
     {
-        $data = $request->validate(['type_etat' => 'sometimes|in:entree,sortie', 'per_page' => 'sometimes|integer|min:1|max:100']);
+        $data = $request->validate(['type_etat' => 'sometimes|in:entree,sortie', 'page' => 'sometimes|integer|min:1', 'per_page' => 'sometimes|integer|min:1|max:100']);
         $query = $this->query($request)->with(['pieces.elements', 'pieces.images']);
         if (isset($data['type_etat'])) $query->where('type_etat', $data['type_etat']);
         return $this->response($query->latest('date_etat')->orderByDesc('etat_des_lieux_id')
@@ -153,6 +153,11 @@ class InspectionController extends Controller
         $data['approval_status'] = $inspection->signature_crou && $inspection->signature_etudiant
             ? 'approved' : ($exit ? ($inspection->signature_crou ? 'pending_student' : 'pending_crou')
                 : ($inspection->signature_etudiant ? 'pending_crou' : 'pending_student'));
+        $data['resume'] = [
+            'pieces' => $inspection->pieces->count(),
+            'elements' => $inspection->pieces->sum(fn ($piece) => $piece->elements->count()),
+            'etats' => $inspection->pieces->flatMap(fn ($piece) => $piece->elements)->countBy('etat')->all() ?: (object) [],
+        ];
         $data['pdf_url'] = route('api.student.documents.inventory', $inspection->getKey());
         $data['approval_url'] = route('api.student.inspections.approve', $inspection->getKey());
         return $data;

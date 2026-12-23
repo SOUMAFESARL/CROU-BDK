@@ -684,7 +684,9 @@ class etudiantController extends Controller
                         . "« " . str_replace('_', ' ', (string) $dossierEnCours) . " » pour la campagne {$campagne->annee_campagne}. Traitez-le depuis la liste des admissions."]);
                 }
                 app(\App\Http\Services\ReadmissionService::class)->ensureCanApply($existing, $campagne);
-                $existing->update(['email1' => $data['email1']]);
+                if (filled($data['email1'] ?? null)) {
+                    $existing->update(['email1' => $data['email1']]);
+                }
             }
             $etudiant = $existing ?? Etudiant::create([
                 'nom' => $data['nom'],

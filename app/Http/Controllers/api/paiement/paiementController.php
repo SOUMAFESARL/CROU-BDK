@@ -13,10 +13,13 @@ class paiementController extends Controller
     {
         $id = (string) $request->user()->getKey();
         abort_if($etudiant_id !== null && $etudiant_id !== $id, 404);
-        $filters = $request->validate(['per_page' => 'sometimes|integer|min:1|max:100', 'page' => 'sometimes|integer|min:1']);
+        $filters = $request->validate([
+            'statut_paiement' => 'sometimes|string|max:50',
+            'per_page' => 'sometimes|integer|min:1|max:100', 'page' => 'sometimes|integer|min:1']);
         $loyers = Loyer::where('etudiant_id', $id)->where('statut', '!=', 'annule')
             ->orderByDesc('annee_facturation')->orderByDesc('mois_facturation')->get();
         $payments = Paiement::where('resident_id', $id)->where('statut_paiement', '!=', 'annule')
+            ->when(isset($filters['statut_paiement']), fn ($q) => $q->where('statut_paiement', $filters['statut_paiement']))
             ->latest()->orderByDesc('id_paiement')->paginate($filters['per_page'] ?? 10)->withQueryString();
         $payments->getCollection()->each(function ($payment) {
             $payment->setAttribute('receipt_url', in_array($payment->statut_paiement, ['valide', 'rembourse'], true)
@@ -38,7 +41,7 @@ class paiementController extends Controller
             ],
             'impayes' => $arrears,
             'prochainPaiement' => $next ? [
-                'loyer_id' => $next->getKey(), 'mois' => $next->mois_facturation,
+                'loyer_id' => $next->getKey(), 'solde_restant' => $next->solde_restant, 'mois' => $next->mois_facturation,
                 'annee' => $next->annee_facturation,
                 'libelle' => sprintf('%02d-%04d', $next->mois_facturation, $next->annee_facturation),
             ] : null,

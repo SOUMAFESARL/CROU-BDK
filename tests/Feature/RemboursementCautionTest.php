@@ -532,4 +532,17 @@ class RemboursementCautionTest extends TestCase
         $this->assertSame(15000.0, (float) $dossier->montant_verse);
         $this->assertSame(1, DB::table('paiements')->where('statut_paiement', 'rembourse')->count());
     }
+
+    public function test_api_caution_depot_et_suivi(): void
+    {
+        $this->withoutMiddleware([\App\Http\Middleware\AuthenticateStudentApi::class, \App\Http\Middleware\LogUserActivity::class]);
+        $this->actingAs($this->etudiant('e1'), 'etudiant');
+        $url = '/api/V1/remboursement-caution';
+        $this->postJson($url, [])->assertUnprocessable();
+        $id = $this->postJson($url, ['certification' => true])->assertCreated()->json('data.id');
+        $this->getJson($url)->assertOk()->assertJsonPath('data.demandes.total', 1);
+        $this->getJson($url.'/'.$id)->assertOk()->assertJsonPath('data.id', $id);
+        $this->actingAs($this->etudiant('e2'), 'etudiant');
+        $this->getJson($url.'/'.$id)->assertNotFound();
+    }
 }

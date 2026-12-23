@@ -19,7 +19,7 @@ class ReadmissionController extends Controller
         $student=$this->student($request);
         $campagnes=Campagne::where('statut','active')->get();
         $niveaux=NiveauEtude::orderBy('name')->get();
-        if ($request->expectsJson()) return response()->json(['data'=>compact('campagnes','niveaux')]);
+        if ($request->expectsJson()) return response()->json(['data'=>compact('campagnes','niveaux') + ['formulaire_url' => route('api.student.readmission.formulaire'), 'depot_complet_url' => route('api.student.readmission.complet')]]);
         return Inertia::render('Etudiant/Readmission',[
             'campagnes'=>$campagnes->map(fn($campagne)=>[
                 'id'=>$campagne->getKey(),

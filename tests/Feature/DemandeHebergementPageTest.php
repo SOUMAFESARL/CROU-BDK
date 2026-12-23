@@ -121,7 +121,7 @@ class DemandeHebergementPageTest extends TestCase
     {
         $this->withoutMiddleware([EnforceSystemSecurity::class, LogUserActivity::class]);
 
-        $this->getJson('/api/V1/auth/admission')->assertOk()->assertJsonPath('data.campagne', null);
+        $this->getJson('/api/V1/auth/admission')->assertOk()->assertJsonPath('data.campagne', null)->assertJsonPath('data.depot_ouvert', false);
         $this->campagneOuverte();
         DB::table('document')->insert([
             'id_document' => 'mobile-doc', 'name' => 'Inscription', 'slug' => 'inscription',

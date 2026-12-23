@@ -310,4 +310,17 @@ class AbsencesTest extends DossierTestCase
         $this->etudiant()->get(route('etudiants.absences.fiche', $courte->getKey()))->assertOk();
         $this->etudiant()->post(route('etudiants.absences.annuler', $courte->getKey()))->assertNotFound();
     }
+
+    public function test_api_absence_suivi_annulation_et_confidentialite(): void
+    {
+        $this->withoutMiddleware([\App\Http\Middleware\AuthenticateStudentApi::class, \App\Http\Middleware\LogUserActivity::class]);
+        $this->etudiant();
+        $url = '/api/V1/absences';
+        $id = $this->postJson($url, $this->donnees(3))->assertCreated()->assertJsonPath('data.statut', 'en_attente')->json('data.id');
+        $this->getJson($url.'?statut=en_attente')->assertOk()->assertJsonPath('data.demandes.total', 1);
+        $this->getJson($url.'/'.$id)->assertOk()->assertJsonMissingPath('data.signature');
+        $this->postJson($url.'/'.$id.'/annulation')->assertOk()->assertJsonPath('data.statut', 'annulee');
+        AbsenceEtudiant::whereKey($id)->update(['etudiant_id' => 'autre']);
+        $this->getJson($url.'/'.$id)->assertNotFound();
+    }
 }

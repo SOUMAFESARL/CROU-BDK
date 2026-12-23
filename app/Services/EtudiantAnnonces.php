@@ -31,7 +31,7 @@ class EtudiantAnnonces
 
     public function __construct(private readonly AnnoncePiecesJointes $piecesJointes) {}
 
-    public function props(Etudiant $etudiant, Request $request): array
+    public function props(Etudiant $etudiant, Request $request, bool $mobile = false): array
     {
         $filtres = [
             'priorite' => array_key_exists((string) $request->query('priorite'), self::PRIORITES) ? (string) $request->query('priorite') : '',
@@ -41,7 +41,7 @@ class EtudiantAnnonces
             ->orderByDesc('date_publication')
             ->orderByDesc('id_annonce')
             ->paginate(10)
-            ->withPath(route('etudiants.dashboard'))->appends($request->except('page', 'annonce', 'canal'));
+            ->withPath(route($mobile ? 'api.student.annonces.index' : 'etudiants.dashboard'))->appends($request->except('page', 'annonce', 'canal'));
 
         // Lien partagé (`?annonce=`) : l'annonce s'ouvre directement, si elle est visible par l'étudiant.
         $selection = $request->filled('annonce')
@@ -53,7 +53,7 @@ class EtudiantAnnonces
             ->whereIn('annonce_id', $ids)->pluck('annonce_id')->flip();
         $aimees = $marquees('annonce_likes');
         $lues = $marquees('annonce_lectures');
-        $formater = fn (Annonce $annonce) => $this->annonce($annonce, $aimees->has($annonce->getKey()), $lues->has($annonce->getKey()));
+        $formater = fn (Annonce $annonce) => $this->annonce($annonce, $aimees->has($annonce->getKey()), $lues->has($annonce->getKey()), $mobile ? 'api.student.annonces' : 'etudiants.annonce');
 
         return [
             'compteurs' => $this->compteurs($etudiant),
@@ -163,7 +163,7 @@ class EtudiantAnnonces
         return ['toutes' => $toutes, 'lues' => max(0, $toutes - $nonLues), 'nonLues' => $nonLues];
     }
 
-    private function annonce(Annonce $annonce, bool $aimee, bool $lue): array
+    private function annonce(Annonce $annonce, bool $aimee, bool $lue, string $prefix): array
     {
         $priorite = $annonce->priorite ?: 'normale';
         [$libelle, $ton] = self::PRIORITES[$priorite] ?? [ucfirst($priorite), 'neutral'];
@@ -186,9 +186,9 @@ class EtudiantAnnonces
             'lue' => $lue,
             'aime' => $aimee,
             'jaimes' => max(0, (int) $annonce->reactions),
-            'piecesJointes' => $this->piecesJointes->liste($annonce, 'etudiants.annonce.piece-jointe'),
-            'urlJaime' => route('etudiants.annonce.jaime', $annonce->getKey()),
-            'urlLecture' => route('etudiants.annonce.lecture', $annonce->getKey()),
+            'piecesJointes' => $this->piecesJointes->liste($annonce, $prefix.'.piece-jointe'),
+            'urlJaime' => route($prefix.'.jaime', $annonce->getKey()),
+            'urlLecture' => route($prefix.'.lecture', $annonce->getKey()),
         ];
     }
 }

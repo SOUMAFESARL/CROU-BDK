@@ -88,6 +88,21 @@ class StudentAnnouncementsPageTest extends TestCase
         return app(EtudiantAnnonces::class)->props(Etudiant::findOrFail('a'), Request::create('/etudiant/dashboard', 'GET', ['section' => 'annonce'] + $query));
     }
 
+    public function test_api_annonces_utilise_les_liens_mobiles_et_respecte_la_visibilite(): void
+    {
+        $this->withoutMiddleware([\App\Http\Middleware\AuthenticateStudentApi::class, \App\Http\Middleware\LogUserActivity::class]);
+        $this->actingAs(Etudiant::findOrFail('a'), 'etudiant');
+        $this->annonce('visible');
+        $this->annonce('cachee', ['statut' => 'brouillon']);
+        $url = '/api/V1/annonces';
+        $this->getJson($url)->assertOk()->assertJsonCount(1, 'data.annonces')
+            ->assertJsonPath('data.annonces.0.urlLecture', url($url.'/visible/lecture'));
+        $this->postJson($url.'/visible/lecture')->assertOk()->assertJsonPath('data.lue', true);
+        $this->postJson($url.'/visible/jaime')->assertOk()->assertJsonPath('data.aime', true);
+        $this->getJson($url)->assertJsonPath('data.compteurs.nonLues', 0);
+        $this->postJson($url.'/cachee/jaime')->assertUnprocessable();
+    }
+
     public function test_only_visible_announcements_are_listed_with_counters(): void
     {
         $this->annonce('urgent', ['priorite' => 'urgente', 'titre' => 'Coupure d’eau', 'contenu' => '<p>Coupure&nbsp;d’eau <em>demain</em></p><p>de 8h à 12h</p>',

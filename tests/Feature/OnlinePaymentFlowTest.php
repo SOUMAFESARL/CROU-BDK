@@ -419,6 +419,8 @@ class OnlinePaymentFlowTest extends TestCase
             ->assertOk()->assertJsonPath('data.status', 'succeeded');
         $this->getJson('/api/V1/paiement')->assertOk()->assertJsonPath('paiements.total', 1)
             ->assertJsonPath('stats.total_impayes', 0);
+        $this->getJson('/api/V1/paiements?statut_paiement=valide')->assertOk()->assertJsonPath('paiements.total', 1);
+        $this->getJson('/api/V1/paiements?statut_paiement=rembourse')->assertOk()->assertJsonPath('paiements.total', 0);
         $receipt = $this->getJson('/api/V1/paiements')->json('paiements.data.0.receipt_url');
         $this->get($receipt, ['Accept' => 'application/pdf'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $payment->update(['student_id' => 'other']);

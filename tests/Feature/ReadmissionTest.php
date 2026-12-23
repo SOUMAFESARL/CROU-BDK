@@ -237,6 +237,13 @@ class ReadmissionTest extends \Tests\Support\DossierTestCase
     }
     public function test_admin_import_associates_existing_student_without_creating_an_account(): void
     {
+        foreach (['2026_11_23_000002_create_admission_result_deliveries_table.php', '2026_11_24_000004_add_body_html_to_admission_result_deliveries.php',
+            '2026_11_27_000002_add_temporary_password_to_admission_result_deliveries.php'] as $migration) {
+            (require database_path('migrations/'.$migration))->up();
+        }
+        // Le test vérifie la réutilisation du compte. Les tables comptables ne font pas partie de cette base.
+        $this->mock(\App\Http\Services\LoyerService::class, fn ($mock) => $mock->shouldReceive('genererLoyerPourAssignation')->once()->andReturn(new \App\Models\Loyer()));
+        $this->mock(\App\Http\Services\PaiementAdmissionDirecte::class, fn ($mock) => $mock->shouldReceive('enregistrer')->once());
         $controller=app(\App\Http\Controllers\admin\Etudiant\etudiantController::class);
         $method=new \ReflectionMethod($controller,'registerImportedAdmission');
         $method->invoke($controller,[
@@ -251,6 +258,21 @@ class ReadmissionTest extends \Tests\Support\DossierTestCase
         $this->assertSame('unchanged',Etudiant::findOrFail('student')->password);
         $this->assertSame('+225 07 01 02 03 04',Etudiant::findOrFail('student')->telephone1);
     }
+    public function test_api_readmission_complete_avec_piece(): void
+    {
+        $this->documentsCampagne();
+        (require database_path('migrations/2026_08_27_100000_create_student_api_tokens_table.php'))->up();
+        DB::table('etudiants')->where('id_etudiant', 'student')->update(['statut' => 1]);
+        \App\Models\StudentApiToken::create(['etudiant_id' => 'student', 'token_hash' => hash('sha256', 'complet')]);
+        $this->withToken('complet')->getJson('/api/V1/readmission/formulaire')->assertOk()
+            ->assertJsonStructure(['data' => ['campagnes', 'niveaux', 'filieres', 'tailleMaxDocumentOctets']]);
+        $champs = ['campagne_id' => 'campaign', 'niveau' => 'L2', 'filiere' => '2', 'moyenne' => 12, 'credit_valider' => 60];
+        $this->postJson('/api/V1/readmission/complet', $champs)->assertJsonValidationErrors('certificat');
+        $this->post('/api/V1/readmission/complet', $champs + ['certificat' => $this->pdf()], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.etudiant_id', 'student');
+        $this->assertSame('student', \App\Models\DocumentEtudiant::firstOrFail()->etudiant_id);
+    }
+
     public function test_api_requires_token_and_reuses_authenticated_account(): void
     {
         (require database_path('migrations/2026_08_27_100000_create_student_api_tokens_table.php'))->up();

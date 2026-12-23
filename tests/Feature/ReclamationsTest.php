@@ -548,4 +548,16 @@ class ReclamationsTest extends \Tests\Support\DossierTestCase
         $this->assertSame(['view', 'traiter', 'configure'], json_decode(DB::table('modules')->where('slug', 'hebergement.reclamations')->value('actions'), true));
         $this->assertSame(1, DB::table('modules')->where('slug', 'hebergement.reclamations')->count());
     }
+
+    public function test_api_reclamation_publique(): void
+    {
+        $this->withoutMiddleware(\App\Http\Middleware\LogUserActivity::class);
+        $url = '/api/V1/reclamations';
+        $this->postJson($url, [])->assertStatus(409);
+        $this->periode();
+        $this->getJson($url)->assertOk()->assertJsonStructure(['data' => ['periode', 'types']]);
+        $this->postJson($url, [])->assertUnprocessable();
+        $response = $this->postJson($url, $this->saisie())->assertCreated();
+        $response->assertJsonPath('data.numero', Reclamation::sole()->numero);
+    }
 }

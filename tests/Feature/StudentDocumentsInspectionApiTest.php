@@ -64,6 +64,7 @@ class StudentDocumentsInspectionApiTest extends TestCase
             ['name_element' => 'Porte', 'etat' => 'bon'],
         ]]]];
         $created = $this->postJson('/api/V1/etat-des-lieux/eld', $payload)->assertCreated();
+        $created->assertJsonPath('data.resume.pieces', 1)->assertJsonPath('data.resume.etats.bon', 2);
         $id = $created->json('data.etat_des_lieux_id');
         $path = $created->json('data.pieces.0.elements.0.photo');
         $this->assertStringStartsWith('edl/photos/', $path);
