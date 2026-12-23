@@ -28,3 +28,6 @@ Thumbs.db
 # Notes internes et instructions Claude Code
 /docs/notes/
 /CLAUDE.md
+
+# Pièces déposées par les étudiants (données personnelles)
+/public/admin/assets/images/etudiant-document/
