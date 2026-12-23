@@ -11,6 +11,7 @@ use App\Services\HousingReportingService;
 use App\Services\ParkReportingService;
 use App\Services\RemboursementReportingService;
 use App\Services\ResidentReportingService;
+use App\Services\VieResidentielleReportingService;
 use App\Support\SimpleXlsx;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -22,25 +23,15 @@ class ReportingHebergementController extends Controller
 {
     public function index(Request $request, HousingReportingService $service, string $module = 'synthese')
     {
+        // « Maintenance » et « Départs » sont des onglets de « Vie résidentielle » : les anciennes adresses y mènent.
+        if ($onglet = HousingReportingService::ONGLETS_VIE_CITE[$module] ?? null) {
+            return redirect()->route('admin.hebergement.reporting.module', ['module' => 'vie-cite', 'onglet' => $onglet] + $request->query());
+        }
         abort_unless($module === 'synthese' || isset(HousingReportingService::MODULES[$module]), 404);
         $user = $request->user('admin');
         $modules = $service->visibleModules($user);
         abort_unless($module === 'synthese' || isset($modules[$module]), 403);
-        $filters = $request->validate([
-            'periode' => ['nullable', Rule::in(['week', 'month', 'quarter', 'year', 'custom'])],
-            'debut' => ['required_if:periode,custom', 'nullable', 'date_format:Y-m-d'],
-            'fin' => ['required_if:periode,custom', 'nullable', 'date_format:Y-m-d', 'after_or_equal:debut'],
-            'cite' => ['nullable', 'string', Rule::exists((new Cite)->getTable(), 'id_cite')],
-        ]);
-        $periode = $filters['periode'] ?? 'month';
-        $debut = match ($periode) {
-            'week' => now()->startOfWeek(),
-            'quarter' => now()->startOfQuarter(),
-            'year' => now()->startOfYear(),
-            'custom' => Carbon::parse($filters['debut'])->startOfDay(),
-            default => now()->startOfMonth(),
-        };
-        $fin = $periode === 'custom' ? Carbon::parse($filters['fin'])->endOfDay() : now()->endOfDay();
+        ['filters' => $filters, 'periode' => $periode, 'debut' => $debut, 'fin' => $fin] = $this->periode($request);
         $citeId = $module === 'audit' ? null : ($filters['cite'] ?? null);
         $citeQuery = $module === 'parc-immobilier' ? app(ParkReportingService::class)->cites($user) : Cite::query();
         abort_if($module === 'parc-immobilier' && $citeId && !(clone $citeQuery)->whereKey($citeId)->exists(), 403);
@@ -167,6 +158,16 @@ class ReportingHebergementController extends Controller
                     ],
                 ];
             },
+            // Listes détaillées des onglets de « Vie résidentielle » (seulement ceux que l'agent peut consulter).
+            'listesVieCite' => function () use ($module, $user, $request, $debut, $fin, $citeId, $query) {
+                if ($module !== 'vie-cite') {
+                    return null;
+                }
+                $service = app(VieResidentielleReportingService::class);
+
+                return collect(array_keys(VieResidentielleReportingService::DROITS))->filter(fn ($onglet) => $service->disponible($onglet, $user))
+                    ->mapWithKeys(fn ($onglet) => [$onglet => $service->props($onglet, $request->query(), [$debut->toDateString(), $fin->toDateTimeString()], $citeId, $user, $query)])->all();
+            },
             'module' => $module,
             'modules' => collect($modules)->except($module === 'synthese' ? ['audit', 'parametrage-herb', 'entree-logement'] : [])->map(fn ($label, $key) => [
                 'key' => $key,
@@ -185,6 +186,56 @@ class ReportingHebergementController extends Controller
             'canExport' => (bool) $user?->hasPermission('hebergement.reporting.export'),
             'generatedAt' => now()->format('d/m/Y à H:i'),
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');
+    }
+
+    /** Période (mois en cours par défaut) et cité du rapport, lues dans la requête. */
+    private function periode(Request $request): array
+    {
+        $filters = $request->validate([
+            'periode' => ['nullable', Rule::in(['week', 'month', 'quarter', 'year', 'custom'])],
+            'debut' => ['required_if:periode,custom', 'nullable', 'date_format:Y-m-d'],
+            'fin' => ['required_if:periode,custom', 'nullable', 'date_format:Y-m-d', 'after_or_equal:debut'],
+            'cite' => ['nullable', 'string', Rule::exists((new Cite)->getTable(), 'id_cite')],
+        ]);
+        $periode = $filters['periode'] ?? 'month';
+        $debut = match ($periode) {
+            'week' => now()->startOfWeek(),
+            'quarter' => now()->startOfQuarter(),
+            'year' => now()->startOfYear(),
+            'custom' => Carbon::parse($filters['debut'])->startOfDay(),
+            default => now()->startOfMonth(),
+        };
+        $fin = $periode === 'custom' ? Carbon::parse($filters['fin'])->endOfDay() : now()->endOfDay();
+
+        return compact('filters', 'periode', 'debut', 'fin');
+    }
+
+    /** Liste d'un onglet de « Vie résidentielle », avec sa période et ses filtres : Excel téléchargé ou PDF à imprimer. */
+    public function exporterVieCite(Request $request, HousingReportingService $service, VieResidentielleReportingService $listes, string $onglet, string $format)
+    {
+        $user = $request->user('admin');
+        abort_unless(isset($service->visibleModules($user)['vie-cite']) && $listes->disponible($onglet, $user), 403);
+        ['filters' => $filters, 'debut' => $debut, 'fin' => $fin] = $this->periode($request);
+        $export = $listes->export($onglet, $request->query(), [$debut->toDateString(), $fin->toDateTimeString()], $filters['cite'] ?? null, $user);
+        $fichier = $onglet.'-'.now()->format('Y-m-d');
+
+        if ($format === 'excel') {
+            $classeur = SimpleXlsx::download($fichier.'.xlsx', ucfirst($onglet), $export['entetes'], $export['lignes']);
+            $classeur->headers->set('Cache-Control', 'private, no-store');
+
+            return $classeur;
+        }
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => $export['titre'], 'campagne' => null, 'resume' => 'ligne(s)',
+            'precisions' => implode(' · ', array_filter(['Du '.$debut->format('d/m/Y').' au '.$fin->format('d/m/Y'), $export['precisions']])),
+            'entetes' => ['N°', ...$export['entetes']],
+            'lignes' => array_map(fn (array $ligne, int $index) => [$index + 1, ...array_map(fn ($valeur) => is_float($valeur) ? number_format($valeur, 0, ',', ' ') : $valeur, $ligne)],
+                $export['lignes'], array_keys($export['lignes'])),
+            'par_page' => 25, 'largeurs' => [4, ...$export['largeurs']],
+            'vide' => 'Aucune ligne pour les filtres sélectionnés.',
+            'pied' => $onglet === 'departs' ? 'Demandes de la période et sorties approuvées restant à réaliser ; situation à la date d’édition.' : 'États à la date d’édition.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
     }
 
     public function exporterEquipements(Request $request, HousingReportingService $service, string $format)
@@ -206,7 +257,7 @@ class ReportingHebergementController extends Controller
         $fin = Carbon::parse($filtres['fin'])->endOfDay();
         $rapport = $service->reports('equipements', $debut, $fin, $filtres['cite'] ?? null, $user);
         $affectations = $filtres['liste'] === 'affectations';
-        $table = $rapport['equipements']['sections'][1]['tables'][$affectations ? 1 : 0] ?? null;
+        $table = $rapport['equipements']['sections'][$affectations ? 2 : 1]['tables'][0] ?? null;
         abort_if(!$table, 404);
 
         $colonnes = $affectations ? ['residence' => 0, 'equipement' => 1] : ['type' => 1, 'etat' => 7];

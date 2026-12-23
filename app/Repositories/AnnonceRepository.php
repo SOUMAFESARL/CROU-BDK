@@ -284,7 +284,10 @@ class AnnonceRepository implements AnnonceRepositoryInterface
             $query->where('created_at', '<=', $filters['date_fin'] . ' 23:59:59');
         }
 
-        return $query->get()->map(function ($annonce) {
+        $annonces = $query->get();
+        $vues = \App\Services\EtudiantAnnonces::vues($annonces->modelKeys());
+
+        return $annonces->map(function ($annonce) use ($vues) {
             return [
                 'id' => $annonce->id_annonce,
                 'titre' => $annonce->titre,
@@ -295,7 +298,7 @@ class AnnonceRepository implements AnnonceRepositoryInterface
                 'audience' => $annonce->audience_libelle,
                 'date_creation' => $annonce->created_at->format('d/m/Y H:i'),
                 'date_publication' => $annonce->date_publication?->format('d/m/Y H:i') ?? 'Non publiée',
-                'vues' => $annonce->vues,
+                'vues' => $vues[$annonce->id_annonce] ?? 0,
                 'reactions' => $annonce->reactions,
                 'auteur' => $annonce->createur?->name ?? 'Inconnu'
             ];

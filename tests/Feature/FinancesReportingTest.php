@@ -184,20 +184,6 @@ class FinancesReportingTest extends TestCase
         $this->assertEquals([110000, 55000, 67000, 4], [$m['Loyers attendus (F CFA)'], $m['Loyers recouvrés (F CFA)'], $m['Encaissements validés (F CFA)'], $m['Résidents']]);
     }
 
-    public function test_direction_summary_reads_the_finance_indicators(): void
-    {
-        // Agent qui ne voit que la direction et les paiements (les autres modules ne sont pas calculés).
-        $actor = new class extends \App\Models\User {
-            public function __construct() { parent::__construct(['id_user' => 'dg', 'role_id' => 2]); }
-            public function hasPermission(string $permission): bool { return in_array($permission, ['hebergement.reporting.view', 'dashboard.view', 'hebergement.paiements.view'], true); }
-        };
-        $sections = (new HousingReportingService)->reports('direction', now()->startOfMonth(), now()->endOfDay(), null, $actor)['direction']['sections'];
-        $finances = collect($sections)->firstWhere('title', 'Loyers et paiements');
-
-        $this->assertSame(['Taux de recouvrement (%)', 'Impayés (F CFA)', 'Encaissements validés (F CFA)'], array_keys($finances['metrics']));
-        $this->assertSame('Encaissements par mois', $finances['tables'][0]['title']);
-    }
-
     public function test_payments_list_filters_and_options(): void
     {
         $service = app(FinanceReportingService::class);

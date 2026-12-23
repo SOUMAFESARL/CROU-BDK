@@ -1,4 +1,5 @@
-import { Building, Building2, DoorOpen, FilePlus2, FileText, RotateCcw, ShieldCheck, UserPlus, Users, type LucideIcon } from 'lucide-react';
+import { Building, Building2, Boxes, DoorOpen, FilePlus2, FileText, Megaphone, Package, RotateCcw, ShieldAlert, ShieldCheck, UserPlus, Users, Warehouse, Wrench, type LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { nombre } from '@/components/reporting/report-charts';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
@@ -18,10 +19,12 @@ type Carte = {
     jauge?: boolean;
     /** Carte « hommes / femmes » : affiche « <valeur> · Hommes » et « <valeur> · Femmes » au lieu de la valeur seule. */
     genre?: boolean;
-    detail?: (m: Metriques) => string | null;
+    /** `periode` : dates du rapport, « du 01/12/2026 au 23/12/2026 ». */
+    detail?: (m: Metriques, periode: string) => string | null;
 };
 
-type Groupe = { titre: string; cartes: Carte[] };
+/** `graphique` : titre du tableau affiché à droite des cartes, alors empilées (voir la prop `graphiques`). */
+type Groupe = { titre: string; cartes: Carte[]; graphique?: string };
 
 /** Chiffre de contexte (patrimoine…) : clé de la métrique et icône. */
 type Contexte = { cle: string; icon: LucideIcon };
@@ -113,6 +116,46 @@ export const DISPOSITIONS: Record<string, Disposition> = {
         // L’occupation rapportée à la capacité totale a été retirée de la carte « Capacité totale » à la demande du CROU.
         masquees: ['Places occupées', 'Lits exploitables', 'Occupation / capacité totale (%)'],
     },
+    // Stock central et matériel des cités (voir HousingReportingService, module `equipements`).
+    equipements: {
+        titreContexte: 'Matériel',
+        contexte: [
+            { cle: 'Références', icon: Package },
+            { cle: 'Unités en stock', icon: Warehouse },
+            { cle: 'Unités dans les cités', icon: Boxes },
+            { cle: 'Cités équipées', icon: Building2 },
+        ],
+        groupes: [
+            {
+                titre: 'Mouvements de la période',
+                // En premier, avec son graphique : visible sans défilement (demande du CROU).
+                graphique: 'Entrées et sorties',
+                cartes: [
+                    { label: 'Unités entrées', valeur: 'Unités entrées', tone: 'blue', detail: (_, periode) => `Reçues ${periode}` },
+                    { label: 'Unités sorties', valeur: 'Unités sorties', tone: 'plum', detail: (_, periode) => `Sorties ${periode}` },
+                ],
+            },
+            {
+                titre: 'Niveau des stocks',
+                cartes: [
+                    { label: 'Stocks disponibles', valeur: 'Stocks disponibles', tone: 'green', pastille: { cle: 'Stocks disponibles (%)', suffixe: 'des références' }, detail: () => 'Au-dessus du seuil d’alerte' },
+                    { label: 'Stocks faibles', valeur: 'Stocks faibles', tone: 'amber', pastille: { cle: 'Stocks faibles (%)', suffixe: 'des références' }, detail: () => 'Au seuil d’alerte ou en dessous' },
+                    { label: 'Stocks en rupture', valeur: 'Stocks en rupture', tone: 'red', pastille: { cle: 'Stocks en rupture (%)', suffixe: 'des références' }, detail: () => 'Plus aucune unité en stock' },
+                ],
+            },
+            {
+                titre: 'État du matériel dans les cités',
+                cartes: [
+                    { label: 'Bon état', valeur: 'Bon état', tone: 'green', pastille: { cle: 'Bon état (%)', suffixe: 'du matériel' } },
+                    { label: 'État moyen', valeur: 'État moyen', tone: 'amber', pastille: { cle: 'État moyen (%)', suffixe: 'du matériel' } },
+                    { label: 'Défectueux', valeur: 'Défectueux', tone: 'red', pastille: { cle: 'Défectueux (%)', suffixe: 'du matériel' } },
+                    { label: 'Autre état', valeur: 'Autre état', tone: 'neutral', pastille: { cle: 'Autre état (%)', suffixe: 'du matériel' } },
+                ],
+            },
+        ],
+        // Déjà détaillées par « Stocks faibles » et « Stocks en rupture ».
+        masquees: ['Références au seuil d’alerte'],
+    },
     // Même modèle que le parc : chiffres de contexte, puis une rangée de cartes par thème (voir HousingReportingService::admissions).
     campagnes: {
         titreContexte: 'Dépôts de la période',
@@ -158,29 +201,6 @@ export const DISPOSITIONS: Record<string, Disposition> = {
                         valeur: 'Dossiers refusés',
                         tone: 'red',
                         pastille: { cle: 'Dossiers refusés (%)', suffixe: 'des dossiers' },
-                    },
-                ],
-            },
-            {
-                titre: 'Attributions et réadmissions',
-                cartes: [
-                    {
-                        label: 'Attributions confirmées',
-                        valeur: 'Dossiers avec attribution confirmée',
-                        tone: 'green',
-                        pastille: { cle: 'Taux d’attribution (%)', suffixe: 'des recevables' },
-                    },
-                    {
-                        label: 'Délai d’attribution',
-                        valeur: 'Délai moyen d’attribution (j)',
-                        tone: 'blue',
-                        detail: () => 'En moyenne, du dépôt à l’affectation',
-                    },
-                    {
-                        label: 'Réadmissions validées',
-                        valeur: 'Réadmissions validées',
-                        tone: 'plum',
-                        pastille: { cle: 'Taux de réadmission (%)', suffixe: 'des demandes' },
                     },
                 ],
             },
@@ -253,12 +273,165 @@ export const DISPOSITIONS: Record<string, Disposition> = {
             },
         ],
     },
+    // Un groupe par domaine ; les domaines non autorisés n’envoient pas de métrique (voir HousingReportingService::vieResidentielle).
+    'vie-cite': {
+        titreContexte: 'Activité de la période',
+        contexte: [
+            { cle: 'Interventions', icon: Wrench },
+            { cle: 'Demandes de sortie', icon: DoorOpen },
+            { cle: 'Incidents signalés', icon: ShieldAlert },
+            { cle: 'Annonces', icon: Megaphone },
+        ],
+        groupes: [
+            {
+                titre: 'Maintenance et ordres de travail',
+                cartes: [
+                    { label: 'Interventions ouvertes', valeur: 'Interventions ouvertes', tone: 'amber', detail: () => 'Ni terminées ni annulées' },
+                    {
+                        label: 'Ordres de travail résolus',
+                        valeur: 'OT résolus',
+                        tone: 'green',
+                        pastille: { cle: 'Taux d’OT résolus (%)', suffixe: 'des interventions' },
+                    },
+                    {
+                        label: 'Délai de résolution',
+                        valeur: 'Délai moyen de résolution (j)',
+                        tone: 'blue',
+                        detail: () => 'En moyenne, de la création à la résolution',
+                    },
+                    { label: 'Coût réel', valeur: 'Coût réel (F CFA)', tone: 'neutral' },
+                ],
+            },
+            {
+                titre: 'Départs et états des lieux',
+                cartes: [
+                    {
+                        label: 'Sorties à réaliser',
+                        valeur: 'Sorties à réaliser',
+                        tone: 'amber',
+                        detail: (m) => (m['Sorties en retard'] ? `dont ${f(m['Sorties en retard'])} en retard` : 'Aucune en retard'),
+                    },
+                    { label: 'Départs finalisés', valeur: 'Demandes clôturées', tone: 'green', detail: () => 'Demandes de la période clôturées' },
+                    { label: 'États des lieux d’entrée', valeur: 'États des lieux d’entrée', tone: 'blue' },
+                    { label: 'États des lieux de sortie', valeur: 'États des lieux de sortie', tone: 'plum' },
+                ],
+            },
+            {
+                titre: 'Discipline et annonces',
+                cartes: [
+                    { label: 'Sanctions décidées', valeur: 'Sanctions décidées', tone: 'red' },
+                    { label: 'Vues des annonces', valeur: 'Vues des annonces', tone: 'neutral', detail: () => 'Une vue par étudiant et par annonce ouverte' },
+                ],
+            },
+        ],
+        masquees: ['Sorties en retard'],
+    },
     // Loyers et paiements : tableau de bord propre au module (vue-finances.tsx), sans disposition ici.
+};
+
+/** Indicateurs de chaque onglet de « Vie résidentielle » (HousingReportingService::vieResidentielle). */
+export const DISPOSITIONS_VIE_CITE: Record<string, Disposition> = {
+    maintenance: {
+        contexte: [],
+        groupes: [
+            {
+                titre: 'Avancement des interventions',
+                cartes: [
+                    { label: 'Interventions', valeur: 'Interventions', tone: 'blue', detail: () => 'Créées pendant la période' },
+                    { label: 'Interventions ouvertes', valeur: 'Interventions ouvertes', tone: 'amber', detail: (m) => (m['Interventions en retard'] ? `dont ${f(m['Interventions en retard'])} en retard` : 'Aucune en retard') },
+                    { label: 'Ordres de travail résolus', valeur: 'OT résolus', tone: 'green', pastille: { cle: 'Taux d’OT résolus (%)', suffixe: 'des interventions' } },
+                    { label: 'Délai de résolution', valeur: 'Délai moyen de résolution (j)', tone: 'neutral', detail: () => 'En moyenne, de la création à la résolution' },
+                ],
+            },
+            {
+                titre: 'Coût et fiabilité',
+                cartes: [
+                    { label: 'Coût réel', valeur: 'Coût réel (F CFA)', tone: 'plum' },
+                    { label: 'Maintenance corrective', valeur: 'Taux de maintenance corrective (%)', tone: 'amber', detail: () => 'Part des interventions' },
+                    { label: 'Pannes récurrentes', valeur: 'Incidents récurrents (%)', tone: 'red', detail: () => 'Même équipement, ou même chambre et catégorie' },
+                ],
+            },
+        ],
+        masquees: ['Interventions en retard'],
+    },
+    departs: {
+        contexte: [],
+        groupes: [
+            {
+                titre: 'Demandes et sorties',
+                cartes: [
+                    { label: 'Demandes de sortie', valeur: 'Demandes de sortie', tone: 'blue', detail: () => 'Déposées pendant la période' },
+                    { label: 'Sorties à réaliser', valeur: 'Sorties à réaliser', tone: 'amber', detail: (m) => (m['Sorties en retard'] ? `dont ${f(m['Sorties en retard'])} en retard` : 'Aucune en retard') },
+                    { label: 'Départs finalisés', valeur: 'Demandes clôturées', tone: 'green', detail: () => 'Demandes de la période clôturées' },
+                ],
+            },
+            {
+                titre: 'États des lieux',
+                cartes: [
+                    { label: 'États des lieux d’entrée', valeur: 'États des lieux d’entrée', tone: 'blue' },
+                    { label: 'États des lieux de sortie', valeur: 'États des lieux de sortie', tone: 'plum' },
+                    { label: 'Délai après approbation', valeur: 'Délai moyen après approbation (j)', tone: 'neutral', detail: () => 'En moyenne, jusqu’à l’état des lieux de sortie' },
+                ],
+            },
+            {
+                titre: 'Décomptes de sortie',
+                cartes: [
+                    { label: 'Retenues', valeur: 'Retenues (F CFA)', tone: 'amber', detail: (m) => `dont ${f(m['Retenues pour dégradations (F CFA)'])} F CFA de dégradations` },
+                    { label: 'Solde débiteur', valeur: 'Solde débiteur (F CFA)', tone: 'red', detail: () => 'Restant dû par les résidents sortis' },
+                    { label: 'Préavis non respectés', valeur: 'Préavis non respectés', tone: 'plum', detail: (m) => `sur ${f(m['Décomptes'])} décompte${m['Décomptes'] > 1 ? 's' : ''}` },
+                ],
+            },
+        ],
+        masquees: ['Sorties en retard', 'Décomptes', 'Retenues pour dégradations (F CFA)'],
+    },
+    discipline: {
+        contexte: [],
+        groupes: [
+            {
+                titre: 'Traitement des incidents',
+                cartes: [
+                    { label: 'Incidents signalés', valeur: 'Incidents signalés', tone: 'blue' },
+                    { label: 'À traiter', valeur: 'Incidents à traiter', tone: 'amber', detail: () => 'Transmis, en cours ou retournés' },
+                    { label: 'Décision prise', valeur: 'Incidents décidés', tone: 'green', pastille: { cle: 'Incidents décidés (%)', suffixe: 'des incidents' } },
+                    { label: 'Délai de décision', valeur: 'Délai moyen de décision (j)', tone: 'neutral', detail: () => 'En moyenne, de la transmission à la décision' },
+                ],
+            },
+            {
+                titre: 'Gravité et sanctions',
+                cartes: [
+                    { label: 'Graves ou critiques', valeur: 'Incidents graves ou critiques', tone: 'red', pastille: { cle: 'Incidents graves ou critiques (%)', suffixe: 'des incidents' } },
+                    { label: 'Sanctions décidées', valeur: 'Sanctions décidées', tone: 'plum', detail: () => 'Prononcées pendant la période' },
+                ],
+            },
+        ],
+    },
+    annonces: {
+        contexte: [],
+        groupes: [
+            {
+                titre: 'Publication et audience',
+                cartes: [
+                    { label: 'Annonces créées', valeur: 'Annonces', tone: 'blue' },
+                    { label: 'Annonces publiées', valeur: 'Annonces publiées', tone: 'green' },
+                    { label: 'Vues', valeur: 'Vues des annonces', tone: 'plum', detail: (m) => (m['Vues par annonce'] === undefined ? null : `${f(m['Vues par annonce'])} par annonce en moyenne`) },
+                ],
+            },
+            {
+                titre: 'Envois par SMS et e-mail',
+                cartes: [
+                    { label: 'Envois réussis', valeur: 'Envois réussis', tone: 'green', pastille: { cle: 'Envois réussis (%)', suffixe: 'des envois' } },
+                    { label: 'Envois en échec', valeur: 'Envois en échec', tone: 'red' },
+                ],
+            },
+        ],
+        masquees: ['Vues par annonce'],
+    },
 };
 
 /** Colonnes selon le nombre de cartes, sans vide en fin de rangée. */
 const COLONNES: Record<number, string> = {
-    1: '',
+    // Une carte seule garde la largeur d’une carte de rangée de quatre, au lieu de toute la ligne (demande du CROU).
+    1: 'sm:grid-cols-2 xl:grid-cols-4',
     2: 'sm:grid-cols-2',
     3: 'lg:grid-cols-3',
     4: 'sm:grid-cols-2 xl:grid-cols-4',
@@ -308,7 +481,7 @@ function CarteGenre({ label, valeur, metrics }: { label: string; valeur: string;
 }
 
 /** Vue générale lisible : bloc de contexte, puis les indicateurs par thème. */
-export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; disposition: Disposition }) {
+export function KpiGroupes({ metrics, disposition, periode = 'pendant la période', graphiques = {} }: { metrics: Metriques; disposition: Disposition; periode?: string; graphiques?: Record<string, ReactNode> }) {
     const utilisees = new Set([
         ...disposition.contexte.map((item) => item.cle),
         ...disposition.groupes.flatMap((groupe) =>
@@ -350,7 +523,9 @@ export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; dispo
                             'grid gap-px overflow-hidden rounded-md border bg-[#E6E9E2]',
                             contexte.length === 4
                                 ? 'grid-cols-2 sm:grid-cols-4'
-                                : contexte.length === 3
+                                : contexte.length === 1
+                                  ? 'grid-cols-1'
+                                  : contexte.length === 3
                                   ? 'grid-cols-1 sm:grid-cols-3'
                                   : 'grid-cols-2',
                         )}
@@ -373,43 +548,47 @@ export function KpiGroupes({ metrics, disposition }: { metrics: Metriques; dispo
             {groupes.map((groupe) => {
                 const cartes = groupe.cartes.filter((carte) => metrics[carte.valeur] !== undefined);
                 if (cartes.length === 0) return null;
+                const graphique = groupe.graphique ? graphiques[groupe.graphique] : undefined;
 
                 return (
                     <section key={groupe.titre} aria-label={groupe.titre} className="flex flex-col gap-3">
                         <h3 className="text-sm font-semibold text-gray-900">{groupe.titre}</h3>
-                        <div className={cn('grid gap-3', COLONNES[cartes.length] ?? COLONNES[4])}>
-                            {cartes.map((carte) => {
-                                if (carte.genre) return <CarteGenre key={carte.label} label={carte.label} valeur={carte.valeur} metrics={metrics} />;
-                                const valeur = metrics[carte.valeur];
-                                const pourcent = estPourcent(carte.valeur);
-                                const pastille =
-                                    carte.pastille && metrics[carte.pastille.cle] !== undefined
-                                        ? `${f(metrics[carte.pastille.cle])} % ${carte.pastille.suffixe}`
-                                        : undefined;
-                                const detail = carte.detail?.(metrics);
-
-                                return (
-                                    <StatCard
-                                        key={carte.label}
-                                        label={carte.label}
-                                        value={avecUnite(carte.valeur, valeur)}
-                                        tone={carte.tone}
-                                        extra={pastille}
-                                    >
-                                        {carte.jauge && pourcent && (
-                                            <div className="h-1.5 overflow-hidden rounded-full bg-white/70">
-                                                <span
-                                                    className="block h-full rounded-full bg-current"
-                                                    style={{
-                                                        width: `${Math.min(100, Math.max(0, valeur))}%`,
-                                                    }}
-                                                />
-                                            </div>
-                                        )}
-                                        {detail && <p className="text-xs leading-4 opacity-80">{detail}</p>}
-                                    </StatCard>
-                                );
-                            })}
+                        <div className={cn(graphique && 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]')}>
+                            <div className={cn('grid gap-3', graphique ? 'sm:grid-cols-2 lg:grid-cols-1' : (COLONNES[cartes.length] ?? COLONNES[4]))}>
+                                {cartes.map((carte) => {
+                                    if (carte.genre) return <CarteGenre key={carte.label} label={carte.label} valeur={carte.valeur} metrics={metrics} />;
+                                    const valeur = metrics[carte.valeur];
+                                    const pourcent = estPourcent(carte.valeur);
+                                    const pastille =
+                                        carte.pastille && metrics[carte.pastille.cle] !== undefined
+                                            ? `${f(metrics[carte.pastille.cle])} % ${carte.pastille.suffixe}`
+                                            : undefined;
+                                    const detail = carte.detail?.(metrics, periode);
+    
+                                    return (
+                                        <StatCard
+                                            key={carte.label}
+                                            label={carte.label}
+                                            value={avecUnite(carte.valeur, valeur)}
+                                            tone={carte.tone}
+                                            extra={pastille}
+                                        >
+                                            {carte.jauge && pourcent && (
+                                                <div className="h-1.5 overflow-hidden rounded-full bg-white/70">
+                                                    <span
+                                                        className="block h-full rounded-full bg-current"
+                                                        style={{
+                                                            width: `${Math.min(100, Math.max(0, valeur))}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                            )}
+                                            {detail && <p className="text-xs leading-4 opacity-80">{detail}</p>}
+                                        </StatCard>
+                                    );
+                                })}
+                            </div>
+                            {graphique}
                         </div>
                     </section>
                 );

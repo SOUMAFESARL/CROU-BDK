@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Http\Services\DossierWorkflow;
-use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementAffectation, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OrdreTravail, Paiement, Sanction, TypeChambre, TypeCite, TypeEquipement, Annonce};
+use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementAffectation, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OrdreTravail, Paiement, Sanction, TypeChambre, TypeCite, TypeEquipement, Annonce, AnnonceDelivery};
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use App\Models\User;
@@ -16,12 +16,9 @@ class HousingReportingService
         'campagnes' => ['hebergement.admissions.view'],
         'residents' => ['hebergement.residents.view'],
         'entree-logement' => ['hebergement.residents.view'],
-        'vie-cite' => ['hebergement.maintenance.view', 'hebergement.discipline.view', 'hebergement.annonces.view'],
-        'departs' => ['hebergement.departs.view'],
+        'vie-cite' => ['hebergement.maintenance.view', 'hebergement.departs.view', 'hebergement.discipline.view', 'hebergement.annonces.view'],
         'finances' => ['hebergement.paiements.view'],
         'parametrage-herb' => ['hebergement.parametrage.view'],
-        'maintenance' => ['hebergement.maintenance.view'],
-        'direction' => ['dashboard.view'],
         'audit' => ['activity.view'],
     ];
 
@@ -42,20 +39,20 @@ class HousingReportingService
         'residents' => 'Résidents et contrats',
         'entree-logement' => 'Notifications et entrée en logement',
         'vie-cite' => 'Vie résidentielle',
-        'departs' => 'Départs et états des lieux',
         'finances' => 'Loyers et paiements',
         'parametrage-herb' => 'Paramétrage de l’hébergement',
-        'maintenance' => 'Maintenance et ordres de travail',
-        'direction' => 'Synthèse de direction',
         'audit' => 'Supervision et audit',
     ];
+
+    /** Anciens modules devenus des onglets de « Vie résidentielle » (clé du module => onglet) : leurs adresses y redirigent. */
+    public const ONGLETS_VIE_CITE = ['maintenance' => 'maintenance', 'departs' => 'departs'];
 
     /** Valeur du choix « Campagne affichée » (module campagnes) qui retient les dossiers de toutes les campagnes. */
     public const TOUTES_CAMPAGNES = 'toutes';
 
     /**
      * @param  string|null  $campagne  module campagnes : identifiant de la campagne affichée, TOUTES_CAMPAGNES, ou null
-     *                                  pour les dossiers déposés pendant la période (synthèse de direction).
+     *                                  pour les dossiers déposés pendant la période.
      */
     public function reports(string $module, Carbon $start, Carbon $end, ?string $cite, ?User $user = null, ?string $campagne = null): array
     {
@@ -107,6 +104,16 @@ class HousingReportingService
         return ['kind' => 'distribution', 'title' => $title, 'headers' => ['Répartition', 'Nombre'], 'rows' => $rows];
     }
 
+    /** Réunit les lignes de même libellé : natures et motifs sont enregistrés tantôt par leur code, tantôt par leur libellé. */
+    private function fusionnerLibelles(array $table): array
+    {
+        $table['rows'] = collect($table['rows'])->groupBy(fn ($row) => $row[0])
+            ->map(fn ($rows, $libelle) => [(string) $libelle, $rows->sum(fn ($row) => $row[1])])
+            ->sortByDesc(fn ($row) => $row[1])->values()->all();
+
+        return $table;
+    }
+
     private function monthly($query, string $date, string $title, ?string $amount = null): array
     {
         // SUBSTR works on MySQL and SQLite; field names are internal constants only.
@@ -143,13 +150,12 @@ class HousingReportingService
 
     /**
      * Campagnes et admissions, sur le modèle du parc immobilier : une seule vue générale, lisible sans défiler longtemps.
-     * Indicateurs groupés par thème côté React (DISPOSITIONS['campagnes'] de kpi-groupes.tsx), puis quatre graphiques sur
-     * deux colonnes : « États du dossier » | « Niveaux d’étude », puis « Attributions par type demandé » | « Dossiers par
-     * campagne » (« Dépôts par mois » quand une seule campagne est affichée). Les clés « Taux d’attribution (%) » et
-     * « Taux de réadmission (%) » sont reprises par la synthèse de direction.
+     * Indicateurs groupés par thème côté React (DISPOSITIONS['campagnes'] de kpi-groupes.tsx), puis deux graphiques côte à
+     * côte : « Niveaux d’étude » et « Dossiers par campagne » (« Dépôts par jour / semaine / mois » quand une seule campagne
+     * est affichée). « États du dossier » et « Attributions par type demandé » retirés à la demande du CROU.
      *
      * $campagne : la campagne choisie (tous ses dossiers, sans limite de période), TOUTES_CAMPAGNES (tous les dossiers),
-     * ou null : dossiers déposés pendant la période (synthèse de direction).
+     * ou null : dossiers déposés pendant la période.
      */
     private function admissions(array $period, ?string $cite, User $user, ?string $campagne = null): array
     {
@@ -160,7 +166,7 @@ class HousingReportingService
             ->when($cite, fn ($q) => $q->whereIn('assignation_id', $this->assignments($cite)->select('id_assignation')));
         $eligibleStates = ['eligible', 'confirme', 'pre_attribue', 'accepte', 'attribue_definitif', 'cloture'];
         $models = [DemandeEtudiant::class, Campagne::class, AssignationChambre::class, Chambre::class];
-        $note = 'Dossiers de la campagne affichée (ou déposés pendant la période) et leur état actuel. Le taux d’attribution porte sur les dossiers recevables ou admis.';
+        $note = 'Dossiers de la campagne affichée (ou déposés pendant la période) et leur état actuel.';
 
         $section = $this->section('Vue générale', $note, $models, function () use ($deposits, $eligibleStates, $cite, $period, $user, $campagne, $uneCampagne) {
             $query = $deposits();
@@ -174,28 +180,14 @@ class HousingReportingService
             ];
             // Irrecevables : même classement que l'onglet « Demandes irrecevables » de la page Admissions (au moins un
             // critère de la campagne non conforme, ou demande classée au-delà de la liste élargie), sur la dernière demande
-            // de chaque étudiant de la campagne affichée. Pas de sens hors du choix d'une campagne (synthèse de direction).
+            // de chaque étudiant de la campagne affichée. Pas de sens hors du choix d'une campagne.
             if ($campagne !== null) {
                 $irrecevables = $this->irrecevables($uneCampagne ? $campagne : null);
                 $metrics += ['Dossiers irrecevables' => $irrecevables, 'Dossiers irrecevables (%)' => $this->percent($irrecevables, $total)];
             }
-            // Demandes d'admission ou de réadmission, recevables, non recevables (refusées) et dérogées, chacune avec ses
+            // Demandes d'admission ou de réadmission, recevables, non recevables (refusées ou irrecevables) et dérogées, chacune avec ses
             // hommes et ses femmes (« Incomplets » et « Délai de première décision » retirés à la demande du CROU).
-            $metrics += $this->genresAdmissions($query, $eligibleStates);
-
-            // Attributions définitives liées aux dossiers de la période ; délai du dépôt à la date d’affectation.
-            $assignments = $this->assignments($cite)->confirmees();
-            $attributed = (clone $query)->whereIn('assignation_id', (clone $assignments)->select('id_assignation'));
-            $attributions = (clone $attributed)->count();
-            $timeline = (clone $attributed)->joinSub($assignments->select('id_assignation', 'date_assignation'), 'assignment', 'assignment.id_assignation', '=', 'demande.assignation_id')
-                ->selectRaw('COALESCE(demande.date_demande, demande.created_at) as submitted_at, assignment.date_assignation');
-            $metrics += [
-                'Dossiers avec attribution confirmée' => $attributions,
-                'Taux d’attribution (%)' => $this->percent($attributions, $eligible),
-                'Délai moyen d’attribution (j)' => $this->meanDays(
-                    \Illuminate\Support\Facades\DB::query()->fromSub($timeline->toBase(), 'timeline'), 'submitted_at', 'date_assignation'
-                ),
-            ];
+            $metrics += $this->genresAdmissions($query, $eligibleStates, $campagne);
 
             // Réclamations de la campagne affichée, ou déposées dans la période (toutes cités) ; traitée = date de traitement renseignée.
             if ($cite === null && $user->hasPermission('hebergement.reclamations.view') && Schema::hasTable((new Reclamation)->getTable())) {
@@ -212,9 +204,7 @@ class HousingReportingService
             }
 
             return ['metrics' => array_filter($metrics, fn ($value) => $value !== null), 'tables' => [
-                $this->etatsParEtape($query, $campagne),
                 $this->niveauxParGenre($query),
-                $this->distribution($attributed, 'type_hebergement_souhaite', 'Attributions par type demandé', self::TYPES_HEBERGEMENT),
                 // Une seule campagne : la répartition par campagne n'aurait qu'une part, place au rythme des dépôts.
                 $uneCampagne
                     ? $this->rythmeDepots($query)
@@ -228,55 +218,6 @@ class HousingReportingService
             ['tab' => 'overview'] + $section,
             ...($campagne === null ? [] : [['tab' => 'demandes'] + $this->section('Détail des demandes', 'Demandes déposées (hors brouillons) de la campagne affichée.', [], fn () => ['metrics' => [], 'tables' => []])]),
         ];
-    }
-
-    /** Types d'hébergement demandés (`DemandeEtudiant::getTypeHebergementFormatteAttribute`). */
-    private const TYPES_HEBERGEMENT = [
-        'chambre_individuelle' => 'Chambre individuelle', 'chambre_partagee' => 'Chambre partagée', 'studio' => 'Studio', 'appartement' => 'Appartement',
-    ];
-
-    /**
-     * Étapes du graphique « États du dossier », dans l'ordre du parcours : en instruction, retenus, écartés. Les dossiers
-     * soumis d'une campagne prennent leur état réel (AdmissionReportingService::SOUS_ETATS), comme la page Admissions.
-     */
-    private const ETAPES_ETATS = [
-        'instruction' => ['en_examen', 'recevable', 'en_attente', 'soumis', 'en_etude', 'incomplet'],
-        'retenus' => ['eligible', 'confirme', 'pre_attribue', 'accepte', 'attribue_definitif', 'cloture'],
-        'ecartes' => ['irrecevable', 'refuse', 'annule', 'expire'],
-    ];
-
-    /**
-     * « États du dossier » en parcours (`kind` pipeline) : lignes [libellé, dossiers, étape] dans l'ordre du parcours,
-     * sans les états vides ; un état inconnu va en fin d'instruction.
-     */
-    private function etatsParEtape($query, ?string $campagne): array
-    {
-        $sousEtats = $campagne === null ? [] : app(AdmissionReportingService::class)->sousEtats($campagne);
-        $compteurs = [];
-        foreach ((clone $query)->toBase()->get(['id_demande', 'etat_dossier']) as $demande) {
-            $cle = $sousEtats[(string) $demande->id_demande] ?? ((string) $demande->etat_dossier ?: 'non_renseigne');
-            $compteurs[$cle] = ($compteurs[$cle] ?? 0) + 1;
-        }
-        $libelles = AdmissionReportingService::SOUS_ETATS + AdmissionReportingService::libellesEtats() + ['non_renseigne' => 'Non renseigné'];
-        $rows = [];
-        foreach (self::ETAPES_ETATS as $etape => $etats) {
-            foreach ($etats as $etat) {
-                if (isset($compteurs[$etat])) {
-                    $rows[] = [$libelles[$etat] ?? $etat, $compteurs[$etat], $etape];
-                    unset($compteurs[$etat]);
-                }
-            }
-            if ($etape === 'instruction') {
-                foreach ($compteurs as $etat => $total) {
-                    if (! in_array($etat, array_merge(...array_values(self::ETAPES_ETATS)), true)) {
-                        $rows[] = [$libelles[$etat] ?? $etat, $total, 'instruction'];
-                        unset($compteurs[$etat]);
-                    }
-                }
-            }
-        }
-
-        return ['kind' => 'pipeline', 'title' => 'États du dossier', 'headers' => ['État', 'Dossiers', 'Étape'], 'rows' => $rows];
     }
 
     /**
@@ -321,7 +262,8 @@ class HousingReportingService
      */
     private function rythmeDepots($query): array
     {
-        return $this->rythme((clone $query)->selectRaw('COALESCE(date_demande, created_at) as depot')->toBase()->pluck('depot'), 'Dépôts');
+        // `courbe` : courbe avec la valeur de chaque point (modèle « Line Chart - Label » de shadcn), à la demande du CROU.
+        return ['kind' => 'courbe'] + $this->rythme((clone $query)->selectRaw('COALESCE(date_demande, created_at) as depot')->toBase()->pluck('depot'), 'Dépôts');
     }
 
     /** Rythme d'une suite de dates (`kind` timeline) : « <quoi> par jour / semaine / mois » selon l'étendue. */
@@ -423,10 +365,9 @@ class HousingReportingService
 
     /**
      * Loyers et paiements, sur le modèle des campagnes et des résidents : chiffres de la campagne affichée (ou de toutes
-     * les campagnes ; la synthèse de direction, sans choix, prend toutes les campagnes), calculés comme sur la page
+     * les campagnes, aussi retenues sans choix), calculés comme sur la page
      * Paiements (FinanceReportingService). Vue générale en tableau de bord côté React (vue-finances.tsx). Onglets « Détail des paiements » et, pour les agents qui consultent les remboursements de caution,
-     * « Détail des remboursements » (listes, filtres, exports). Les clés « Taux de recouvrement (%) »,
-     * « Impayés (F CFA) » et « Encaissements validés (F CFA) » sont reprises par la synthèse de direction.
+     * « Détail des remboursements » (listes, filtres, exports).
      */
     private function finances(?string $campagne, ?User $user = null): array
     {
@@ -491,12 +432,12 @@ class HousingReportingService
 
     /**
      * Dossiers par catégorie et par sexe : « <catégorie> », « <catégorie> · Hommes », « <catégorie> · Femmes » (et
-     * « · Non renseigné » s'il y en a), plus « Nombre de dérogations », « Réadmissions validées » et « Taux de réadmission (%) ».
+     * « · Non renseigné » s'il y en a), plus « Nombre de dérogations ».
      * Le volet (admission ou réadmission) suit `CriteresCampagne::voletsDemandes`, comme les listes de demandes : celui de la
-     * campagne si elle n'en ouvre qu'un, sinon réadmission pour un ancien résident. Non recevable = refusé ; dérogé = dossier
+     * campagne si elle n'en ouvre qu'un, sinon réadmission pour un ancien résident. Non recevable = refusé ou classé irrecevable ; dérogé = dossier
      * ayant une dérogation approuvée (bouton « Déroger » ou demande par dérogation). Le sexe est celui de l'étudiant.
      */
-    private function genresAdmissions($query, array $eligibleStates): array
+    private function genresAdmissions($query, array $eligibleStates, ?string $campagne = null): array
     {
         $demandes = (clone $query)->with(['campagne' => fn ($q) => $q->withTrashed()])
             ->get(['id_demande', 'etudiant_id', 'campagne_id', 'etat_dossier']);
@@ -512,20 +453,23 @@ class HousingReportingService
                 ->distinct()->pluck('demande_id')->map(fn ($id) => (string) $id)->flip()
             : null;
 
+        // Dossiers classés irrecevables par la page Admissions, même encore « Soumis » (carte « Irrecevables »).
+        $classement = $campagne === null ? [] : app(AdmissionReportingService::class)->classement($campagne);
+        $irrecevables = collect($classement['rejetees'] ?? [])
+            ->map(fn ($etudiant) => (string) ($classement['demandes'][(string) $etudiant] ?? null)?->getKey())->filter()->flip();
+
         $compteurs = [];
-        $validees = 0;
         foreach ($demandes as $demande) {
             $volet = $volets[$demande->campagne_id][(string) $demande->etudiant_id] ?? 'admission';
             $categories = [$volet === 'readmission' ? 'readmission' : 'admission'];
             if (in_array($demande->etat_dossier, $eligibleStates, true)) {
                 $categories[] = 'recevables';
-            } elseif ($demande->etat_dossier === 'refuse') {
+            } elseif ($demande->etat_dossier === 'refuse' || $irrecevables->has((string) $demande->getKey())) {
                 $categories[] = 'non_recevables';
             }
             if ($deroges?->has((string) $demande->getKey())) {
                 $categories[] = 'deroges';
             }
-            $validees += $volet === 'readmission' && in_array($demande->etat_dossier, array_slice($eligibleStates, 1), true) ? 1 : 0;
             $sexe = match ($sexes[$genreEtudiant[$demande->etudiant_id] ?? null] ?? null) {
                 'm' => 'Hommes',
                 'f' => 'Femmes',
@@ -552,9 +496,8 @@ class HousingReportingService
         if ($deroges !== null) {
             $metrics['Nombre de dérogations'] = $metrics['Dérogés'];
         }
-        $readmissions = $metrics['Demandes de réadmission'];
 
-        return $metrics + ['Réadmissions validées' => $validees, 'Taux de réadmission (%)' => $this->percent($validees, $readmissions)];
+        return $metrics;
     }
 
     /** Répartition affichée en anneau et tableau (modèle « Campagnes & admission » du tableau de bord). */
@@ -563,10 +506,67 @@ class HousingReportingService
         return ['kind' => 'breakdown', 'headers' => $headers] + $distribution;
     }
 
-    private function maintenance(array $period, ?string $cite, bool $details = false): array
+    /** Libellés des valeurs enregistrées (graphiques de « Vie résidentielle »). */
+    public const STATUTS_OT = ['en_attente' => 'En attente', 'en_cours' => 'En cours', 'en_attente_pieces' => 'En attente de pièces', 'termine' => 'Terminé', 'annule' => 'Annulé', 'reporte' => 'Reporté'];
+
+    public const TYPES_OT = ['corrective' => 'Corrective', 'preventive' => 'Préventive', 'urgente' => 'Urgente'];
+
+    public const STATUTS_RAPPORT = ['brouillon' => 'Brouillon', 'transmis' => 'Transmis', 'en_cours' => 'En cours', 'retourne' => 'Retourné', 'decision_prise' => 'Décision prise', 'cloture' => 'Clôturé'];
+
+    /** Indicateurs des onglets repris dans la vue générale de « Vie résidentielle ». */
+    private const INDICATEURS_VIE_CITE = [
+        'Interventions', 'Demandes de sortie', 'Incidents signalés', 'Annonces',
+        'Interventions ouvertes', 'OT résolus', 'Taux d’OT résolus (%)', 'Délai moyen de résolution (j)', 'Coût réel (F CFA)',
+        'Sorties à réaliser', 'Sorties en retard', 'Demandes clôturées', 'États des lieux d’entrée', 'États des lieux de sortie',
+        'Sanctions décidées', 'Vues des annonces',
+    ];
+
+    private const TITRES_VIE_CITE = [
+        'maintenance' => 'Maintenance et ordres de travail', 'departs' => 'Départs et états des lieux',
+        'discipline' => 'Discipline', 'annonces' => 'Annonces',
+    ];
+
+    /** Graphiques repris dans la vue générale de « Vie résidentielle », les départs (à la demande du CROU) et les annonces n’y ont que leurs chiffres. */
+    private const GRAPHIQUES_VIE_CITE = ['Suivi des interventions', 'Gravité des incidents'];
+
+    /**
+     * Vie résidentielle : une vue générale, puis un onglet par domaine consultable par l’agent (maintenance et ordres de
+     * travail, départs et états des lieux, discipline, annonces). La vue générale reprend les chiffres des onglets, sans
+     * les recalculer ; un domaine non installé ou non autorisé n’y figure pas. Chaque onglet réunit ses indicateurs et ses
+     * graphiques (sans les graphiques vides) ; sa liste détaillée vient de VieResidentielleReportingService.
+     */
+    private function vieResidentielle(array $period, ?string $cite, User $user): array
+    {
+        $onglets = array_filter([
+            'maintenance' => $user->hasPermission('hebergement.maintenance.view') ? $this->maintenance($period, $cite) : [],
+            'departs' => $user->hasPermission('hebergement.departs.view') ? $this->departs($period, $cite, $user) : [],
+            'discipline' => array_filter([$this->discipline($period, $cite, $user)]),
+            'annonces' => array_filter([$this->annonces($period, $user)]),
+        ]);
+        $sections = collect($onglets)->map(fn ($liste) => collect($liste)->filter()->values())->filter->isNotEmpty()
+            ->map(fn ($liste, $onglet) => [
+                'tab' => $onglet, 'title' => self::TITRES_VIE_CITE[$onglet], 'note' => '',
+                'unavailable' => $liste->every(fn ($section) => $section['unavailable']),
+                'metrics' => $liste->flatMap(fn ($section) => $section['metrics'])->all(),
+                'tables' => $liste->flatMap(fn ($section) => $section['tables'])->filter(fn ($table) => $table['rows'] !== [])->values()->all(),
+            ])->values();
+        if ($sections->isEmpty()) {
+            return [];
+        }
+
+        return [
+            ['tab' => 'overview', 'title' => 'Vue générale', 'note' => 'Synthèse des domaines de la vie résidentielle.',
+                'unavailable' => $sections->every(fn ($section) => $section['unavailable']),
+                'metrics' => $sections->flatMap(fn ($section) => $section['metrics'])->only(self::INDICATEURS_VIE_CITE)->all(),
+                'tables' => $sections->flatMap(fn ($section) => $section['tables'])->whereIn('title', self::GRAPHIQUES_VIE_CITE)->values()->all()],
+            ...$sections->all(),
+        ];
+    }
+
+    private function maintenance(array $period, ?string $cite): array
     {
         $orders = fn () => $this->scope(OrdreTravail::query(), $cite)->whereNull('deleted_at')->whereBetween('created_at', $period);
-        $overview = $this->section('Maintenance', 'Cohorte des OT ouverts pendant la période. La résolution et le coût reflètent leur état actuel ; les OT supprimés sont exclus.', [OrdreTravail::class], function () use ($orders) {
+        return [$this->section('Maintenance', 'Cohorte des OT ouverts pendant la période. La résolution et le coût reflètent leur état actuel ; les OT supprimés sont exclus.', [OrdreTravail::class], function () use ($orders) {
             $query = $orders();
             $total = (clone $query)->count();
             $closed = (clone $query)->where('statut', 'termine');
@@ -580,6 +580,7 @@ class HousingReportingService
 
             return ['metrics' => array_filter([
                 'Interventions' => $total,
+                'Interventions en retard' => (clone $query)->whereNotIn('statut', ['termine', 'annule'])->whereDate('date_echeance', '<', today())->count(),
                 'Interventions ouvertes' => (clone $query)->whereNotIn('statut', ['termine', 'annule'])->count(),
                 'OT résolus' => $resolved,
                 'Taux d’OT résolus (%)' => $this->percent($resolved, $total),
@@ -588,28 +589,100 @@ class HousingReportingService
                 'Délai moyen de résolution (j)' => $this->meanDays($closed, 'created_at', 'date_resolution'),
                 'Coût réel (F CFA)' => (float) (clone $query)->sum('cout_reel'),
             ], fn ($value) => $value !== null), 'tables' => [
-                $this->distribution($query, 'statut', 'Suivi des interventions'),
-                $this->distribution($query, 'type_intervention', 'Types d’intervention'),
-                $this->distribution($query, 'categorie', 'Catégories'),
-                $this->monthly($query, 'created_at', 'Interventions par mois'),
+                $this->distribution($query, 'statut', 'Suivi des interventions', self::STATUTS_OT),
+                $this->distribution($query, 'type_intervention', 'Types d’intervention', self::TYPES_OT),
+                $this->distribution($query, 'categorie', 'Catégories d’intervention', VieResidentielleReportingService::categories()),
+                $this->rythme((clone $query)->toBase()->pluck('created_at'), 'Interventions'),
+            ]];
+        })];
+    }
+
+    private function discipline(array $period, ?string $cite, User $user): ?array
+    {
+        return $this->sectionFor($user, 'hebergement.discipline.view', 'Discipline', 'Rapports selon la date d’incident ; sanctions selon la date de décision.', [DisciplinaryReport::class, Sanction::class], function () use ($period, $cite) {
+            $q = $this->scope(DisciplinaryReport::query(), $cite)->whereBetween('date_incident', $period);
+            $sanctions = $this->scope(Sanction::query(), $cite)->whereBetween('date_decision', $period);
+            $total = (clone $q)->count();
+            $graves = (clone $q)->whereIn('gravite', ['grave', 'critique'])->count();
+            $decides = (clone $q)->whereIn('statut', ['decision_prise', 'cloture'])->count();
+            return ['metrics' => array_filter([
+                'Incidents signalés' => $total,
+                'Incidents à traiter' => (clone $q)->whereIn('statut', ['transmis', 'en_cours', 'retourne'])->count(),
+                'Incidents décidés' => $decides, 'Incidents décidés (%)' => $this->percent($decides, $total),
+                'Incidents graves ou critiques' => $graves, 'Incidents graves ou critiques (%)' => $this->percent($graves, $total),
+                'Délai moyen de décision (j)' => $this->meanDays((clone $q)->toBase(), 'transmis_at', 'decision_at'),
+                'Sanctions décidées' => $sanctions->count(),
+            ], fn ($value) => $value !== null), 'tables' => [$this->distribution($q, 'statut', 'Suivi des rapports', self::STATUTS_RAPPORT), $this->distribution($q, 'gravite', 'Gravité des incidents', VieResidentielleReportingService::GRAVITES), $this->fusionnerLibelles($this->distribution($q, 'nature', 'Types d’incidents', \App\Services\EtudiantIncidents::NATURES)), $this->breakdown($this->distribution($sanctions, 'type', 'Sanctions prononcées', app(\App\Http\Services\CatalogueSanctions::class)->tous()->pluck('libelle', 'code')->all()), ['Type', 'Sanctions'])]];
+        });
+    }
+
+    private function annonces(array $period, User $user): ?array
+    {
+        return $this->sectionFor($user, 'hebergement.annonces.view', 'Annonces', 'Vue globale de toutes les audiences, non filtrée par cité. Annonces créées dans la période ; vues cumulées à ce jour.', [Annonce::class], function () use ($period) {
+            $q = Annonce::query()->whereBetween('created_at', $period);
+            $total = (clone $q)->count();
+            // Une vue par étudiant et par annonce ouverte ; indicateur absent si les lectures ne sont pas installées.
+            $vues = EtudiantAnnonces::vues((clone $q)->select('id_annonce'))?->sum();
+            $canaux = (clone $q)->get(['id_annonce', 'canaux'])->flatMap(fn ($annonce) => $annonce->canaux ?? [])->countBy()->sortDesc()
+                ->map(fn ($nombre, $canal) => [VieResidentielleReportingService::CANAUX[$canal] ?? $canal, $nombre])->values()->all();
+            $metrics = [
+                'Annonces' => $total, 'Annonces publiées' => (clone $q)->where('statut', 'publie')->count(),
+                'Vues des annonces' => $vues, 'Vues par annonce' => $total && $vues !== null ? round($vues / $total, 1) : null,
+            ];
+            // Envois par SMS et e-mail des annonces de la période.
+            if (Schema::hasTable((new AnnonceDelivery)->getTable())) {
+                $envois = AnnonceDelivery::query()->whereIn('annonce_id', (clone $q)->select('id_annonce'));
+                $envoyes = (clone $envois)->where('status', 'sent')->count();
+                $echecs = (clone $envois)->where('status', 'failed')->count();
+                $metrics += ['Envois réussis' => $envoyes, 'Envois réussis (%)' => $this->percent($envoyes, $envoyes + $echecs), 'Envois en échec' => $echecs];
+            }
+            return ['metrics' => array_filter($metrics, fn ($value) => $value !== null), 'tables' => [
+                $this->distribution($q, 'audience', 'Audience des annonces', VieResidentielleReportingService::AUDIENCES),
+                $this->table('distribution', 'Canaux de diffusion', ['Canal', 'Annonces'], $canaux),
             ]];
         });
+    }
 
-        if (!$details) {
-            return [$overview];
-        }
-
+    /** Demandes de sortie, états des lieux, calendrier des sorties et (agents des paiements) décomptes. */
+    private function departs(array $period, ?string $cite, User $user): array
+    {
         return [
-            ['tab' => 'overview'] + $overview,
-            $this->section('Historique des réparations', 'Derniers 100 OT correctifs ou urgents de la période, avec la chambre ou le matériel concerné.', [OrdreTravail::class, Chambre::class, Equipement::class, Cite::class], function () use ($orders) {
-                $rows = $orders()->whereIn('type_intervention', ['corrective', 'urgente'])->with(['residence', 'chambre', 'equipement'])
-                    ->latest('created_at')->limit(100)->get()->map(fn ($ot) => [
-                        $ot->created_at?->format('d/m/Y') ?? '—', $ot->numero_ot ?? '—', $ot->residence?->name ?? '—',
-                        $ot->chambre?->numero_chambre ?? '—', $ot->equipement?->name ?? '—', $ot->titre ?? '—',
-                        $ot->statut_label ?? '—', $ot->cout_reel === null ? '—' : (float) $ot->cout_reel,
-                    ])->all();
+            $this->section('Demandes de sortie', 'Demandes déposées dans la période. Une demande clôturée représente un départ finalisé ; une affectation annulée n’est pas comptée comme départ.', [DepartureRequest::class, Chambre::class], function () use ($period, $cite) {
+                $q = $this->byRoom(DepartureRequest::query(), $cite)->whereBetween('date_demande', $period);
+                return ['metrics' => ['Demandes de sortie' => (clone $q)->count(), 'Demandes clôturées' => (clone $q)->where('statut', 'cloturee')->count()], 'tables' => []];
+            }),
+            $this->section('États des lieux', 'Constats établis dans la période, selon leur date d’état des lieux.', [EtatDesLieux::class], function () use ($period, $cite) {
+                $q = $this->scope(EtatDesLieux::query(), $cite, 'id_cite')->whereBetween('date_etat', $period);
+                $metrics = ['États des lieux d’entrée' => (clone $q)->where('type_etat', 'entree')->count(), 'États des lieux de sortie' => (clone $q)->where('type_etat', 'sortie')->count()];
+                if (Schema::hasTable((new DepartureSettlement)->getTable()) && Schema::hasTable((new DepartureRequest)->getTable())) {
+                    $timeline = (clone $q)->where('type_etat', 'sortie')
+                        ->join('departure_settlements', 'departure_settlements.etat_des_lieux_id', '=', 'etat_des_lieux.etat_des_lieux_id')
+                        ->join('departure_requests', 'departure_requests.id_demande_sortie', '=', 'departure_settlements.demande_sortie_id');
+                    $delay = $this->meanDays($timeline->toBase(), 'date_decision', 'date_etat');
+                    if ($delay !== null) {
+                        $metrics['Délai moyen après approbation (j)'] = $delay;
+                    }
+                }
 
-                return ['metrics' => [], 'tables' => [$this->table('detail', 'Ordres de travail', ['Créé le', 'OT', 'Résidence', 'Chambre', 'Équipement', 'Intervention', 'Statut', 'Coût (F CFA)'], $rows)]];
+                return ['metrics' => $metrics, 'tables' => []];
+            }),
+            // Sans limite de période : la période s'arrête au jour même, une sortie à venir n'y figurerait jamais.
+            $this->section('Sorties à réaliser', 'Sorties approuvées et pas encore clôturées, sans limite de période.', [DepartureRequest::class, Chambre::class], function () use ($cite) {
+                $sorties = app(VieResidentielleReportingService::class)->sortiesAFaire($this->byRoom(DepartureRequest::query(), $cite));
+
+                return ['metrics' => ['Sorties à réaliser' => (clone $sorties)->count(), 'Sorties en retard' => (clone $sorties)->whereDate('date_sortie_prevue', '<', today())->count()], 'tables' => []];
+            }),
+            $this->sectionFor($user, 'hebergement.paiements.view', 'Décomptes de sortie', 'Décomptes créés dans la période ; montants calculés au départ, distincts des encaissements.', [DepartureSettlement::class, Chambre::class], function () use ($period, $cite) {
+                $q = $this->byRoom(DepartureSettlement::query(), $cite)->whereBetween('created_at', $period);
+                $total = (clone $q)->count();
+
+                return ['metrics' => [
+                    'Décomptes' => $total,
+                    'Retenues (F CFA)' => (float) (clone $q)->sum('total_retenues'),
+                    'Retenues pour dégradations (F CFA)' => (float) (clone $q)->sum('total_degradations'),
+                    'Solde débiteur (F CFA)' => (float) (clone $q)->sum('solde_debiteur'),
+                    'Préavis non respectés' => (clone $q)->whereColumn('preavis_effectif_jours', '<', 'preavis_requis_jours')->count(),
+                ], 'tables' => []];
             }),
         ];
     }
@@ -644,37 +717,41 @@ class HousingReportingService
         ];
     }
 
-    private function direction(Carbon $start, Carbon $end, ?string $cite, User $user): array
+    /** Unités entrées et sorties du stock central (et non nombre d'opérations) par jour : le graphique choisit sa période. */
+    private function mouvementsParJour(Carbon $fin): array
     {
-        $kpis = [
-            'parc-immobilier' => ['Occupation / lits exploitables (%)', 'Chambres hors service'],
-            'campagnes' => ['Taux d’attribution (%)', 'Taux de réadmission (%)'],
-            'vie-cite' => ['Interventions', 'Délai moyen de résolution (j)', 'Incidents signalés'],
-            'departs' => ['Demandes clôturées', 'Retenues pour dégradations (F CFA)'],
-            'finances' => ['Taux de recouvrement (%)', 'Impayés (F CFA)', 'Encaissements validés (F CFA)'],
-        ];
-        $visible = $this->visibleModules($user);
-        $sections = [];
-        foreach ($kpis as $module => $keys) {
-            if (!isset($visible[$module])) {
-                continue;
-            }
-            $source = collect($this->sections($module, $start, $end, $cite, $user))->filter();
-            $metrics = $source->flatMap(fn ($section) => $section['metrics'])->only($keys)->all();
-            if ($metrics !== []) {
-                $tables = $source->flatMap(fn ($section) => $section['tables'])
-                    ->filter(fn ($table) => in_array($table['kind'], ['monthly', 'comparison'], true))->take(1)->values()->all();
-                $sections[] = $this->section($visible[$module], 'Indicateurs issus du rapport correspondant.', [], fn () => ['metrics' => $metrics, 'tables' => $tables]);
+        return $this->table('aire', 'Entrées et sorties', ['Jour', 'Entrées', 'Sorties'],
+            EquipementMouvement::query()->where('created_at', '<=', $fin->toDateTimeString())
+                ->selectRaw('DATE(created_at) as jour')
+                ->selectRaw("SUM(CASE WHEN type = 'entry' THEN quantity ELSE 0 END) as entrees")
+                ->selectRaw("SUM(CASE WHEN type = 'exit' THEN quantity ELSE 0 END) as sorties")
+                ->groupByRaw('DATE(created_at)')->orderBy('jour')->toBase()->get()
+                ->map(fn ($ligne) => [(string) $ligne->jour, (float) $ligne->entrees, (float) $ligne->sorties])->all());
+    }
+
+    /** Matériel encore dans les cités, d'après affectationsParCite() : indicateurs de la vue générale et répartition par cité. */
+    private function materielDesCites(array $affectations): array
+    {
+        $lignes = collect($affectations['rows']);
+        $somme = fn (int $colonne) => $lignes->sum(fn ($ligne) => $ligne[$colonne]);
+        $total = $somme(4);
+        $parCite = $lignes->groupBy(fn ($ligne) => $ligne[0])->map(fn ($lots) => $lots->sum(fn ($ligne) => $ligne[4]))
+            ->filter(fn ($unites) => $unites > 0)->sortDesc();
+        $metrics = ['Unités dans les cités' => $total, 'Cités équipées' => $parCite->except('Cité supprimée')->count()];
+        foreach (['Bon état' => 5, 'État moyen' => 6, 'Défectueux' => 7, 'Autre état' => 8] as $etat => $colonne) {
+            // « Autre état » seulement s'il y en a.
+            if ($etat !== 'Autre état' || $somme($colonne) > 0) {
+                $metrics += [$etat => $somme($colonne), $etat.' (%)' => $this->percent($somme($colonne), $total) ?? 0];
             }
         }
 
-        $sections[] = $this->section('Indice global de performance', 'Le calcul du score composite nécessite des pondérations validées par le CROU.', [], fn () => ['metrics' => [], 'tables' => []]);
-
-        return $sections;
+        return [$metrics, $this->table('breakdown', 'Matériel par cité', ['Cité', 'Unités'],
+            $parCite->map(fn ($unites, $cite) => [(string) $cite, $unites])->values()->all())];
     }
 
     private function affectationsParCite(?string $cite): array
     {
+        $existantes = Cite::withoutGlobalScopes()->whereNull('deleted_at')->pluck('id_cite');
         $rows = EquipementAffectation::query()
             ->when($cite, fn ($query) => $query->where('cite_id', $cite))
             ->select(['cite_id', 'equipement_id'])
@@ -685,10 +762,12 @@ class HousingReportingService
             ->selectRaw("SUM(CASE WHEN returned_at IS NULL AND etat = 'defectueux' THEN quantite ELSE 0 END) as defectueux")
             ->groupBy('cite_id', 'equipement_id')
             ->with(['cite:id_cite,name', 'equipement:equipement_id,name'])
-            ->get()->map(function ($lot) {
+            ->get()->map(function ($lot) use ($existantes) {
                 $surPlace = (int) $lot->envois - (int) $lot->retours;
                 return [
-                    $lot->cite?->name ?? $lot->cite_id, $lot->equipement?->name ?? $lot->equipement_id,
+                    // Jamais l'identifiant technique : cité supprimée, ou hors du périmètre de l'agent.
+                    $lot->cite?->name ?? ($existantes->contains($lot->cite_id) ? 'Autre cité' : 'Cité supprimée'),
+                    $lot->equipement?->name ?? 'Équipement supprimé',
                     (int) $lot->envois, (int) $lot->retours, $surPlace,
                     (int) $lot->bon, (int) $lot->moyen, (int) $lot->defectueux,
                     $surPlace - $lot->bon - $lot->moyen - $lot->defectueux,
@@ -705,14 +784,10 @@ class HousingReportingService
         switch ($module) {
             case 'parc-immobilier':
                 return app(ParkReportingService::class)->sections($start, $end, $cite, $user);
-            case 'direction':
-                return $this->direction($start, $end, $cite, $user);
             case 'audit':
                 return $this->audit($period);
-            case 'maintenance':
-                return $this->maintenance($period, $cite, true);
             case 'equipements':
-                $overview = $this->section('Stock et mouvements', 'Stock central global, sans rattachement à une cité. Stock actuel et mouvements de la période.', [Equipement::class, EquipementMouvement::class], function () use ($period) {
+                $overview = $this->section('Stock et mouvements', 'Stock central global, sans rattachement à une cité. Stock actuel et mouvements de la période.', [Equipement::class, EquipementMouvement::class], function () use ($period, $end) {
                     $movements = EquipementMouvement::query();
                     $totals = (clone $movements)->select('equipement_id')
                         ->selectRaw("SUM(CASE WHEN type = 'entry' THEN quantity WHEN type = 'exit' THEN -quantity ELSE 0 END) as balance")
@@ -734,34 +809,39 @@ class HousingReportingService
                         ];
                     })->values()->all();
                     $movements->whereBetween('created_at', $period);
-                    return ['rows' => $rows, 'metrics' => ['Références' => $stock->count(), 'Unités en stock' => $stock->sum($quantity), 'Références au seuil d’alerte' => $stock->filter(fn ($row) => $quantity($row) <= $row->threshold)->count(), 'Unités entrées' => (float) (clone $movements)->where('type', 'entry')->sum('quantity'), 'Unités sorties' => (float) (clone $movements)->where('type', 'exit')->sum('quantity')], 'tables' => [$this->distribution($movements, 'type', 'Mouvements de la période', ['entry' => 'Entrée', 'exit' => 'Sortie'])]];
+                    $parType = $this->table('breakdown', 'Stock central par type', ['Type', 'Unités'],
+                        collect($rows)->groupBy(fn ($row) => $row[1])->map(fn ($lignes) => $lignes->sum(fn ($row) => max(0, $row[5])))
+                            ->sortDesc()->map(fn ($unites, $type) => [(string) $type, $unites])->values()->all());
+                    // Une carte par état de stock, avec sa part des références.
+                    $niveaux = collect(['Disponible' => 'Stocks disponibles', 'Stock faible' => 'Stocks faibles', 'Rupture' => 'Stocks en rupture'])
+                        ->flatMap(function ($libelle, $etat) use ($rows) {
+                            $nombre = count(array_filter($rows, fn ($row) => $row[7] === $etat));
+
+                            return [$libelle => $nombre, $libelle.' (%)' => $this->percent($nombre, count($rows)) ?? 0];
+                        })->all();
+                    return ['rows' => $rows, 'metrics' => $niveaux + ['Références' => $stock->count(), 'Unités en stock' => $stock->sum($quantity), 'Références au seuil d’alerte' => $stock->filter(fn ($row) => $quantity($row) <= $row->threshold)->count(), 'Unités entrées' => (float) (clone $movements)->where('type', 'entry')->sum('quantity'), 'Unités sorties' => (float) (clone $movements)->where('type', 'exit')->sum('quantity')], 'tables' => [$parType, $this->mouvementsParJour($end)]];
                 });
-                $detail = [
-                    'tab' => 'equipements', 'title' => 'Détail des équipements',
+                $sections = [['tab' => 'overview'] + \Illuminate\Support\Arr::except($overview, 'rows'), [
+                    'tab' => 'equipements', 'title' => 'Inventaire',
                     'note' => 'Stock central actuel. Les entrées et sorties concernent la période sélectionnée.',
                     'unavailable' => $overview['unavailable'], 'metrics' => [],
                     'tables' => [$this->table('detail', 'Inventaire des équipements',
                         ['Équipement', 'Type', 'Stock initial', 'Entrées', 'Sorties', 'Stock actuel', 'Seuil', 'État'], $overview['rows'] ?? [])],
-                ];
-                if (!$overview['unavailable']) {
-                    $overview['tables'][] = $this->table('detail', 'Disponibilités en stock central',
-                        ['Équipement', 'Type', 'Quantité disponible'],
-                        array_map(fn ($row) => [$row[0], $row[1], $row[5]], $overview['rows']));
-                    if (Schema::hasTable('equipement_affectations')) {
-                        $affectations = $this->affectationsParCite($cite);
-                        $detail['tables'][] = $affectations;
-                        // La colonne « Sur place » déduit déjà les retours de chaque équipement.
-                        $parCite = collect($affectations['rows'])->groupBy(fn ($row) => $row[0])
-                            ->map(fn ($lots) => $lots->sum(fn ($row) => $row[4]))
-                            ->filter(fn ($total) => $total > 0)
-                            ->sortDesc()
-                            ->map(fn ($total, $nom) => [(string) $nom, $total])->values()->all();
-                        $overview['tables'][] = $this->table('pie', 'Stock sur place par cité',
-                            ['Cité', 'Équipements sur place'], $parCite);
-                    }
+                ]];
+                if (!$overview['unavailable'] && Schema::hasTable('equipement_affectations')) {
+                    $affectations = $this->affectationsParCite($cite);
+                    [$metrics, $parCite] = $this->materielDesCites($affectations);
+                    $sections[0]['metrics'] += $metrics;
+                    // « Stock central par type » et « Matériel par cité » côte à côte, puis les mouvements sur toute la ligne.
+                    array_splice($sections[0]['tables'], 1, 0, [$parCite]);
+                    $sections[] = [
+                        'tab' => 'affectations', 'title' => 'Équipements par cité',
+                        'note' => 'Envois et retours cumulés depuis le début ; les états concernent les équipements encore sur place.',
+                        'unavailable' => false, 'metrics' => [], 'tables' => [$affectations],
+                    ];
                 }
-                unset($overview['rows']);
-                return [['tab' => 'overview'] + $overview, $detail];
+
+                return $sections;
             case 'campagnes':
                 return $this->admissions($period, $cite, $user, $campagne);
             case 'residents':
@@ -778,74 +858,7 @@ class HousingReportingService
                     }),
                 ];
             case 'vie-cite':
-                return [
-                    ...($user->hasPermission('hebergement.maintenance.view') ? $this->maintenance($period, $cite) : []),
-                    $this->sectionFor($user, 'hebergement.discipline.view', 'Discipline', 'Rapports selon la date d’incident ; sanctions selon la date de décision.', [DisciplinaryReport::class, Sanction::class], function () use ($period, $cite) {
-                        $q = $this->scope(DisciplinaryReport::query(), $cite)->whereBetween('date_incident', $period);
-                        $sanctions = $this->scope(Sanction::query(), $cite)->whereBetween('date_decision', $period);
-                        return ['metrics' => ['Incidents signalés' => (clone $q)->count(), 'Sanctions décidées' => $sanctions->count()], 'tables' => [$this->distribution($q, 'statut', 'Suivi des rapports'), $this->distribution($q, 'gravite', 'Gravité des incidents'), $this->distribution($q, 'nature', 'Types d’incidents'), $this->distribution($sanctions, 'type', 'Sanctions prononcées')]];
-                    }),
-                    $this->sectionFor($user, 'hebergement.annonces.view', 'Annonces', 'Vue globale de toutes les audiences, non filtrée par cité. Annonces créées dans la période ; vues cumulées à ce jour.', [Annonce::class], function () use ($period) {
-                        $q = Annonce::query()->whereBetween('created_at', $period);
-                        return ['metrics' => ['Annonces' => (clone $q)->count(), 'Vues cumulées' => (int) (clone $q)->sum('vues')], 'tables' => [$this->distribution($q, 'statut', 'Publication')]];
-                    }),
-                ];
-            case 'departs':
-                return [
-                    $this->section('Demandes de sortie', 'Demandes déposées dans la période. Une demande clôturée représente un départ finalisé ; une affectation annulée n’est pas comptée comme départ.', [DepartureRequest::class, Chambre::class], function () use ($period, $cite) {
-                        $q = $this->byRoom(DepartureRequest::query(), $cite)->whereBetween('date_demande', $period);
-                        return ['metrics' => ['Demandes de sortie' => (clone $q)->count(), 'Demandes clôturées' => (clone $q)->where('statut', 'cloturee')->count()], 'tables' => [$this->distribution($q, 'statut', 'Suivi des départs'), $this->distribution($q, 'motif', 'Motifs de sortie')]];
-                    }),
-                    $this->section('États des lieux', 'Constats établis dans la période, selon leur date d’état des lieux.', [EtatDesLieux::class], function () use ($period, $cite) {
-                        $q = $this->scope(EtatDesLieux::query(), $cite, 'id_cite')->whereBetween('date_etat', $period);
-                        $metrics = ['Entrées' => (clone $q)->where('type_etat', 'entree')->count(), 'Sorties' => (clone $q)->where('type_etat', 'sortie')->count()];
-                        if (Schema::hasTable((new DepartureSettlement)->getTable()) && Schema::hasTable((new DepartureRequest)->getTable())) {
-                            $timeline = (clone $q)->where('type_etat', 'sortie')
-                                ->join('departure_settlements', 'departure_settlements.etat_des_lieux_id', '=', 'etat_des_lieux.etat_des_lieux_id')
-                                ->join('departure_requests', 'departure_requests.id_demande_sortie', '=', 'departure_settlements.demande_sortie_id');
-                            $delay = $this->meanDays($timeline->toBase(), 'date_decision', 'date_etat');
-                            if ($delay !== null) {
-                                $metrics['Délai moyen après approbation (j)'] = $delay;
-                            }
-                        }
-
-                        return ['metrics' => $metrics, 'tables' => [$this->monthly($q, 'date_etat', 'Constats par mois')]];
-                    }),
-                    $this->section('Calendrier des sorties', 'Sorties approuvées dont la date prévue est dans la période sélectionnée.', [DepartureRequest::class, Chambre::class, Cite::class], function () use ($period, $cite) {
-                        $rows = $this->byRoom(DepartureRequest::query(), $cite)->where('decision', 'approuvee')
-                            ->whereNotIn('statut', ['cloturee', 'annulee'])->whereBetween('date_sortie_prevue', $period)
-                            ->with('chambre.cite')->orderBy('date_sortie_prevue')->get()->map(fn ($departure) => [
-                                $departure->date_sortie_prevue->format('d/m/Y'), $departure->chambre?->cite?->name ?? '—',
-                                $departure->chambre?->numero_chambre ?? '—', $departure->sanction_id ? 'Disciplinaire' : 'Volontaire',
-                            ])->all();
-
-                        return ['metrics' => ['Sorties prévues' => count($rows)], 'tables' => [
-                            $this->table('detail', 'Sorties programmées', ['Date', 'Résidence', 'Chambre', 'Type de sortie'], $rows),
-                        ]];
-                    }),
-                    $this->sectionFor($user, 'hebergement.paiements.view', 'Décomptes de sortie', 'Décomptes créés dans la période ; montants calculés au départ, distincts des encaissements.', [DepartureSettlement::class, Chambre::class], function () use ($period, $cite) {
-                        $q = $this->byRoom(DepartureSettlement::query(), $cite)->whereBetween('created_at', $period);
-                        $total = (clone $q)->count();
-                        $settled = (clone $q)->where('caution_disponible', '>', 0)
-                            ->where(fn ($query) => $query->whereNotNull('date_restitution')->orWhere('caution_a_restituer', 0));
-                        $fullyRefunded = (clone $settled)->whereColumn('caution_restituee', '>=', 'caution_disponible')->count();
-
-                        return ['metrics' => array_filter([
-                            'Décomptes' => $total,
-                            'Retenues (F CFA)' => (float) (clone $q)->sum('total_retenues'),
-                            'Retenues pour dégradations (F CFA)' => (float) (clone $q)->sum('total_degradations'),
-                            'Solde débiteur (F CFA)' => (float) (clone $q)->sum('solde_debiteur'),
-                            'Préavis non respectés' => (clone $q)->whereColumn('preavis_effectif_jours', '<', 'preavis_requis_jours')->count(),
-                            'Restitution intégrale des cautions soldées (%)' => $this->percent($fullyRefunded, (clone $settled)->count()),
-                        ], fn ($value) => $value !== null), 'tables' => [
-                            $this->table('distribution', 'Soldes de sortie', ['Solde', 'Décomptes'], [
-                                ['Créditeur', (clone $q)->where('caution_a_restituer', '>', 0)->count()],
-                                ['Nul', (clone $q)->where('caution_a_restituer', 0)->where('solde_debiteur', 0)->count()],
-                                ['Débiteur', (clone $q)->where('solde_debiteur', '>', 0)->count()],
-                            ]),
-                        ]];
-                    }),
-                ];
+                return $this->vieResidentielle($period, $cite, $user);
             case 'finances':
                 return $this->finances($campagne, $user);
             case 'parametrage-herb':

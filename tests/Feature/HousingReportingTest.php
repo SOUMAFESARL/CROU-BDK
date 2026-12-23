@@ -336,7 +336,7 @@ class HousingReportingTest extends TestCase
         // Onglets « État des équipements » et « Contrôles préventifs » retirés du parc à la demande du CROU.
         $this->assertSame(['overview', 'chambres'], $tabs);
 
-        $maintenance = $this->report('maintenance')[0]['metrics'];
+        $maintenance = collect($this->report('vie-cite'))->firstWhere('tab', 'maintenance')['metrics'];
         $this->assertSame(3, $maintenance['Interventions']);
         $this->assertSame(33.3, $maintenance['Taux d’OT résolus (%)']);
         $this->assertSame(2.0, $maintenance['Délai moyen de résolution (j)']);
@@ -388,16 +388,29 @@ class HousingReportingTest extends TestCase
                 'quantite' => $qte, 'etat' => $etat, 'returned_at' => $retour]);
         }
         DB::enableQueryLog();
-        [$overview, $detail] = $this->report('equipements');
+        [$overview, $detail, $affectations] = $this->report('equipements');
         $this->assertSame('overview', $overview['tab']);
         $this->assertSame('equipements', $detail['tab']);
         $this->assertEquals(['Lit', 'Non renseigné', 10, 0, 3, 7, 8, 'Stock faible'], $detail['tables'][0]['rows'][0]);
-        $this->assertEquals([['Lit', 'Non renseigné', 7]], $overview['tables'][1]['rows']);
-        $this->assertSame([['Cité A', 'Lit', 10, 4, 6, 3, 2, 1, 0]], $detail['tables'][1]['rows']);
-        $this->assertSame('pie', $overview['tables'][2]['kind']);
-        $this->assertSame([['Cité A', 6]], $overview['tables'][2]['rows']);
+        // Graphiques : stock par type, matériel par cité, puis unités (et non nombre d'opérations) par jour.
+        $this->assertSame(['breakdown', 'breakdown', 'aire'], array_column($overview['tables'], 'kind'));
+        $this->assertEquals([['Non renseigné', 7]], $overview['tables'][0]['rows']);
+        $this->assertSame([['Cité A', 6]], $overview['tables'][1]['rows']);
+        $this->assertEquals([['2026-08-01', 10, 0], ['2026-09-02', 0, 3]], $overview['tables'][2]['rows']);
+        $this->assertEquals(
+            ['Stocks disponibles' => 0, 'Stocks faibles' => 1, 'Stocks en rupture' => 0, 'Stocks faibles (%)' => 100, 'Unités dans les cités' => 6, 'Cités équipées' => 1, 'Bon état' => 3, 'État moyen' => 2, 'Défectueux' => 1, 'Bon état (%)' => 50],
+            \Illuminate\Support\Arr::only($overview['metrics'], ['Stocks disponibles', 'Stocks faibles', 'Stocks en rupture', 'Stocks faibles (%)', 'Unités dans les cités', 'Cités équipées', 'Bon état', 'État moyen', 'Défectueux', 'Bon état (%)']),
+        );
+        $this->assertArrayNotHasKey('Autre état', $overview['metrics']);
+        $this->assertSame('affectations', $affectations['tab']);
+        $this->assertSame([['Cité A', 'Lit', 10, 4, 6, 3, 2, 1, 0]], $affectations['tables'][0]['rows']);
+        // Matériel d'une cité supprimée : jamais son identifiant technique.
+        DB::disableQueryLog();
+        DB::table('equipement_affectations')->insert(['cite_id' => 'zz-disparue', 'equipement_id' => 'e1', 'quantite' => 1, 'etat' => 'bon']);
+        DB::enableQueryLog();
         $global = (new HousingReportingService)->reports('equipements', now()->startOfMonth(), now(), null);
-        $this->assertSame([['Cité A', 6], ['Cité B', 5]], $global['equipements']['sections'][0]['tables'][2]['rows']);
+        $this->assertSame([['Cité A', 6], ['Cité B', 5], ['Cité supprimée', 1]],
+            array_map(fn ($ligne) => [$ligne[0], $ligne[4]], $global['equipements']['sections'][2]['tables'][0]['rows']));
         $metrics = $overview['metrics'];
         $queries = DB::getQueryLog();
         $this->assertEquals(7, $metrics['Unités en stock']);
@@ -447,25 +460,26 @@ class HousingReportingTest extends TestCase
             ['id' => 'x4', 'demande_id' => 'd-other', 'status' => 'approved', 'type' => 'recevabilite'],
         ]);
         $report = $this->report('campagnes');
-        // Une seule vue générale, comme le parc immobilier : indicateurs et quatre graphiques.
+        // Une seule vue générale, comme le parc immobilier : indicateurs et deux graphiques.
         $this->assertCount(1, $report);
         $this->assertSame('overview', $report[0]['tab']);
         $metrics = $report[0]['metrics'];
         $this->assertSame(2, $metrics['Dossiers déposés']);
-        $this->assertSame(1, $metrics['Dossiers avec attribution confirmée']);
-        $this->assertSame(100.0, $metrics['Taux d’attribution (%)']);
+        // Groupe « Attributions et réadmissions » retiré : aucune de ses métriques ne doit revenir dans « Autres indicateurs ».
+        foreach (['Dossiers avec attribution confirmée', 'Taux d’attribution (%)', 'Délai moyen d’attribution (j)', 'Réadmissions validées', 'Taux de réadmission (%)'] as $retiree) {
+            $this->assertArrayNotHasKey($retiree, $metrics);
+        }
         $this->assertSame(50.0, $metrics['Dossiers recevables ou admis (%)']);
         $this->assertSame(2, $metrics['Demandes d’admission']);
         $this->assertSame(0, $metrics['Demandes de réadmission']);
         $this->assertSame(1, $metrics['Nombre de dérogations']);
         $this->assertArrayNotHasKey('Dossiers boursiers', $metrics);
         $this->assertSame(
-            [['États du dossier', 'pipeline'], ['Niveaux d’étude', 'stacked'], ['Attributions par type demandé', 'distribution'], ['Dossiers par campagne', 'breakdown']],
+            [['Niveaux d’étude', 'stacked'], ['Dossiers par campagne', 'breakdown']],
             array_map(fn ($table) => [$table['title'], $table['kind']], $report[0]['tables']),
         );
-        $this->assertSame([['Campagne test', 2]], $report[0]['tables'][3]['rows']);
+        $this->assertSame([['Campagne test', 2]], $report[0]['tables'][1]['rows']);
         // « Attribué définitif » s'affiche « Résident » dans ce reporting.
-        $this->assertContains(['Résident', 1, 'retenus'], $report[0]['tables'][0]['rows']);
         $this->assertSame('Résident', \App\Services\AdmissionReportingService::libellesEtats()['attribue_definitif']);
         $this->assertSame('Ancien résident', \App\Services\AdmissionReportingService::libellesEtats()['cloture']);
         $this->assertSame('Attribué définitif', \App\Http\Services\DossierWorkflow::LABELS['attribue_definitif']);
@@ -506,22 +520,21 @@ class HousingReportingTest extends TestCase
         $this->assertSame(0, $c1['metrics']['Demandes de réadmission']);
         // Une seule campagne : le rythme des dépôts remplace la répartition par campagne.
         // Étendue de 81 jours : par semaine, semaines sans dépôt comprises (lundi 15 juin → lundi 31 août).
-        $this->assertSame(['timeline', 'Dépôts par semaine', ['Semaine du', 'Dépôts']], [$c1['tables'][3]['kind'], $c1['tables'][3]['title'], $c1['tables'][3]['headers']]);
-        $rows = $c1['tables'][3]['rows'];
+        $this->assertSame(['courbe', 'Dépôts par semaine', ['Semaine du', 'Dépôts']], [$c1['tables'][1]['kind'], $c1['tables'][1]['title'], $c1['tables'][1]['headers']]);
+        $rows = $c1['tables'][1]['rows'];
         $this->assertSame([['2026-06-15', 1], ['2026-06-22', 0]], array_slice($rows, 0, 2));
         $this->assertSame(['2026-08-31', 1], end($rows));
         $this->assertCount(12, $rows);
-        // États dans l'ordre du parcours ; niveaux par genre (le niveau inconnu garde son code).
-        $this->assertSame([['Soumis', 1, 'instruction'], ['Refusé', 1, 'ecartes']], $c1['tables'][0]['rows']);
-        $this->assertSame(['Niveau', 'Hommes', 'Femmes', 'Non renseigné'], $c1['tables'][1]['headers']);
-        $this->assertEqualsCanonicalizing([['L1', 0, 0, 1], ['L2', 0, 0, 1]], $c1['tables'][1]['rows']);
+        // Niveaux par genre (le niveau inconnu garde son code).
+        $this->assertSame(['Niveau', 'Hommes', 'Femmes', 'Non renseigné'], $c1['tables'][0]['headers']);
+        $this->assertEqualsCanonicalizing([['L1', 0, 0, 1], ['L2', 0, 0, 1]], $c1['tables'][0]['rows']);
 
         $toutes = $report(HousingReportingService::TOUTES_CAMPAGNES);
         $this->assertSame(3, $toutes['metrics']['Dossiers déposés']);
         $this->assertSame(2, $toutes['metrics']['Dossiers irrecevables']);
-        $this->assertSame('Dossiers par campagne', $toutes['tables'][3]['title']);
+        $this->assertSame('Dossiers par campagne', $toutes['tables'][1]['title']);
 
-        // Sans campagne (synthèse de direction) : dossiers déposés pendant la période.
+        // Sans campagne : dossiers déposés pendant la période.
         $this->assertSame(2, $report(null)['metrics']['Dossiers déposés']);
         $this->assertArrayNotHasKey('Dossiers irrecevables', $report(null)['metrics']);
     }
@@ -560,9 +573,17 @@ class HousingReportingTest extends TestCase
         $this->assertSame([1, 1, 0], [$m['Non recevables'], $m['Non recevables · Hommes'], $m['Non recevables · Femmes']]);
         $this->assertSame([1, 1, 0], [$m['Dérogés'], $m['Dérogés · Hommes'], $m['Dérogés · Femmes']]);
         $this->assertSame(1, $m['Nombre de dérogations']);
-        $this->assertSame(100.0, $m['Taux de réadmission (%)']);
         $this->assertArrayNotHasKey('Dossiers incomplets', $m);
         $this->assertArrayNotHasKey('Délai moyen jusqu’à la première décision (j)', $m);
+
+        // Un dossier encore « Soumis » mais classé irrecevable est non recevable ; un refusé n'est compté qu'une fois et un
+        // dossier déjà validé par un agent reste recevable.
+        $this->populationTest = ['h1' => 'd-h1', 'h2' => 'd-h2', 'x1' => 'd-x1'];
+        $this->irrecevables = ['h1', 'h2', 'x1'];
+        $this->app->forgetScopedInstances();
+        $m = (new HousingReportingService)->reports('campagnes', now()->startOfMonth(), now()->endOfDay(), null, null, 'mixte')['campagnes']['sections'][0]['metrics'];
+        $this->assertSame([2, 1, 0, 1], [$m['Non recevables'], $m['Non recevables · Hommes'], $m['Non recevables · Femmes'], $m['Non recevables · Non renseigné']]);
+        $this->assertSame(2, $m['Recevables']);
     }
 
     /** Demandes de deux campagnes (une mixte) pour l'onglet « Détail des demandes ». */
@@ -720,13 +741,11 @@ class HousingReportingTest extends TestCase
         $ligne = collect($service->lignes(\App\Models\DemandeEtudiant::whereKey('d3')->get(), auth('admin')->user(), 'mixte'))->first();
         $this->assertSame(['irrecevable', 'Irrecevable'], [$ligne['sous_etat'], $ligne['etat_label']]);
 
-        // Graphique « États du dossier » de la vue générale : même état réel.
         $tables = (new HousingReportingService)->reports('campagnes', now()->startOfMonth(), now()->endOfDay(), null, null, 'mixte')['campagnes']['sections'][0]['tables'];
-        $this->assertSame([['Validé', 1, 'retenus'], ['Irrecevable', 1, 'ecartes'], ['Refusé', 1, 'ecartes']], $tables[0]['rows']);
         // Niveaux d'étude dans l'ordre des niveaux, par genre (h1 homme, f1 femme, x1 sans genre).
-        $this->assertSame([['Licence 1', 1, 0, 1], ['Master 1', 0, 1, 0]], $tables[1]['rows']);
+        $this->assertSame([['Licence 1', 1, 0, 1], ['Master 1', 0, 1, 0]], $tables[0]['rows']);
         // Dépôts du 1er au 3 septembre : par jour.
-        $this->assertSame([['2026-09-01', 1], ['2026-09-02', 1], ['2026-09-03', 1]], $tables[3]['rows']);
+        $this->assertSame([['2026-09-01', 1], ['2026-09-02', 1], ['2026-09-03', 1]], $tables[1]['rows']);
     }
 
     public function test_requests_tab_reloads_only_the_list_and_exports_the_same_requests(): void
@@ -787,8 +806,50 @@ class HousingReportingTest extends TestCase
 
     public function test_missing_module_tables_are_reported_as_unavailable_not_zero(): void
     {
-        $sections = $this->report('departs');
+        $sections = array_values(array_filter($this->report('vie-cite'), fn ($section) => $section['tab'] === 'departs'));
         $this->assertTrue($sections[0]['unavailable']);
         $this->assertSame([], $sections[0]['metrics']);
+    }
+
+    public function test_residential_life_gathers_maintenance_and_departures(): void
+    {
+        $modules = (new HousingReportingService)->visibleModules(auth('admin')->user());
+        $this->assertArrayHasKey('vie-cite', $modules);
+        $this->assertArrayNotHasKey('maintenance', $modules);
+        $this->assertArrayNotHasKey('departs', $modules);
+        // « Synthèse de direction » a été retirée des statistiques par module.
+        $this->assertArrayNotHasKey('direction', $modules);
+
+        Schema::create('departure_requests', function (Blueprint $t) {
+            $t->string('id_demande_sortie'); $t->string('chambre_id'); $t->date('date_demande'); $t->date('date_sortie_prevue');
+            $t->string('motif'); $t->string('statut'); $t->string('decision')->nullable(); $t->string('sanction_id')->nullable();
+        });
+        $sortie = ['chambre_id' => 'r1', 'date_demande' => '2026-09-10', 'motif' => 'stage', 'statut' => 'en_attente', 'decision' => 'approuvee'];
+        DB::table('departure_requests')->insert([
+            ['id_demande_sortie' => 'retard', 'date_sortie_prevue' => '2026-09-24'] + $sortie,
+            // Après la fin de la période (aujourd'hui) : figure bien au calendrier.
+            ['id_demande_sortie' => 'avenir', 'date_sortie_prevue' => '2026-11-02'] + $sortie,
+            ['id_demande_sortie' => 'close', 'date_sortie_prevue' => '2026-09-20', 'statut' => 'cloturee', 'motif' => 'Stage professionnel'] + $sortie,
+            ['id_demande_sortie' => 'autre-cite', 'date_sortie_prevue' => '2026-10-02', 'chambre_id' => 'r3'] + $sortie,
+        ]);
+
+        $sections = $this->report('vie-cite');
+        $this->assertSame('overview', $sections[0]['tab']);
+        $this->assertFalse($sections[0]['unavailable']);
+        $this->assertSame(['Demandes de sortie' => 3, 'Demandes clôturées' => 1, 'Sorties à réaliser' => 2, 'Sorties en retard' => 1], $sections[0]['metrics']);
+        $this->assertSame([], $sections[0]['tables']);
+        $this->assertSame(['maintenance', 'departs', 'discipline', 'annonces'], array_values(array_unique(array_column(array_slice($sections, 1), 'tab'))));
+        // Départs : indicateurs et liste seulement, plus aucun graphique.
+        $this->assertSame([], collect($sections)->where('tab', 'departs')->pluck('tables')->flatten(1)->all());
+        $this->assertSame([], array_values(array_filter($sections, fn ($section) => $section['tab'] === 'departs' && $section['unavailable'])));
+    }
+
+    public function test_former_maintenance_and_departure_reports_redirect_to_their_tab(): void
+    {
+        foreach (['maintenance', 'departs'] as $module) {
+            $request = \Illuminate\Http\Request::create('/', 'GET', ['periode' => 'year']);
+            $reponse = app(\App\Http\Controllers\admin\immobilier\ReportingHebergementController::class)->index($request, new HousingReportingService, $module);
+            $this->assertSame(route('admin.hebergement.reporting.module', ['module' => 'vie-cite', 'onglet' => $module, 'periode' => 'year']), $reponse->headers->get('Location'));
+        }
     }
 }

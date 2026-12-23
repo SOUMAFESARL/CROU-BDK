@@ -601,6 +601,9 @@ Route::middleware(['admin'])->group(function () {
         ->name('hebergement.reporting.remboursements.excel');
     Route::get('/gestion-hebergement/reporting/finances/remboursements/pdf', [ReportingHebergementController::class, 'remboursementsPdf'])
         ->name('hebergement.reporting.remboursements.pdf');
+    Route::get('/gestion-hebergement/reporting/vie-cite/{onglet}/{format}', [ReportingHebergementController::class, 'exporterVieCite'])
+        ->whereIn('onglet', ['maintenance', 'departs', 'discipline'])->whereIn('format', ['excel', 'pdf'])
+        ->name('hebergement.reporting.vie-cite.export');
     Route::get('/gestion-hebergement/reporting/{module}', [ReportingHebergementController::class, 'index'])
         ->name('hebergement.reporting.module');
 

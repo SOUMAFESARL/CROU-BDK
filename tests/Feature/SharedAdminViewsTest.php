@@ -86,12 +86,12 @@ class SharedAdminViewsTest extends TestCase
     {
         $actor = $this->actor(['hebergement.reporting.view', 'hebergement.maintenance.view']);
         $service = new HousingReportingService;
-        $this->assertSame(['vie-cite', 'maintenance'], array_keys($service->visibleModules($actor)));
+        $this->assertSame(['vie-cite'], array_keys($service->visibleModules($actor)));
         DB::enableQueryLog();
         $this->assertSame([], $service->reports('finances', now()->startOfMonth(), now(), null, $actor));
         $this->assertSame([], DB::getQueryLog());
         $reports = $service->reports('vie-cite', now()->startOfMonth(), now(), null, $actor);
-        $this->assertSame(['Maintenance'], array_column($reports['vie-cite']['sections'], 'title'));
+        $this->assertSame(['Vue générale', 'Maintenance et ordres de travail'], array_column($reports['vie-cite']['sections'], 'title'));
     }
 
     public function test_personal_fields_and_hidden_relations_are_removed_from_json_without_mutating_models(): void

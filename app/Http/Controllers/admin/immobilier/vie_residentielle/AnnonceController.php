@@ -12,6 +12,7 @@ use App\Models\Batiment;
 use App\Models\Annonce;
 use App\Http\Controllers\Controller;
 use App\Repositories\Interfaces\AnnonceRepositoryInterface;
+use App\Services\EtudiantAnnonces;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Services\CiteService;
@@ -63,8 +64,9 @@ class AnnonceController extends Controller
         $admin = $request->user('admin');
         $url = fn (string $route, array|string $parametres = []) => $access->allows($admin, $route) ? route($route, $parametres) : null;
 
-        $annonces = $this->annonceRepository->paginateWithFilters(array_filter($filters), 10)
-            ->through(fn (Annonce $annonce) => [
+        $page = $this->annonceRepository->paginateWithFilters(array_filter($filters), 10);
+        $vues = EtudiantAnnonces::vues(collect($page->items())->map->getKey()->all());
+        $annonces = $page->through(fn (Annonce $annonce) => [
                 'id' => $annonce->id_annonce,
                 'titre' => $annonce->titre,
                 'contenu' => (string) $annonce->contenu,
@@ -85,7 +87,7 @@ class AnnonceController extends Controller
                     'en_attente' => (int) $annonce->deliveries_pending_count,
                     'echecs' => (int) $annonce->deliveries_failed_count,
                 ],
-                'vues' => (int) $annonce->vues,
+                'vues' => (int) ($vues[$annonce->id_annonce] ?? 0),
                 'reactions' => (int) $annonce->reactions,
                 'pieces_jointes' => app(AnnoncePiecesJointes::class)->liste($annonce, 'admin.hebergement.annonce.piece-jointe'),
                 'urls' => [

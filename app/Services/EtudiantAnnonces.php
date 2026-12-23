@@ -111,6 +111,23 @@ class EtudiantAnnonces
         ]);
     }
 
+    /**
+     * Vues par annonce : une par étudiant l'ayant ouverte (`annonce_lectures`). Le compteur `annonces.vues` n'est alimenté
+     * nulle part : ne pas s'y fier. Null si la table n'est pas installée.
+     *
+     * @param  iterable<string>|\Illuminate\Database\Eloquent\Builder  $annonces  identifiants, ou requête qui les sélectionne
+     * @return \Illuminate\Support\Collection<string, int>|null  annonce => vues (absente si aucune)
+     */
+    public static function vues($annonces): ?\Illuminate\Support\Collection
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('annonce_lectures')) {
+            return null;
+        }
+
+        return DB::table('annonce_lectures')->whereIn('annonce_id', $annonces)->groupBy('annonce_id')
+            ->selectRaw('annonce_id, COUNT(*) as total')->pluck('total', 'annonce_id')->map(fn ($total) => (int) $total);
+    }
+
     /** Fichier joint à une annonce visible par l'étudiant. */
     public function pieceJointe(Etudiant $etudiant, string $annonceId, int $index): Response
     {

@@ -255,6 +255,8 @@ return [
         // Exports de la liste des remboursements : le contrôleur vérifie aussi l'accès aux remboursements de caution.
         'admin.hebergement.reporting.remboursements.excel' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.remboursements.pdf' => 'hebergement.reporting.view',
+        // Exports des onglets de « Vie résidentielle » : le contrôleur vérifie aussi le droit de l'onglet.
+        'admin.hebergement.reporting.vie-cite.export' => 'hebergement.reporting.view',
         'admin.hebergement.residents_contrat.admission' => 'hebergement.residents.view',
         'admin.hebergement.residents_contrat.commission_pv_pdf' => AdmissionPermissions::slug('commission', 'view'),
         'admin.hebergement.residents_contrat.attribution' => 'hebergement.residents.attribuer',

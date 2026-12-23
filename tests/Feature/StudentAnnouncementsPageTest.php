@@ -229,6 +229,8 @@ class StudentAnnouncementsPageTest extends TestCase
         $service->marquerLue($a, 'info');
         $service->marquerLue($a, 'info');
         $this->assertDatabaseCount('annonce_lectures', 1);
+        // Vues affichées à l'administration : une par étudiant, même s'il rouvre l'annonce.
+        $this->assertSame(['info' => 1], EtudiantAnnonces::vues(['info', 'ciblee'])->all());
         // La lecture est propre à chaque étudiant.
         $this->assertSame([1, 2], [$service->nonLues($a), $service->nonLues($b)]);
         $annonce = collect($this->props()['annonces'])->firstWhere('id', 'info');

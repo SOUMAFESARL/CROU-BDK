@@ -73,7 +73,7 @@ class FinanceReportingService
 
     /**
      * Indicateurs et tableaux de la vue générale : « Recouvrement par cité » (carte de la vue) et « Encaissements par
-     * mois » (repris par la synthèse de direction).
+     * mois ».
      *
      * @return array{metrics: array<string, int|float>, tables: list<array>}
      */
