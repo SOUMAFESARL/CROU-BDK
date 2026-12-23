@@ -8,14 +8,20 @@ export type ReportTable = {
     /**
      * `breakdown` : anneau et tableau (modèle « Campagnes & admission » du tableau de bord), sur une grille de deux colonnes.
      * `pipeline` : états d'un parcours, lignes [libellé, nombre, étape] (`instruction`, `retenus`, `ecartes`).
-     * `stacked` : barres empilées par genre, lignes [catégorie, hommes, femmes, non renseigné].
+     * `stacked` : barres empilées, lignes [catégorie, série 1, série 2, série 3] (par défaut hommes, femmes, non renseigné ;
+     * séries nommées par les en-têtes, en F CFA si l'en-tête le précise).
      * `timeline` : rythme dans le temps, lignes [`aaaa-mm-jj` ou `aaaa-mm`, nombre], périodes vides comprises.
      */
     kind?: 'pie' | 'distribution' | 'breakdown' | 'monthly' | 'comparison' | 'detail' | 'pipeline' | 'stacked' | 'timeline';
     title: string;
     headers: string[];
     rows: (string | number)[][];
+    /** Couleurs des parts (`breakdown`) ou des séries (`stacked`), dans l'ordre ; à défaut, la palette ou les genres. */
+    colors?: string[];
 };
+
+/** Montants en F CFA (d'après l'en-tête) : abrégés là où la place manque (« 1,2 M »). */
+const enMontant = (header?: string) => Boolean(header?.includes('F CFA'));
 
 /**
  * Palette catégorielle de la charte, dans un ordre fixe (jamais recyclé) :
@@ -258,8 +264,9 @@ function DonutChart({ table }: { table: ReportTable }) {
  * Au-delà de six catégories, les suivantes prennent le gris « autres » dans l’anneau.
  */
 function BreakdownChart({ table }: { table: ReportTable }) {
-    const rows = table.rows.map(([name, value], index) => ({ name: libelle(name), value: Number(value), fill: SERIES[index] ?? OTHER }));
+    const rows = table.rows.map(([name, value], index) => ({ name: libelle(name), value: Number(value), fill: table.colors?.[index] ?? SERIES[index] ?? OTHER }));
     const total = rows.reduce((sum, row) => sum + row.value, 0);
+    const montant = enMontant(table.headers[1]);
     const filled = rows.filter((row) => row.value > 0);
     const data = filled.length > 0 ? filled : [{ name: 'Aucune donnée', value: 1, fill: '#E5E7EB' }];
     const part = (value: number) => (total ? `${nombre.format((100 * value) / total)} %` : '—');
@@ -291,8 +298,8 @@ function BreakdownChart({ table }: { table: ReportTable }) {
                             </PieChart>
                         </ChartContainer>
                         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                            <strong className="text-3xl leading-9 font-bold text-gray-900 tabular-nums">{nombre.format(total)}</strong>
-                            <small className="text-xs text-muted">{(table.headers[1] ?? 'total').toLowerCase()}</small>
+                            <strong className="text-3xl leading-9 font-bold text-gray-900 tabular-nums">{montant ? compact.format(total) : nombre.format(total)}</strong>
+                            <small className="text-xs text-muted">{montant ? 'F CFA' : (table.headers[1] ?? 'total').toLowerCase()}</small>
                         </div>
                     </div>
                 </div>
@@ -448,31 +455,39 @@ function PipelineChart({ table }: { table: ReportTable }) {
     );
 }
 
-/** Barres horizontales empilées par genre (catégories dans l'ordre du serveur), total au bout de chaque barre. */
+/**
+ * Barres horizontales empilées (catégories dans l'ordre du serveur), total au bout de chaque barre. Séries : les en-têtes
+ * 2 à 4, avec les couleurs du serveur (`colors`) ou, à défaut, celles des genres ; une série toujours vide est omise.
+ */
 function StackedChart({ table }: { table: ReportTable }) {
-    const series = GENRES.map((genre, index) => ({ ...genre, label: table.headers[index + 1] ?? genre.key }))
-        .filter((serie) => table.rows.some((row) => Number(row[GENRES.findIndex((g) => g.key === serie.key) + 1]) > 0));
+    const montant = enMontant(table.headers[1]);
+    const format = (value: number) => (montant ? compact.format(value) : nombre.format(value));
+    const series = GENRES.map((genre, index) => ({
+        key: genre.key,
+        index: index + 1,
+        // « Recouvré (F CFA) » → « Recouvré » : l'unité est donnée par les valeurs.
+        label: (table.headers[index + 1] ?? genre.key).replace(/\s*\(F CFA\)$/, ''),
+        color: table.colors?.[index] ?? genre.color,
+    })).filter((serie) => table.headers[serie.index] !== undefined && table.rows.some((row) => Number(row[serie.index] ?? 0) > 0));
     const config = Object.fromEntries(series.map((serie) => [serie.key, { label: serie.label, color: serie.color }])) satisfies ChartConfig;
-    const data = table.rows.map(([name, hommes, femmes, non]) => ({
-        name: libelle(name),
-        hommes: Number(hommes),
-        femmes: Number(femmes),
-        non_renseigne: Number(non ?? 0),
-        total: Number(hommes) + Number(femmes) + Number(non ?? 0),
+    const data = table.rows.map((row) => ({
+        name: libelle(row[0]),
+        ...Object.fromEntries(series.map((serie) => [serie.key, Number(row[serie.index] ?? 0)])),
+        total: series.reduce((sum, serie) => sum + Number(row[serie.index] ?? 0), 0),
     }));
     const derniere = series.at(-1)?.key;
 
     return (
         <ChartContainer config={config} className="aspect-auto w-full" style={{ height: Math.max(180, data.length * 40 + 48) }}>
-            <BarChart data={data} layout="vertical" margin={{ left: 0, right: 40, top: 0, bottom: 0 }} barCategoryGap={8}>
+            <BarChart data={data} layout="vertical" margin={{ left: 0, right: montant ? 52 : 40, top: 0, bottom: 0 }} barCategoryGap={8}>
                 <CartesianGrid horizontal={false} strokeDasharray="3 3" />
                 <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} tickFormatter={(value: number) => compact.format(value)} />
                 <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={120} tickFormatter={(value: string) => (value.length > 16 ? `${value.slice(0, 15)}…` : value)} />
                 <ChartTooltip cursor={{ fill: '#F8F8F8' }} content={<ChartTooltipContent indicator="dot" />} />
                 {series.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
                 {series.map((serie) => (
-                    <Bar key={serie.key} dataKey={serie.key} stackId="genre" fill={`var(--color-${serie.key})`} stroke="#fff" strokeWidth={1} radius={serie.key === derniere ? [0, 4, 4, 0] : 0} maxBarSize={22}>
-                        {serie.key === derniere && <LabelList dataKey="total" position="right" className="fill-gray-700 text-xs" formatter={(value) => nombre.format(Number(value))} />}
+                    <Bar key={serie.key} dataKey={serie.key} stackId="pile" fill={`var(--color-${serie.key})`} stroke="#fff" strokeWidth={1} radius={serie.key === derniere ? [0, 4, 4, 0] : 0} maxBarSize={22}>
+                        {serie.key === derniere && <LabelList dataKey="total" position="right" className="fill-gray-700 text-xs" formatter={(value) => format(Number(value))} />}
                     </Bar>
                 ))}
             </BarChart>

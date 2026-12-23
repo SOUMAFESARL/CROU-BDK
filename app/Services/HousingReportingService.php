@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Http\Services\DossierWorkflow;
-use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementAffectation, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OnlinePayment, OrdreTravail, Paiement, Sanction, TypeChambre, TypeCite, TypeEquipement, Annonce};
+use App\Models\{ActivityLog, AdmissionDerogation, Campagne, Cite, DossierTransition, Reclamation, AssignationChambre, Chambre, DemandeEtudiant, DepartureRequest, DepartureSettlement, DisciplinaryReport, Equipement, EquipementAffectation, EquipementMouvement, EtatDesLieux, HousingEntryAppointment, HousingEntryMessage, Loyer, OrdreTravail, Paiement, Sanction, TypeChambre, TypeCite, TypeEquipement, Annonce};
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use App\Models\User;
@@ -367,8 +367,8 @@ class HousingReportingService
     /**
      * Résidents et contrats, sur le modèle des campagnes : uniquement les étudiants résidents (ResidentReportingService)
      * de la campagne affichée, sans limite de période. Indicateurs groupés côté React (DISPOSITIONS['residents']), puis
-     * quatre graphiques sur deux colonnes : « Résidents par cité » | « Niveaux d’étude », puis « Résidents par type de
-     * chambre » | « Entrées par jour / semaine / mois ». Onglet « Détail des résidents » (liste, filtres, exports).
+     * trois graphiques sur deux colonnes : « Résidents par cité » | « Niveaux d’étude », puis « Résidents par type de
+     * chambre » sur toute la ligne. Onglet « Détail des résidents » (liste, filtres, exports).
      */
     private function residents(?string $cite, ?string $campagne): array
     {
@@ -411,13 +411,37 @@ class HousingReportingService
                 $this->table('breakdown', 'Résidents par type de chambre', ['Type de chambre', 'Résidents'], $residents
                     ->countBy(fn ($ligne) => $ligne['type'] === '—' ? 'Non renseigné' : $ligne['type'])->sortDesc()
                     ->map(fn ($nombre, $type) => [$type, $nombre])->values()->all()),
-                $this->rythme($residents->pluck('entree'), 'Entrées'),
+                // « Entrées par jour / semaine / mois » retiré à la demande du CROU.
             ]];
         });
 
         return [
             ['tab' => 'overview'] + $section,
             ['tab' => 'residents'] + $this->section('Détail des résidents', 'Étudiants résidents de la campagne affichée.', [], fn () => ['metrics' => [], 'tables' => []]),
+        ];
+    }
+
+    /**
+     * Loyers et paiements, sur le modèle des campagnes et des résidents : chiffres de la campagne affichée (ou de toutes
+     * les campagnes ; la synthèse de direction, sans choix, prend toutes les campagnes), calculés comme sur la page
+     * Paiements (FinanceReportingService). Indicateurs groupés côté React (DISPOSITIONS['finances']), puis quatre graphiques
+     * sur deux colonnes. Onglets « Détail des paiements » et, pour les agents qui consultent les remboursements de caution,
+     * « Détail des remboursements » (listes, filtres, exports). Les clés « Taux de recouvrement (%) »,
+     * « Impayés (F CFA) » et « Encaissements validés (F CFA) » sont reprises par la synthèse de direction.
+     */
+    private function finances(?string $campagne, ?User $user = null): array
+    {
+        $campagne ??= self::TOUTES_CAMPAGNES;
+        $note = 'Loyers et paiements de la campagne affichée ; soldes et statuts à la date du jour.';
+        $section = $this->section('Vue générale', $note, [Loyer::class, Paiement::class, AssignationChambre::class],
+            fn () => app(FinanceReportingService::class)->vueGenerale($campagne));
+
+        return [
+            ['tab' => 'overview'] + $section,
+            ['tab' => 'paiements'] + $this->section('Détail des paiements', 'Paiements de la campagne affichée, tous statuts.', [], fn () => ['metrics' => [], 'tables' => []]),
+            app(RemboursementReportingService::class)->disponible($user)
+                ? ['tab' => 'remboursements'] + $this->section('Détail des remboursements', 'Remboursements de caution de la campagne affichée, à toutes les étapes.', [], fn () => ['metrics' => [], 'tables' => []])
+                : null,
         ];
     }
 
@@ -628,7 +652,7 @@ class HousingReportingService
             'campagnes' => ['Taux d’attribution (%)', 'Taux de réadmission (%)'],
             'vie-cite' => ['Interventions', 'Délai moyen de résolution (j)', 'Incidents signalés'],
             'departs' => ['Demandes clôturées', 'Retenues pour dégradations (F CFA)'],
-            'finances' => ['Taux d’impayés échus (%)', 'Recettes locatives cumulées (F CFA)', 'Dont loyers (F CFA)'],
+            'finances' => ['Taux de recouvrement (%)', 'Impayés (F CFA)', 'Encaissements validés (F CFA)'],
         ];
         $visible = $this->visibleModules($user);
         $sections = [];
@@ -824,59 +848,7 @@ class HousingReportingService
                     }),
                 ];
             case 'finances':
-                return [
-                    $this->section('Loyers et encaissements', 'Loyers non annulés à échéance dans la période ; solde restant actuel. Paiements selon leur date de paiement. Les deux cohortes sont distinctes : aucun taux de recouvrement ne les mélange.', [Loyer::class, Paiement::class], function () use ($period, $cite) {
-                        $rents = $this->scope(Loyer::query(), $cite)->where('statut', '!=', 'annule')->whereBetween('date_limit_paiement', $period);
-                        $payments = $this->scope(Paiement::query(), $cite)->whereBetween('date_paiement', $period);
-                        $valid = (clone $payments)->where('statut_paiement', 'valide');
-                        $billed = (float) (clone $rents)->sum('montant_total');
-                        $balance = (float) (clone $rents)->where('solde_restant', '>', 0)->sum('solde_restant');
-                        return ['metrics' => ['Loyers facturés (F CFA)' => $billed, 'Reste à recouvrer (F CFA)' => $balance, 'Part restant due (%)' => $billed > 0 ? round(100 * $balance / $billed, 1) : 0, 'Encaissements validés (F CFA)' => (float) (clone $valid)->sum('montant'), 'Dont loyers (F CFA)' => (float) (clone $valid)->where('type_paiement', 'loyer')->sum('montant'), 'Paiements remboursés (F CFA)' => (float) (clone $payments)->where('statut_paiement', 'rembourse')->sum('montant')], 'tables' => [$this->distribution($payments, 'statut_paiement', 'Statuts des paiements'), $this->distribution($valid, 'type_paiement', 'Nature des encaissements'), $this->monthly($valid, 'date_paiement', 'Encaissements mensuels', 'montant')]];
-                    }),
-                    $this->section('Recettes locatives et impayés', 'Recettes locatives validées, par date de paiement. Le taux d’impayés compare le solde échu au total facturé échu, pénalités comprises.', [Loyer::class, Paiement::class, Cite::class], function () use ($period, $start, $end, $cite) {
-                        $asOf = $end->min(now());
-                        $due = $this->scope(Loyer::query(), $cite)->where('statut', '!=', 'annule')
-                            ->whereBetween('date_limit_paiement', [$period[0], $asOf->toDateTimeString()]);
-                        $rents = fn () => $this->scope(Paiement::query(), $cite)->where('statut_paiement', 'valide')->where('type_paiement', 'loyer');
-                        $collected = $rents()->whereBetween('date_paiement', $period);
-                        $byCite = (clone $collected)->selectRaw('cite_id, SUM(montant) as total')->groupBy('cite_id')->toBase()->get();
-                        $names = Cite::pluck('name', 'id_cite');
-                        $penalties = (float) (clone $due)->sum('total_penalites');
-                        $billed = (float) (clone $due)->sum('montant_total') + $penalties;
-                        $unpaid = (float) (clone $due)->where('solde_restant', '>', 0)->sum('solde_restant');
-
-                        return ['metrics' => array_filter([
-                            'Impayés échus (F CFA)' => $unpaid,
-                            'Pénalités sur échéances échues (F CFA)' => $penalties,
-                            'Taux d’impayés échus (%)' => $this->percent($unpaid, $billed),
-                            'Taux de recouvrement des échéances (%)' => $this->percent(max(0, $billed - $unpaid), $billed),
-                            'Recettes locatives (F CFA)' => (float) (clone $collected)->sum('montant'),
-                            'Recettes locatives cumulées (F CFA)' => (float) $rents()->whereBetween('date_paiement', [$end->copy()->startOfYear(), $asOf])->sum('montant'),
-                        ], fn ($value) => $value !== null), 'tables' => [
-                            $this->table('comparison', 'Recettes par résidence', ['Résidence', 'Loyers encaissés (F CFA)'], $byCite
-                                ->map(fn ($row) => [$names[$row->cite_id] ?? 'Non renseignée', (float) $row->total])->all()),
-                            $this->monthly($collected, 'date_paiement', 'Recettes locatives par mois', 'montant'),
-                        ]];
-                    }),
-                    $this->section('Canaux et mouvements de cautions', 'Paiements validés pendant la période. Les restitutions sont comptées à leur date effective.', [Paiement::class, DepartureSettlement::class, Chambre::class], function () use ($period, $cite) {
-                        $payments = $this->scope(Paiement::query(), $cite)->where('statut_paiement', 'valide')->whereBetween('date_paiement', $period);
-                        $refunds = $this->byRoom(DepartureSettlement::query(), $cite)->whereBetween('date_restitution', $period);
-                        $channels = (clone $payments)->selectRaw('methode_paiement, SUM(montant) as total')->groupBy('methode_paiement')
-                            ->toBase()->get()->map(fn ($row) => [$row->methode_paiement ?: 'Non renseigné', (float) $row->total])->all();
-
-                        return ['metrics' => [
-                            'Cautions encaissées (F CFA)' => (float) (clone $payments)->where('type_paiement', 'caution')->sum('montant'),
-                            'Cautions restituées (F CFA)' => (float) (clone $refunds)->sum('caution_restituee'),
-                            'Pénalités encaissées (F CFA)' => (float) (clone $payments)->where('type_paiement', 'penalite')->sum('montant'),
-                        ], 'tables' => [
-                            $this->table('comparison', 'Montants par canal de paiement', ['Canal', 'Montant (F CFA)'], $channels),
-                        ]];
-                    }),
-                    $this->section('Paiements en ligne', 'Transactions créées dans la période, état actuel. Les réussites sont déjà comptabilisées dans les paiements : ne pas additionner les montants.', [OnlinePayment::class, Loyer::class], function () use ($period, $cite) {
-                        $q = OnlinePayment::query()->whereBetween('created_at', $period)->when($cite, fn ($q) => $q->whereIn('loyer_id', $this->scope(Loyer::query(), $cite)->select('id_loyer')));
-                        return ['metrics' => ['Transactions' => (clone $q)->count(), 'Transactions réussies' => (clone $q)->where('status', 'succeeded')->count(), 'À vérifier' => (clone $q)->where('status', 'review')->count()], 'tables' => [$this->distribution($q, 'status', 'Statuts en ligne'), $this->distribution($q, 'provider_code', 'Réseaux utilisés')]];
-                    }),
-                ];
+                return $this->finances($campagne, $user);
             case 'parametrage-herb':
                 return [$this->section('Référentiels de l’hébergement', 'Configuration actuelle globale. Les filtres de période et de cité ne s’appliquent pas aux référentiels.', [TypeChambre::class, TypeCite::class, TypeEquipement::class], fn () => ['metrics' => ['Types de chambre' => TypeChambre::query()->count(), 'Types de cité' => TypeCite::query()->count(), 'Types d’équipement' => TypeEquipement::query()->count()], 'tables' => []])];
         }

@@ -365,31 +365,6 @@ class HousingReportingTest extends TestCase
         }
     }
 
-    public function test_finance_uses_validated_payments_and_non_cancelled_rents_in_the_selected_period(): void
-    {
-        Schema::create('loyers', function (Blueprint $t) {
-            $t->string('id_loyer'); $t->string('cite_id'); $t->string('statut'); $t->date('date_limit_paiement');
-            $t->decimal('montant_total'); $t->decimal('solde_restant'); $t->decimal('total_penalites')->default(0); $t->softDeletes();
-        });
-        Schema::create('paiements', function (Blueprint $t) {
-            $t->string('cite_id'); $t->string('statut_paiement'); $t->string('type_paiement'); $t->date('date_paiement');
-            $t->decimal('montant'); $t->softDeletes();
-        });
-        foreach ([['A', 'en_attente', 1000], ['A', 'annule', 5000], ['B', 'en_attente', 9000]] as [$cite, $status, $amount]) {
-            DB::table('loyers')->insert(['id_loyer' => $status.$cite, 'cite_id' => $cite, 'statut' => $status, 'date_limit_paiement' => '2026-09-20', 'montant_total' => $amount, 'solde_restant' => $amount / 2]);
-        }
-        foreach ([['A', 'valide', 'loyer', 100], ['A', 'valide', 'caution', 50], ['A', 'en_attente', 'loyer', 300], ['A', 'rembourse', 'loyer', 20], ['B', 'valide', 'loyer', 999]] as [$cite, $status, $type, $amount]) {
-            DB::table('paiements')->insert(['cite_id' => $cite, 'statut_paiement' => $status, 'type_paiement' => $type, 'date_paiement' => '2026-09-25', 'montant' => $amount]);
-        }
-        DB::table('paiements')->insert(['cite_id' => 'A', 'statut_paiement' => 'valide', 'type_paiement' => 'loyer', 'date_paiement' => '2026-08-31', 'montant' => 888]);
-        $metrics = $this->report('finances')[0]['metrics'];
-        $this->assertSame(1000.0, $metrics['Loyers facturés (F CFA)']);
-        $this->assertSame(500.0, $metrics['Reste à recouvrer (F CFA)']);
-        $this->assertSame(150.0, $metrics['Encaissements validés (F CFA)']);
-        $this->assertSame(100.0, $metrics['Dont loyers (F CFA)']);
-        $this->assertSame(20.0, $metrics['Paiements remboursés (F CFA)']);
-    }
-
     public function test_stock_reporting_neither_writes_nor_double_counts_initial_stock(): void
     {
         Schema::create('equipement', function (Blueprint $t) {

@@ -279,6 +279,9 @@ class PaiementRepository implements PaiementRepositoryInterface
         ->where('statut_paiement', 'valide')
         ->where(fn ($q) => $q->whereIn('type_paiement', \App\Http\Services\PaiementService::TYPES_LOYER)->orWhereNull('type_paiement'))
         ->orderBy('created_at', 'desc')
+        // Plusieurs mois payés ensemble (un paiement par mois) sont créés dans la même seconde : le dernier numéro
+        // (séquentiel dans la journée) est le dernier mois enregistré.
+        ->orderBy('numero_paiement', 'desc')
         ->first();
 }
 

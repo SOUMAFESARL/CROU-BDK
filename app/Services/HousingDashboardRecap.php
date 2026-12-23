@@ -91,14 +91,8 @@ class HousingDashboardRecap
 
     private const ROUGE = '#DC2626';
 
-    /**
-     * Teintes des cartes KPI (`KPI_TONES` de stat-card.tsx) : part (version plus foncée du fond de la carte),
-     * fond de la carte (ligne de légende) et texte de la carte (libellé, contraste ≥ 6:1 sur la part).
-     * `blue` : carte « Étudiants enregistrés » ; `plum` : carte « Interventions ouvertes ».
-     */
-    private const KPI_BLEU = ['#9DBFE8', '#E3EEFA', '#0B3A6E'];
-
-    private const KPI_PRUNE = ['#E2AFCB', '#F8E4EF', '#6E1F4E'];
+    /** Texte foncé écrit sur les parts claires (vert clair, gris clair) : contraste ≥ 6:1. */
+    private const TEXTE_FONCE = '#1F2937';
 
     public function __construct(private AdminAccess $access) {}
 
@@ -353,11 +347,12 @@ class HousingDashboardRecap
         }
 
         return $this->chart('pie', 'Étudiants résidents par sexe', array_values(array_filter([
-            // Couleurs des cartes KPI : teinte foncée pour la part, fond de la carte pour la légende, son texte pour les libellés.
-            ['Hommes', $parSexe['m'], self::KPI_BLEU[0], null, ['legend' => self::KPI_BLEU[1], 'text' => self::KPI_BLEU[2]]],
-            ['Femmes', $parSexe['f'], self::KPI_PRUNE[0], null, ['legend' => self::KPI_PRUNE[1], 'text' => self::KPI_PRUNE[2]]],
+            // Couleurs de la charte : vert foncé (libellés en blanc) et vert clair (libellés foncés). Fonds de légende
+            // distincts : vert foncé éclairci (#006400 à 20 % sur #F8F8F8) pour les hommes, #EBF8DE pour les femmes.
+            ['Hommes', $parSexe['m'], self::VERT, null, ['legend' => '#C6DAC6']],
+            ['Femmes', $parSexe['f'], self::VERT_CLAIR, null, ['legend' => '#EBF8DE', 'text' => self::TEXTE_FONCE]],
             // Genre absent ou non reconnu : affiché seulement s'il y en a.
-            $parSexe[''] > 0 ? ['Non renseigné', $parSexe[''], self::GRIS_CLAIR] : null,
+            $parSexe[''] > 0 ? ['Non renseigné', $parSexe[''], self::GRIS_CLAIR, null, ['legend' => '#F8F8F8', 'text' => self::TEXTE_FONCE]] : null,
         ])), $this->nombre(array_sum($parSexe)), 'étudiants résidents');
     }
 

@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { CalendarDays, Check, Download, Eye, Plus, Printer, Search, Send, Undo2, Wallet, X } from 'lucide-react';
+import { CalendarDays, Check, Download, Eye, Plus, Printer, Search, Undo2, Wallet, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -8,7 +8,6 @@ import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { type CalendrierLoyers, CalendrierLoyersOnglet } from '@/components/paiements/calendrier-loyers';
 import { NouveauPaiementDialog, type OptionTypePaiement } from '@/components/paiements/nouveau-paiement-dialog';
-import { RelanceDialog } from '@/components/paiements/relance-dialog';
 import { type CampagneOption, ChoixCampagne, fcfa, libelleLogement, MOIS, TypePaiementBadge } from '@/components/paiements/shared';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -59,7 +58,7 @@ type Props = {
     onglet: 'paiements' | 'calendrier';
     /** Calendrier des loyers de la campagne affichée (null pour « Toutes les campagnes »). */
     calendrier: CalendrierLoyers | null;
-    urls: { index: string; export: string | null; store: string | null; recherche: string | null; quittance: string | null; relances: string | null; impayes: string | null; remboursements: string | null; calendrier: string | null };
+    urls: { index: string; export: string | null; store: string | null; recherche: string | null; quittance: string | null; impayes: string | null; remboursements: string | null; calendrier: string | null };
 };
 
 const TOUS = 'tous';
@@ -85,7 +84,6 @@ type Action = { type: 'valider' | 'annuler'; paiement: Paiement } | null;
 export default function PaiementsIndex({ paiements, kpis, residences, typesPaiement, campagnes, filters, onglet, calendrier, urls }: Props) {
     const [ongletActif, setOngletActif] = useState<string>(onglet);
     const [nouveau, setNouveau] = useState(false);
-    const [relance, setRelance] = useState(false);
     const [action, setAction] = useState<Action>(null);
     const [traitement, setTraitement] = useState(false);
     const mois = moisRecents();
@@ -195,7 +193,7 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                     )
                 }
                 actions={
-                    (urls.remboursements || urls.relances || campagnes.length > 0) && (
+                    (urls.remboursements || campagnes.length > 0) && (
                         <>
                             {/* Les indicateurs et la liste des paiements portent sur la campagne choisie : en haut à gauche des KPI. */}
                             {campagnes.length > 0 && <ChoixCampagne campagnes={campagnes} valeur={filters.campagne} onChange={(valeur) => filtrer('campagne', valeur)} />}
@@ -203,11 +201,6 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
                                 <Link href={urls.remboursements} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
                                     <Undo2 {...ICON} aria-hidden /> Remboursement de caution
                                 </Link>
-                            )}
-                            {urls.relances && (
-                                <Button variant="secondary" size="sm" className="h-10 px-4" onClick={() => setRelance(true)}>
-                                    <Send {...ICON} aria-hidden /> Relancer les impayés
-                                </Button>
                             )}
                         </>
                     )
@@ -334,7 +327,6 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
             </Tabs>
 
             {urls.store && urls.recherche && <NouveauPaiementDialog open={nouveau} onClose={() => setNouveau(false)} urlStore={urls.store} urlRecherche={urls.recherche} urlQuittance={urls.quittance} types={typesPaiement} />}
-            {urls.relances && <RelanceDialog open={relance} onClose={() => setRelance(false)} url={urls.relances} nombreRetard={kpis.nombre_retard} />}
 
             <ConfirmDialog
                 open={action !== null}

@@ -41,8 +41,11 @@ class RemboursementCautionController extends Controller
 
     private const SITUATIONS = [self::REMBOURSE => 'Remboursé', self::NON_REMBOURSE => 'Non remboursé'];
 
-    /** Statuts affichés et filtrés dans l'onglet « Demandes des étudiants » : étapes du circuit regroupées selon ce qu'il reste à faire. */
-    private const GROUPES = [
+    /**
+     * Statuts affichés et filtrés dans l'onglet « Demandes des étudiants » : étapes du circuit regroupées selon ce qu'il reste à faire.
+     * Repris par le reporting « Loyers et paiements » (RemboursementReportingService).
+     */
+    public const GROUPES = [
         'en_attente' => ['label' => 'En attente', 'statuts' => [RemboursementCaution::DEMANDE, RemboursementCaution::A_CONFIRMER]],
         'a_valider' => ['label' => 'À valider', 'statuts' => [RemboursementCaution::A_VERIFIER]],
         'a_verser' => ['label' => 'À verser', 'statuts' => [RemboursementCaution::VALIDE]],

@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Campagne;
 use App\Models\Cite;
 use App\Services\AdmissionReportingService;
+use App\Services\FinanceReportingService;
 use App\Services\HousingReportingService;
 use App\Services\ParkReportingService;
+use App\Services\RemboursementReportingService;
 use App\Services\ResidentReportingService;
 use App\Support\SimpleXlsx;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -49,8 +51,8 @@ class ReportingHebergementController extends Controller
         $parc = $module === 'parc-immobilier' ? app(ParkReportingService::class) : null;
         // Campagnes et admissions : choix « Campagne affichée » (`?campagne=<id>` ou `toutes`) ; par défaut (ou identifiant
         // inconnu), la campagne active, sinon la plus récente.
-        // Même choix pour Résidents et contrats (résidents de la campagne affichée).
-        $parCampagne = in_array($module, ['campagnes', 'residents'], true);
+        // Même choix pour Résidents et contrats (résidents de la campagne affichée) et Loyers et paiements.
+        $parCampagne = in_array($module, ['campagnes', 'residents', 'finances'], true);
         $campagnes = $parCampagne
             ? Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'libelle', 'annee_campagne', 'statut'])
             : collect();
@@ -118,6 +120,44 @@ class ReportingHebergementController extends Controller
                     'exports' => [
                         'excel' => route('admin.hebergement.reporting.residents.excel', $parametres),
                         'pdf' => route('admin.hebergement.reporting.residents.pdf', $parametres),
+                    ],
+                ];
+            },
+            // Onglet « Détail des paiements » des loyers et paiements : liste paginée et filtrée, rechargée seule (`only`).
+            'paiements' => function () use ($module, $campagne, $request) {
+                if ($module !== 'finances' || $campagne === null) {
+                    return null;
+                }
+                $service = app(FinanceReportingService::class);
+                ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions($request->query(), $campagne);
+                $parametres = array_filter(\Illuminate\Support\Arr::except($filtres, ['date_debut', 'date_fin'])) + ['campagne' => $campagne];
+
+                return [
+                    'liste' => $service->liste($campagne, $filtres),
+                    'filtres' => \Illuminate\Support\Arr::except($filtres, ['date_debut', 'date_fin']),
+                    'options' => $options,
+                    'exports' => [
+                        'excel' => route('admin.hebergement.reporting.paiements.excel', $parametres),
+                        'pdf' => route('admin.hebergement.reporting.paiements.pdf', $parametres),
+                    ],
+                ];
+            },
+            // Onglet « Détail des remboursements » des loyers et paiements (agents qui consultent les remboursements de caution).
+            'remboursements' => function () use ($module, $campagne, $request, $user) {
+                $service = app(RemboursementReportingService::class);
+                if ($module !== 'finances' || $campagne === null || !$service->disponible($user)) {
+                    return null;
+                }
+                ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions($request->query(), $campagne);
+                $parametres = $service->parametres($filtres) + ['campagne' => $campagne];
+
+                return [
+                    'liste' => $service->liste($campagne, $filtres),
+                    'filtres' => $filtres,
+                    'options' => $options,
+                    'exports' => [
+                        'excel' => route('admin.hebergement.reporting.remboursements.excel', $parametres),
+                        'pdf' => route('admin.hebergement.reporting.remboursements.pdf', $parametres),
                     ],
                 ];
             },
@@ -331,6 +371,121 @@ class ReportingHebergementController extends Controller
             'largeurs' => $toutes ? [4, 8, 12, 8, 5, 8, 6, 8, 8, 8, 7, 7, 11] : [4, 14, 9, 6, 9, 7, 9, 9, 9, 7, 7, 10],
             'vide' => 'Aucun résident pour les filtres sélectionnés.',
             'pied' => 'Étudiants résidents ; logement et contrat de l’affectation en cours à la date d’édition.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
+    }
+
+    public function paiementsExcel(Request $request, HousingReportingService $service, FinanceReportingService $paiements)
+    {
+        return $this->exporterPaiements($request, $service, $paiements, 'excel');
+    }
+
+    public function paiementsPdf(Request $request, HousingReportingService $service, FinanceReportingService $paiements)
+    {
+        return $this->exporterPaiements($request, $service, $paiements, 'pdf');
+    }
+
+    /**
+     * Liste de l'onglet « Détail des paiements » avec les mêmes filtres et la même campagne : classeur Excel téléchargé,
+     * ou PDF à imprimer ouvert dans le navigateur (vue `pdf.liste-provisoire`, A4 paysage).
+     */
+    private function exporterPaiements(Request $request, HousingReportingService $service, FinanceReportingService $paiements, string $format)
+    {
+        $user = $request->user('admin');
+        abort_unless(isset($service->visibleModules($user)['finances']), 403);
+        $campagnes = Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'libelle', 'annee_campagne', 'statut']);
+        $campagne = $this->campagneChoisie((string) $request->query('campagne', ''), $campagnes);
+        ['filtres' => $filtres, 'options' => $options] = $paiements->filtresEtOptions($request->query(), $campagne);
+        ['entetes' => $entetes, 'lignes' => $lignes] = $paiements->export($campagne, $filtres);
+        $fichier = 'paiements-'.now()->format('Y-m-d');
+
+        if ($format === 'excel') {
+            $classeur = SimpleXlsx::download($fichier.'.xlsx', 'Paiements', $entetes, $lignes);
+            $classeur->headers->set('Cache-Control', 'private, no-store');
+
+            return $classeur;
+        }
+
+        $nom = fn (string $liste, string $id) => collect($options[$liste])->firstWhere('id', $id)['name'] ?? null;
+        $choisie = $campagnes->first(fn (Campagne $item) => (string) $item->id_campagne === $campagne);
+        $montant = fn ($valeur) => number_format((float) $valeur, 0, ',', ' ');
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des paiements',
+            'campagne' => $choisie ? ($choisie->libelle ?: $choisie->annee_campagne) : null,
+            'resume' => 'paiement(s)',
+            'precisions' => implode(' · ', array_filter([
+                $campagne === HousingReportingService::TOUTES_CAMPAGNES ? 'Toutes les campagnes' : null,
+                $options['date_libelle'] ? 'Payés : '.$options['date_libelle'] : null,
+                $filtres['residence'] ? $nom('cites', $filtres['residence']) : null,
+                $filtres['batiment'] ? $nom('batiments', $filtres['batiment']) : null,
+                $filtres['statut'] ? 'Statut : '.$nom('statuts', $filtres['statut']) : null,
+                $filtres['type'] ? 'Type : '.$nom('types', $filtres['type']) : null,
+                $filtres['canal'] ? 'Moyen de paiement : '.$nom('canaux', $filtres['canal']) : null,
+                $filtres['recherche'] !== '' ? 'Recherche « '.$filtres['recherche'].' »' : null,
+            ])),
+            'entetes' => ['N°', ...$entetes],
+            // Montants lisibles à l'impression (« 25 000 ») ; l'Excel garde des nombres.
+            'lignes' => array_map(fn (array $ligne, int $index) => [$index + 1, ...array_slice($ligne, 0, 9), $montant($ligne[9])], $lignes, array_keys($lignes)),
+            'par_page' => 25,
+            'largeurs' => [4, 8, 11, 15, 9, 10, 11, 8, 10, 9, 9],
+            'vide' => 'Aucun paiement pour les filtres sélectionnés.',
+            'pied' => 'Paiements de la campagne affichée. Montants en F CFA.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
+    }
+
+    public function remboursementsExcel(Request $request, HousingReportingService $service, RemboursementReportingService $remboursements)
+    {
+        return $this->exporterRemboursements($request, $service, $remboursements, 'excel');
+    }
+
+    public function remboursementsPdf(Request $request, HousingReportingService $service, RemboursementReportingService $remboursements)
+    {
+        return $this->exporterRemboursements($request, $service, $remboursements, 'pdf');
+    }
+
+    /**
+     * Liste de l'onglet « Détail des remboursements » avec les mêmes filtres et la même campagne : classeur Excel
+     * téléchargé, ou PDF à imprimer ouvert dans le navigateur (vue `pdf.liste-provisoire`, A4 paysage).
+     */
+    private function exporterRemboursements(Request $request, HousingReportingService $service, RemboursementReportingService $remboursements, string $format)
+    {
+        $user = $request->user('admin');
+        abort_unless(isset($service->visibleModules($user)['finances']) && $remboursements->disponible($user), 403);
+        $campagnes = Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'libelle', 'annee_campagne', 'statut']);
+        $campagne = $this->campagneChoisie((string) $request->query('campagne', ''), $campagnes);
+        ['filtres' => $filtres, 'options' => $options] = $remboursements->filtresEtOptions($request->query(), $campagne);
+        ['entetes' => $entetes, 'lignes' => $lignes] = $remboursements->export($campagne, $filtres);
+        $fichier = 'remboursements-caution-'.now()->format('Y-m-d');
+
+        if ($format === 'excel') {
+            $classeur = SimpleXlsx::download($fichier.'.xlsx', 'Remboursements', $entetes, $lignes);
+            $classeur->headers->set('Cache-Control', 'private, no-store');
+
+            return $classeur;
+        }
+
+        $nom = fn (string $liste, string $id) => collect($options[$liste])->firstWhere('id', $id)['name'] ?? null;
+        $choisie = $campagnes->first(fn (Campagne $item) => (string) $item->id_campagne === $campagne);
+        // Montants lisibles à l'impression (« 25 000 », « — » s'il n'est pas encore connu) ; l'Excel garde des nombres.
+        $montant = fn ($valeur) => $valeur === null ? '—' : number_format((float) $valeur, 0, ',', ' ');
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des remboursements de caution',
+            'campagne' => $choisie ? ($choisie->libelle ?: $choisie->annee_campagne) : null,
+            'resume' => 'dossier(s)',
+            'precisions' => implode(' · ', array_filter([
+                $campagne === HousingReportingService::TOUTES_CAMPAGNES ? 'Toutes les campagnes' : null,
+                $filtres['residence'] ? $nom('cites', $filtres['residence']) : null,
+                $filtres['batiment'] ? $nom('batiments', $filtres['batiment']) : null,
+                $filtres['etape'] ? 'Étape : '.$nom('etapes', $filtres['etape']) : null,
+                $filtres['recherche'] !== '' ? 'Recherche « '.$filtres['recherche'].' »' : null,
+            ])),
+            'entetes' => ['N°', ...$entetes],
+            'lignes' => array_map(fn (array $ligne, int $index) => [$index + 1, ...array_slice($ligne, 0, 6), ...array_map($montant, array_slice($ligne, 6, 4)), $ligne[10], $ligne[11]], $lignes, array_keys($lignes)),
+            'par_page' => 25,
+            'largeurs' => [4, 8, 10, 13, 8, 9, 8, 8, 8, 8, 8, 8, 10],
+            'vide' => 'Aucun remboursement pour les filtres sélectionnés.',
+            'pied' => 'Remboursements de caution de la campagne affichée ; étapes à la date d’édition. Montants en F CFA.',
         ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
     }
 

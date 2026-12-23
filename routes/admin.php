@@ -593,6 +593,14 @@ Route::middleware(['admin'])->group(function () {
         ->name('hebergement.reporting.residents.excel');
     Route::get('/gestion-hebergement/reporting/residents/liste/pdf', [ReportingHebergementController::class, 'residentsPdf'])
         ->name('hebergement.reporting.residents.pdf');
+    Route::get('/gestion-hebergement/reporting/finances/paiements/excel', [ReportingHebergementController::class, 'paiementsExcel'])
+        ->name('hebergement.reporting.paiements.excel');
+    Route::get('/gestion-hebergement/reporting/finances/paiements/pdf', [ReportingHebergementController::class, 'paiementsPdf'])
+        ->name('hebergement.reporting.paiements.pdf');
+    Route::get('/gestion-hebergement/reporting/finances/remboursements/excel', [ReportingHebergementController::class, 'remboursementsExcel'])
+        ->name('hebergement.reporting.remboursements.excel');
+    Route::get('/gestion-hebergement/reporting/finances/remboursements/pdf', [ReportingHebergementController::class, 'remboursementsPdf'])
+        ->name('hebergement.reporting.remboursements.pdf');
     Route::get('/gestion-hebergement/reporting/{module}', [ReportingHebergementController::class, 'index'])
         ->name('hebergement.reporting.module');
 

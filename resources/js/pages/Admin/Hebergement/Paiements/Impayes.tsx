@@ -1,10 +1,11 @@
 import { router } from '@inertiajs/react';
-import { CircleCheck, Search, X } from 'lucide-react';
+import { CircleCheck, Search, Send, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { colonnesNomPrenoms, type NomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
+import { RelanceDialog } from '@/components/paiements/relance-dialog';
 import { type CampagneOption, ChoixCampagne, fcfa, libelleLogement } from '@/components/paiements/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,57 +16,57 @@ import { StatCard } from '@/components/ui/stat-card';
 import { dateFr, nombre } from '@/lib/text';
 import type { Paginated } from '@/types/global';
 
-/** Résident ayant au moins un loyer impayé (`EtudiantPaiements::impayesDesResidents`). */
-type ResidentImpaye = NomPrenoms & {
+/** Un mois de loyer impayé d'un résident (`EtudiantPaiements::impayesDesResidents`, une ligne par mois). */
+type MoisImpaye = NomPrenoms & {
     id: string;
+    resident_id: string;
     matricule: string | null;
     telephone: string | null;
     residence: string | null;
     batiment: string | null;
     chambre: string | null;
     lit: number | null;
-    mois: { cle: string; periode: string; montant: number; echeance: string | null; en_retard: boolean }[];
-    en_retard: number;
+    /** Mois de loyer (`aaaa-mm`). */
+    cle: string;
+    periode: string;
     montant: number;
+    echeance: string | null;
+    en_retard: boolean;
 };
 
 type Filtres = { campagne: string; mois: string; recherche: string };
 
 type Props = {
-    residents: Paginated<ResidentImpaye>;
+    lignes: Paginated<MoisImpaye>;
     /** Indicateurs de la liste filtrée, toutes pages confondues. */
     kpis: { montant: number; residents: number; loyers: number; en_retard: number };
     campagnes: CampagneOption[];
     /** Mois de loyer (`aaaa-mm`) ayant au moins un impayé dans la campagne. */
     mois: { value: string; label: string }[];
     filters: Filtres;
-    urls: { index: string };
+    urls: { index: string; relances: string | null };
 };
 
 const TOUS = 'tous';
 
-const COLONNES: DataTableColumn<ResidentImpaye>[] = [
-    ...colonnesNomPrenoms<ResidentImpaye>((r) => (r.nom || r.prenoms ? r : null), { sous: (r) => r.telephone ?? r.matricule ?? '—' }),
+const COLONNES: DataTableColumn<MoisImpaye>[] = [
+    ...colonnesNomPrenoms<MoisImpaye>((r) => (r.nom || r.prenoms ? r : null), { sous: (r) => r.telephone ?? r.matricule ?? '—' }),
     {
         key: 'logement',
         header: 'Logement',
         cell: (r) => <div className="max-w-64 min-w-44">{libelleLogement(r) ?? <span className="text-muted">—</span>}</div>,
     },
+    { key: 'mois', header: 'Mois impayé', className: 'whitespace-nowrap text-gray-900', cell: (r) => r.periode },
     {
-        key: 'mois',
-        header: 'Mois impayés',
-        cell: (r) => (
-            <ul className="flex max-w-96 min-w-44 flex-wrap gap-1.5">
-                {r.mois.map((m, index) => (
-                    <li key={`${m.cle}-${index}`} title={`${fcfa(m.montant)}${m.echeance ? ` · échéance le ${dateFr(m.echeance)}` : ''}`}>
-                        <Badge variant={m.en_retard ? 'danger' : 'warning'}>
-                            {m.periode}
-                            {!m.en_retard && m.echeance && ' · à échoir'}
-                        </Badge>
-                    </li>
-                ))}
-            </ul>
-        ),
+        key: 'echeance',
+        header: 'Échéance',
+        className: 'whitespace-nowrap tabular-nums',
+        cell: (r) => (r.echeance ? dateFr(r.echeance) : <span className="text-muted">—</span>),
+    },
+    {
+        key: 'statut',
+        header: 'Statut',
+        cell: (r) => <Badge variant={r.en_retard ? 'danger' : 'warning'}>{r.en_retard ? 'En retard' : r.echeance ? 'À échoir' : 'Impayé'}</Badge>,
     },
     {
         key: 'montant',
@@ -76,8 +77,9 @@ const COLONNES: DataTableColumn<ResidentImpaye>[] = [
     },
 ];
 
-/** Paiements › Loyers impayés : un résident par ligne, filtré par campagne, mois de loyer et recherche. */
-export default function LoyersImpayes({ residents, kpis, campagnes, mois, filters, urls }: Props) {
+/** Paiements › Loyers impayés : un mois impayé par ligne (les mois d'un résident se suivent), filtré par campagne, mois de loyer et recherche. */
+export default function LoyersImpayes({ lignes, kpis, campagnes, mois, filters, urls }: Props) {
+    const [relance, setRelance] = useState(false);
     const [recherche, setRecherche] = useState(filters.recherche);
     const minuterie = useRef<number | undefined>(undefined);
     /** Derniers filtres demandés : une saisie et un choix de filtre rapprochés ne s'annulent pas. */
@@ -109,16 +111,24 @@ export default function LoyersImpayes({ residents, kpis, campagnes, mois, filter
         setRecherche('');
         appliquer({ mois: '', recherche: '' });
     };
-    const campagne = campagnes.find((item) => item.id === filters.campagne);
-    const moisChoisi = mois.find((item) => item.value === filters.mois);
-    const periode = [campagne ? `Campagne ${campagne.libelle}` : 'Toutes les campagnes', moisChoisi?.label].filter(Boolean).join(' · ');
 
     return (
         <AdminLayout title="Loyers impayés">
             <PageHeader
                 title="Loyers impayés"
-                // Les mois proposés dépendent de la campagne : en changer remet « Tous les mois ».
-                actions={campagnes.length > 0 && <ChoixCampagne campagnes={campagnes} valeur={filters.campagne} onChange={(valeur) => appliquer({ campagne: valeur, mois: '' })} />}
+                actions={
+                    (campagnes.length > 0 || urls.relances) && (
+                        <>
+                            {/* Les mois proposés dépendent de la campagne : en changer remet « Tous les mois ». */}
+                            {campagnes.length > 0 && <ChoixCampagne campagnes={campagnes} valeur={filters.campagne} onChange={(valeur) => appliquer({ campagne: valeur, mois: '' })} />}
+                            {urls.relances && (
+                                <Button variant="secondary" size="sm" className="h-10 px-4" onClick={() => setRelance(true)}>
+                                    <Send {...ICON} aria-hidden /> Relancer les impayés
+                                </Button>
+                            )}
+                        </>
+                    )
+                }
             />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -128,16 +138,9 @@ export default function LoyersImpayes({ residents, kpis, campagnes, mois, filter
             </div>
 
             <section className="mt-6">
-                <div className="mb-3 flex items-baseline justify-between gap-3">
-                    <div>
-                        <h2 className="text-base font-medium text-gray-900">Résidents ayant un loyer impayé</h2>
-                        <p className="text-xs text-muted">{periode}</p>
-                    </div>
-                    <span className="text-sm text-muted">{nombre(residents.total)} résident(s)</span>
-                </div>
                 <DataTable
                     columns={COLONNES}
-                    data={residents}
+                    data={lignes}
                     rowKey={(r) => r.id}
                     toolbar={
                         <>
@@ -183,6 +186,8 @@ export default function LoyersImpayes({ residents, kpis, campagnes, mois, filter
                     }
                 />
             </section>
+
+            {urls.relances && <RelanceDialog open={relance} onClose={() => setRelance(false)} url={urls.relances} />}
         </AdminLayout>
     );
 }

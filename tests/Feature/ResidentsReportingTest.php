@@ -134,15 +134,11 @@ class ResidentsReportingTest extends TestCase
         $this->assertSame([1, 33.3, 2, 66.7, 2.0], [$m['Contrats approuvés'], $m['Contrats approuvés (%)'], $m['Contrats à approuver'], $m['Contrats à approuver (%)'], $m['Délai moyen d’approbation (j)']]);
 
         $tables = collect($vue['tables'])->keyBy('title');
-        $this->assertSame(['stacked', 'stacked', 'breakdown', 'timeline'], array_column($vue['tables'], 'kind'));
+        // « Entrées par jour / semaine / mois » retiré à la demande du CROU.
+        $this->assertSame(['stacked', 'stacked', 'breakdown'], array_column($vue['tables'], 'kind'));
         $this->assertSame([['Cité A', 1, 0, 1], ['Cité B', 0, 1, 0]], $tables['Résidents par cité']['rows']);
         $this->assertSame([['Licence 1', 1, 0, 0], ['Master 1', 0, 1, 0], ['Non renseigné', 0, 0, 1]], $tables['Niveaux d’étude']['rows']);
         $this->assertSame([['Double', 2], ['Simple', 1]], $tables['Résidents par type de chambre']['rows']);
-        $entrees = $tables['Entrées par jour'];
-        $this->assertSame(['Jour', 'Entrées'], $entrees['headers']);
-        $this->assertSame(['2026-09-10', 1], $entrees['rows'][0]);
-        $this->assertSame(['2026-09-20', 1], end($entrees['rows']));
-        $this->assertSame(3, array_sum(array_column($entrees['rows'], 1)));
     }
 
     public function test_all_campaigns_add_residents_of_other_campaigns_but_never_admitted_students(): void

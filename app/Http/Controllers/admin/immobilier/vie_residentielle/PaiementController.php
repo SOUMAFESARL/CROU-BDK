@@ -154,7 +154,6 @@ class PaiementController extends Controller
             'store' => $url('admin.hebergement.paiements.store'),
             'recherche' => $url('admin.hebergement.paiements.recherche'),
             'quittance' => $url('admin.hebergement.paiements.quittance'),
-            'relances' => $url('admin.hebergement.paiements.relances.envoyer'),
             // Page « Loyers impayés », ouverte au clic sur l'indicateur « Impayés », sur la campagne affichée.
             'impayes' => $url('admin.hebergement.paiements.impayes', ['campagne' => $choixCampagne]),
             // Le rapport s'ouvre sur la campagne affichée.
@@ -165,27 +164,30 @@ class PaiementController extends Controller
 }
 
     /**
-     * Page « Loyers impayés » : un résident par ligne, filtrée par campagne, par mois de loyer (`?mois=aaaa-mm`) et par
-     * recherche. Avec un mois choisi, seuls ce mois et son montant sont comptés.
+     * Page « Loyers impayés » : un mois impayé par ligne (un résident a autant de lignes que de mois impayés, à la suite),
+     * filtrée par campagne, par mois de loyer (`?mois=aaaa-mm`) et par recherche.
      */
     public function impayes(Request $request)
     {
         $campagnes = Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'libelle', 'annee_campagne', 'statut']);
         $campagne = $this->campagneChoisie($request, $campagnes);
-        $residents = collect(app(\App\Services\EtudiantPaiements::class)->impayesDesResidents($campagne?->id_campagne));
+        // Résidents du plus gros montant dû au plus petit, puis leurs mois dans l'ordre chronologique.
+        $lignes = collect(app(\App\Services\EtudiantPaiements::class)->impayesDesResidents($campagne?->id_campagne))
+            ->flatMap(fn (array $resident) => collect($resident['mois'])->map(fn (array $mois, int $rang) => [
+                'id' => $resident['id'].'-'.$mois['cle'].'-'.$rang,
+                'resident_id' => $resident['id'],
+            ] + \Illuminate\Support\Arr::only($resident, ['nom', 'prenoms', 'matricule', 'telephone', 'residence', 'batiment', 'chambre', 'lit'])
+                + \Illuminate\Support\Arr::only($mois, ['cle', 'periode', 'montant', 'echeance', 'en_retard'])))
+            ->values();
 
         // Mois proposés : ceux qui ont au moins un impayé dans la campagne, plus le mois demandé (il peut être soldé depuis).
         $mois = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $request->query('mois')) ? (string) $request->query('mois') : '';
-        $optionsMois = $residents->flatMap(fn (array $resident) => $resident['mois'])->pluck('cle')
+        $optionsMois = $lignes->pluck('cle')
             ->when($mois !== '', fn ($cles) => $cles->push($mois))->unique()->sort()->values()
             ->map(fn (string $cle) => ['value' => $cle, 'label' => ucfirst(CalendrierLoyer::libelle($cle))]);
 
         if ($mois !== '') {
-            $residents = $residents->map(function (array $resident) use ($mois) {
-                $lignes = collect($resident['mois'])->where('cle', $mois)->values();
-
-                return ['mois' => $lignes->all(), 'en_retard' => $lignes->where('en_retard', true)->count(), 'montant' => (float) $lignes->sum('montant')] + $resident;
-            })->filter(fn (array $resident) => $resident['mois'] !== [])->sortByDesc('montant')->values();
+            $lignes = $lignes->where('cle', $mois)->values();
         }
 
         // Chaque mot saisi doit se trouver dans le nom, les prénoms, le matricule, le téléphone ou le logement (sans accents).
@@ -193,32 +195,32 @@ class PaiementController extends Controller
         $normaliser = fn (string $texte) => mb_strtolower(\Illuminate\Support\Str::ascii($texte));
         $mots = preg_split('/\s+/u', $normaliser($recherche), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         if ($mots) {
-            $residents = $residents->filter(function (array $resident) use ($mots, $normaliser) {
-                $texte = $normaliser(implode(' ', array_filter(\Illuminate\Support\Arr::only($resident, ['nom', 'prenoms', 'matricule', 'telephone', 'residence', 'batiment', 'chambre']))));
+            $lignes = $lignes->filter(function (array $ligne) use ($mots, $normaliser) {
+                $texte = $normaliser(implode(' ', array_filter(\Illuminate\Support\Arr::only($ligne, ['nom', 'prenoms', 'matricule', 'telephone', 'residence', 'batiment', 'chambre']))));
 
                 return collect($mots)->every(fn (string $mot) => str_contains($texte, $mot));
             })->values();
         }
 
         $parPage = 20;
-        $page = max(1, min($request->integer('page', 1), (int) ceil($residents->count() / $parPage)));
+        $page = max(1, min($request->integer('page', 1), (int) ceil($lignes->count() / $parPage)));
         $index = route('admin.hebergement.paiements.impayes');
         $choixCampagne = $campagne ? (string) $campagne->id_campagne : self::TOUTES_CAMPAGNES;
 
         return Inertia::render('Admin/Hebergement/Paiements/Impayes', [
-            'residents' => (new \Illuminate\Pagination\LengthAwarePaginator($residents->forPage($page, $parPage)->values(), $residents->count(), $parPage, $page, ['path' => $index]))
+            'lignes' => (new \Illuminate\Pagination\LengthAwarePaginator($lignes->forPage($page, $parPage)->values(), $lignes->count(), $parPage, $page, ['path' => $index]))
                 ->appends(array_filter(['campagne' => $choixCampagne, 'mois' => $mois, 'recherche' => $recherche])),
             // Indicateurs de la liste affichée (toutes ses pages).
             'kpis' => [
-                'montant' => (float) $residents->sum('montant'),
-                'residents' => $residents->count(),
-                'loyers' => $residents->sum(fn (array $resident) => count($resident['mois'])),
-                'en_retard' => (int) $residents->sum('en_retard'),
+                'montant' => (float) $lignes->sum('montant'),
+                'residents' => $lignes->pluck('resident_id')->unique()->count(),
+                'loyers' => $lignes->count(),
+                'en_retard' => $lignes->where('en_retard', true)->count(),
             ],
             'campagnes' => $this->optionsCampagnes($campagnes),
             'mois' => $optionsMois,
             'filters' => ['campagne' => $choixCampagne, 'mois' => $mois, 'recherche' => $recherche],
-            'urls' => ['index' => $index],
+            'urls' => ['index' => $index, 'relances' => $this->urlSiAutorise($request)('admin.hebergement.paiements.relances.envoyer')],
         ]);
     }
 
@@ -411,8 +413,9 @@ class PaiementController extends Controller
             ? $compteur . ' relance(s) envoyée(s) avec succès !'
             : 'Aucun loyer impayé trouvé.';
 
+        // Retour à la page « Loyers impayés », avec ses filtres.
         return redirect()
-            ->route('admin.hebergement.paiements.index')
+            ->back(fallback: route('admin.hebergement.paiements.impayes'))
             ->with('success', $messageRetour);
 
     } catch (\Exception $e) {
@@ -789,13 +792,11 @@ class PaiementController extends Controller
             // Loyer puis avance en premier : l'avance prend les mois qui suivent ceux du loyer.
             $rangs = array_flip(PaiementService::TYPES_LOYER);
             usort($saisies, fn ($a, $b) => ($rangs[$a['type_paiement']] ?? 99) <=> ($rangs[$b['type_paiement']] ?? 99));
+            // Montant par type coché (contrôle des arriérés, messages) ; l'enregistrement découpe loyer et avance par mois.
             $lignes = array_map(fn (array $ligne) => [
                 'type_paiement' => $ligne['type_paiement'],
                 'montant' => (int) $ligne['mois'] * $loyerMensuel,
-            ] + ($avantAttribution && $ligne['type_paiement'] === PaiementService::TYPE_AVANCE
-                // Avance avant l'attribution : loyers des mois cochés payés d'avance (aucun loyer n'existe encore).
-                ? ['mois' => array_values($validated['mois_concernes'] ?? [])]
-                : []), $saisies);
+            ], $saisies);
             $commun = collect($validated)->except(['lignes', 'mois_concernes', 'type_chambre_id'])->all()
                 // Paiements avant l'attribution (caution, avance…) : enregistrés hors loyer.
                 + ($avantAttribution ? ['avant_attribution' => true] : []);
@@ -822,8 +823,24 @@ class PaiementController extends Controller
                 $messages[] = $this->getMessageRepartition($verification);
             }
 
-            // Un paiement par type coché, dans une seule transaction.
-            $this->paiementService->creerPaiements($commun, $lignes);
+            // Un paiement par type coché, dans une seule transaction ; loyer et avance : un paiement par mois, chacun avec
+            // le loyer (facture) de son mois et son propre reçu, dans l'ordre des mois cochés (loyer, puis avance).
+            $moisCoches = array_values($validated['mois_concernes'] ?? []);
+            $enregistres = [];
+            foreach ($saisies as $ligne) {
+                if (! in_array($ligne['type_paiement'], PaiementService::TYPES_LOYER, true)) {
+                    $enregistres[] = ['type_paiement' => $ligne['type_paiement'], 'montant' => (int) $ligne['mois'] * $loyerMensuel];
+                    continue;
+                }
+                for ($rang = 0; $rang < (int) $ligne['mois']; $rang++) {
+                    $mois = array_shift($moisCoches);
+                    $enregistres[] = ['type_paiement' => $ligne['type_paiement'], 'montant' => $loyerMensuel]
+                        // Avance avant l'attribution : mois payé d'avance (aucun loyer n'existe encore). Après l'attribution,
+                        // la répartition retrouve le mois : celui qui suit le dernier mois payé.
+                        + ($avantAttribution && $mois !== null ? ['mois' => [$mois]] : []);
+                }
+            }
+            $this->paiementService->creerPaiements($commun, $enregistres);
 
             $horsLoyer = collect($lignes)->when(! $avantAttribution, fn ($l) => $l->whereNotIn('type_paiement', PaiementService::TYPES_LOYER))
                 ->map(fn ($ligne) => '« ' . TypePaiement::libelle($ligne['type_paiement']) . ' »')
@@ -835,7 +852,10 @@ class PaiementController extends Controller
                     $horsLoyer->join(', ', ' et ')
                 );
             }
-            $messages[] = count($lignes) > 1 ? sprintf('%d paiements enregistrés avec succès.', count($lignes)) : 'Paiement enregistré avec succès.';
+            $messages[] = count($enregistres) > 1
+                ? sprintf('%d paiements enregistrés avec succès%s.', count($enregistres),
+                    count($enregistres) > count($lignes) ? ' (un paiement et un reçu par mois de loyer)' : '')
+                : 'Paiement enregistré avec succès.';
 
             return redirect()
                 ->route('admin.hebergement.paiements.index')

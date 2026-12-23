@@ -249,6 +249,12 @@ return [
         // Exports de la liste des résidents : mêmes droits que la page (le contrôleur vérifie l'accès au module résidents).
         'admin.hebergement.reporting.residents.excel' => 'hebergement.reporting.view',
         'admin.hebergement.reporting.residents.pdf' => 'hebergement.reporting.view',
+        // Exports de la liste des paiements : mêmes droits que la page (le contrôleur vérifie l'accès au module finances).
+        'admin.hebergement.reporting.paiements.excel' => 'hebergement.reporting.view',
+        'admin.hebergement.reporting.paiements.pdf' => 'hebergement.reporting.view',
+        // Exports de la liste des remboursements : le contrôleur vérifie aussi l'accès aux remboursements de caution.
+        'admin.hebergement.reporting.remboursements.excel' => 'hebergement.reporting.view',
+        'admin.hebergement.reporting.remboursements.pdf' => 'hebergement.reporting.view',
         'admin.hebergement.residents_contrat.admission' => 'hebergement.residents.view',
         'admin.hebergement.residents_contrat.commission_pv_pdf' => AdmissionPermissions::slug('commission', 'view'),
         'admin.hebergement.residents_contrat.attribution' => 'hebergement.residents.attribuer',

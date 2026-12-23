@@ -11,7 +11,6 @@ import { Stepper } from '@/components/ui/stepper';
 import { Textarea } from '@/components/ui/textarea';
 import { champsManquants } from '@/lib/champs-manquants';
 import { envoyer } from '@/lib/inertia-form';
-import { nombre } from '@/lib/text';
 
 const MODES = [
     { value: 'sms', label: 'SMS' },
@@ -37,8 +36,8 @@ type Valeurs = z.infer<typeof schema>;
 
 const ETAPES = ['Message', 'Confirmation'];
 
-/** Relance des loyers impayés (action `relances.envoyer` inchangée). */
-export function RelanceDialog({ open, onClose, url, nombreRetard }: { open: boolean; onClose: () => void; url: string; nombreRetard: number }) {
+/** Relance des loyers impayés (action `relances.envoyer`), ouverte depuis la page « Loyers impayés ». */
+export function RelanceDialog({ open, onClose, url }: { open: boolean; onClose: () => void; url: string }) {
     const [etape, setEtape] = useState(0);
     const {
         register,
@@ -88,7 +87,7 @@ export function RelanceDialog({ open, onClose, url, nombreRetard }: { open: bool
                         <p className="flex items-start gap-2 rounded-brand border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
                             <span>
-                                <strong className="font-medium">{nombre(nombreRetard)} loyer(s) en retard.</strong> Une relance est envoyée pour chaque loyer non soldé et notée dans son historique.
+                                <strong className="font-medium">Tous les loyers facturés non soldés sont relancés</strong>, toutes campagnes confondues, quels que soient les filtres de la page. Chaque relance est notée dans l’historique du loyer.
                             </span>
                         </p>
 

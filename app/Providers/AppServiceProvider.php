@@ -74,6 +74,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(\App\Services\AdmissionReportingService::class);
         // Résidents du reporting « Résidents et contrats », lus une fois par requête (cartes, graphiques, liste).
         $this->app->scoped(\App\Services\ResidentReportingService::class);
+        // Vue générale du reporting « Loyers et paiements », calculée une fois par requête.
+        $this->app->scoped(\App\Services\FinanceReportingService::class);
 
         // Enregistrement du service
         $this->app->singleton(LoyerService::class, function ($app) {

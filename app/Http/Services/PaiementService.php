@@ -270,11 +270,11 @@ if ($paiementsSansMois->isNotEmpty()) {
         'nombre' => $paiementsSansMois->count()
     ]);
     
-    foreach ($paiementsSansMois as $paiement) {
-        $this->paiementRepository->delete($paiement->id_paiement);
+    foreach ($paiementsSansMois as $doublon) {
+        $this->paiementRepository->delete($doublon->id_paiement);
         Log::info('Paiement sans mois supprimé', [
-            'paiement_id' => $paiement->id_paiement,
-            'numero' => $paiement->numero_paiement
+            'paiement_id' => $doublon->id_paiement,
+            'numero' => $doublon->numero_paiement
         ]);
     }
 }
@@ -295,19 +295,24 @@ if ($paiementsSansMois->isNotEmpty()) {
  * « Nouveau paiement » avec plusieurs types cochés : un paiement par ligne (type + montant), tous ou aucun.
  * Les données communes (résident, logement, méthode, notes) sont reprises sur chaque paiement ; le loyer passe
  * par la répartition habituelle, les autres types sont enregistrés hors loyer.
- * Plusieurs lignes partagent un identifiant d'encaissement : un seul reçu pour l'ensemble (`Paiement::paiementsDuRecu`)
- * et un seul n° de quittance (`numero_quittance`), refusé s'il est déjà porté par un autre paiement.
+ * Loyer et avance arrivent déjà découpés en une ligne par mois (`PaiementController::store`) : chaque mois est un
+ * paiement à part, avec son loyer (facture du mois) et son propre reçu, enregistré dans l'ordre des mois.
+ * Les autres types (caution, frais…) cochés ensemble partagent un identifiant d'encaissement : un seul reçu pour eux
+ * (`Paiement::paiementsDuRecu`). Tous portent le même n° de quittance (`numero_quittance`), refusé s'il est déjà porté
+ * par un autre paiement.
  *
  * @param array<int, array{type_paiement: string, montant: float|int|string, mois?: string[]}> $lignes
  * @return Paiement[]
  */
 public function creerPaiements(array $commun, array $lignes): array
 {
-    if (count($lignes) > 1) {
-        $commun['encaissement_id'] = (string) \Illuminate\Support\Str::uuid();
-    }
+    $mensuel = fn (array $ligne) => in_array($ligne['type_paiement'], self::TYPES_LOYER, true);
+    $encaissement = count(array_filter($lignes, fn (array $ligne) => ! $mensuel($ligne))) > 1
+        ? (string) \Illuminate\Support\Str::uuid()
+        : null;
+    unset($commun['encaissement_id']);
 
-    return DB::transaction(function () use ($commun, $lignes) {
+    return DB::transaction(function () use ($commun, $lignes, $mensuel, $encaissement) {
         // Dernier contrôle, sous verrou, juste avant l'enregistrement : le numéro a pu être pris depuis la saisie.
         if (filled($commun['numero_quittance'] ?? null) && Paiement::quittanceUtilisee($commun['numero_quittance'], true)) {
             throw \Illuminate\Validation\ValidationException::withMessages(['numero_quittance' => self::QUITTANCE_UTILISEE]);
@@ -317,7 +322,9 @@ public function creerPaiements(array $commun, array $lignes): array
             fn (array $ligne) => $this->creerPaiement(array_merge($commun, [
                 'type_paiement' => $ligne['type_paiement'],
                 'montant' => $ligne['montant'],
-            ], isset($ligne['mois']) ? ['mois' => $ligne['mois']] : [])),
+            ], isset($ligne['mois']) ? ['mois' => $ligne['mois']] : [],
+                // Reçu commun aux seuls types hors loyer ; un mois de loyer ou d'avance a son propre reçu.
+                $encaissement && ! $mensuel($ligne) ? ['encaissement_id' => $encaissement] : [])),
             $lignes,
         );
     });

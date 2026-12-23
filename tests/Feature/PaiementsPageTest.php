@@ -683,7 +683,12 @@ class PaiementsPageTest extends TestCase
         // L'avance est un loyer payé d'avance : elle porte les mois cochés (consécutifs), sans contrôle des arriérés.
         $lignes = $this->enregistrer([['type_paiement' => 'caution', 'mois' => 3], ['type_paiement' => 'avance', 'mois' => 2]], sansChambre: []);
 
-        $this->assertEquals([['type_paiement' => 'avance', 'montant' => 24000, 'mois' => ['12-2026', '01-2027']], ['type_paiement' => 'caution', 'montant' => 36000]], $lignes);
+        // Un paiement par mois d'avance, chacun avec son mois.
+        $this->assertEquals([
+            ['type_paiement' => 'avance', 'montant' => 12000, 'mois' => ['12-2026']],
+            ['type_paiement' => 'avance', 'montant' => 12000, 'mois' => ['01-2027']],
+            ['type_paiement' => 'caution', 'montant' => 36000],
+        ], $lignes);
         $this->assertTrue($this->communEnregistre['avant_attribution'] ?? false);
     }
 
@@ -809,7 +814,13 @@ class PaiementsPageTest extends TestCase
     {
         $lignes = $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 3, 'montant' => 5], ['type_paiement' => 'caution', 'mois' => 2]]);
 
-        $this->assertEquals([['type_paiement' => 'loyer', 'montant' => 36000], ['type_paiement' => 'caution', 'montant' => 24000]], $lignes);
+        // 3 mois de loyer : un paiement par mois ; la caution reste un seul paiement.
+        $this->assertEquals([
+            ['type_paiement' => 'loyer', 'montant' => 12000],
+            ['type_paiement' => 'loyer', 'montant' => 12000],
+            ['type_paiement' => 'loyer', 'montant' => 12000],
+            ['type_paiement' => 'caution', 'montant' => 24000],
+        ], $lignes);
     }
 
     public function test_nouveau_paiement_pas_de_caution_en_readmission(): void
@@ -836,7 +847,7 @@ class PaiementsPageTest extends TestCase
         // Avance envoyée avant le loyer : enregistrée après lui, pour prendre les mois qui suivent.
         $lignes = $this->enregistrer([['type_paiement' => 'avance', 'mois' => 2], ['type_paiement' => 'loyer', 'mois' => 1]]);
 
-        $this->assertEquals([['type_paiement' => 'loyer', 'montant' => 12000], ['type_paiement' => 'avance', 'montant' => 24000]], $lignes);
+        $this->assertEquals([['type_paiement' => 'loyer', 'montant' => 12000], ['type_paiement' => 'avance', 'montant' => 12000], ['type_paiement' => 'avance', 'montant' => 12000]], $lignes);
     }
 
     public function test_nouveau_paiement_mois_non_consecutifs_refuses(): void
@@ -908,7 +919,7 @@ class PaiementsPageTest extends TestCase
         // Aucun mois payé : le loyer commence au mois choisi (janvier), transmis au service pour la répartition.
         $lignes = $this->enregistrer([['type_paiement' => 'loyer', 'mois' => 2]], depart: '01-2027');
 
-        $this->assertEquals([['type_paiement' => 'loyer', 'montant' => 24000]], $lignes);
+        $this->assertEquals([['type_paiement' => 'loyer', 'montant' => 12000], ['type_paiement' => 'loyer', 'montant' => 12000]], $lignes);
         $this->assertSame('01-2027', $this->communEnregistre['mois_depart']);
     }
 
@@ -1114,30 +1125,45 @@ class PaiementsPageTest extends TestCase
 
         $impayes = fn (array $query = []) => $this->page('impayes', 'Admin/Hebergement/Paiements/Impayes', $query);
         $props = $impayes();
-        $this->assertSame(1, $props['residents']['total']);
-        $ligne = $props['residents']['data'][0];
-        $this->assertEquals(['M001', 'Cité Bondoukou', 'Bâtiment A', 'A-12', 2, 1, 24000], [
-            $ligne['matricule'], $ligne['residence'], $ligne['batiment'], $ligne['chambre'], $ligne['lit'], $ligne['en_retard'], $ligne['montant'],
-        ]);
-        $this->assertSame(['Octobre 2026', 'Décembre 2026'], array_column($ligne['mois'], 'periode'));
-        $this->assertSame([false, true], array_column($ligne['mois'], 'en_retard'));
+        // Un mois impayé par ligne : octobre et décembre, deux lignes du même résident.
+        $this->assertSame(2, $props['lignes']['total']);
+        // « Relancer les impayés » est sur cette page, plus sur « Paiements des loyers ».
+        // Sans droit : pas d'adresse, donc pas de bouton.
+        $this->assertArrayNotHasKey('relances', $this->page('index', 'Admin/Hebergement/Paiements/Index')['urls']);
+        $this->assertNull($props['urls']['relances']);
+        $acces = Mockery::mock(\App\Services\AdminAccess::class);
+        $acces->shouldReceive('allows')->andReturn(true);
+        $this->app->instance(\App\Services\AdminAccess::class, $acces);
+        $this->assertSame(route('admin.hebergement.paiements.relances.envoyer'), $impayes()['urls']['relances']);
+        $this->app->forgetInstance(\App\Services\AdminAccess::class);
+        $lignes = $props['lignes']['data'];
+        foreach ($lignes as $ligne) {
+            $this->assertEquals(['e1', 'M001', 'Cité Bondoukou', 'Bâtiment A', 'A-12', 2, 12000], [
+                $ligne['resident_id'], $ligne['matricule'], $ligne['residence'], $ligne['batiment'], $ligne['chambre'], $ligne['lit'], $ligne['montant'],
+            ]);
+        }
+        $this->assertSame(['Octobre 2026', 'Décembre 2026'], array_column($lignes, 'periode'));
+        $this->assertSame(['2026-10', '2026-12'], array_column($lignes, 'cle'));
+        $this->assertSame([false, true], array_column($lignes, 'en_retard'));
+        $this->assertCount(2, array_unique(array_column($lignes, 'id')));
         $this->assertEquals(['montant' => 24000, 'residents' => 1, 'loyers' => 2, 'en_retard' => 1], $props['kpis']);
         $this->assertSame(['2026-10', '2026-12'], array_column($props['mois'], 'value'));
         $this->assertSame(['campagne' => 'k1', 'mois' => '', 'recherche' => ''], $props['filters']);
 
         // Filtre par mois : seul ce mois et son montant sont comptés ; mois sans impayé ou invalide.
         $props = $impayes(['mois' => '2026-12']);
-        $this->assertSame(['Décembre 2026'], array_column($props['residents']['data'][0]['mois'], 'periode'));
-        $this->assertEquals([12000, 12000], [$props['residents']['data'][0]['montant'], $props['kpis']['montant']]);
-        $this->assertStringContainsString('mois=2026-12', $props['residents']['first_page_url']);
+        $this->assertSame(['Décembre 2026'], array_column($props['lignes']['data'], 'periode'));
+        $this->assertEquals([12000, 12000], [$props['lignes']['data'][0]['montant'], $props['kpis']['montant']]);
+        $this->assertEquals(['montant' => 12000, 'residents' => 1, 'loyers' => 1, 'en_retard' => 1], $props['kpis']);
+        $this->assertStringContainsString('mois=2026-12', $props['lignes']['first_page_url']);
         $props = $impayes(['mois' => '2026-11']);
-        $this->assertSame([0, '2026-11'], [$props['residents']['total'], $props['filters']['mois']]);
+        $this->assertSame([0, '2026-11'], [$props['lignes']['total'], $props['filters']['mois']]);
         $this->assertSame('', $impayes(['mois' => '2026-13'])['filters']['mois']);
 
         // Recherche sans accents, dans n'importe quel ordre ; autre campagne.
-        $this->assertSame(1, $impayes(['recherche' => 'kone awa'])['residents']['total']);
-        $this->assertSame(0, $impayes(['recherche' => 'introuvable'])['residents']['total']);
-        $this->assertSame(0, $impayes(['campagne' => 'k0'])['residents']['total']);
+        $this->assertSame(2, $impayes(['recherche' => 'kone awa'])['lignes']['total']);
+        $this->assertSame(0, $impayes(['recherche' => 'introuvable'])['lignes']['total']);
+        $this->assertSame(0, $impayes(['campagne' => 'k0'])['lignes']['total']);
 
         // Autre campagne : aucun impayé ; un loyer soldé disparaît du tableau.
         $this->assertSame([], $releve->impayesDesResidents('k0'));

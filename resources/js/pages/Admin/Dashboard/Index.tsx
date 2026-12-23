@@ -379,14 +379,14 @@ function KpiSection({
     if (access.students) {
         kpis.push({
             key: "students",
-            label: "Étudiants enregistrés",
+            label: "Demandes enregistrées",
             value: nombre.format(stats.students),
         });
     }
     if (access.housing) {
         kpis.push({
             key: "housing",
-            label: "Résidents actifs",
+            label: "Résidents",
             value: nombre.format(stats.occupiedBeds),
             extra: `${stats.occupancyRate}% d’occupation`,
         });
@@ -1331,11 +1331,10 @@ function PieLabelChart({ chart }: { chart: ModuleChart }) {
                 {chart.items.map((item) => (
                     <li
                         key={item.label}
-                        className="flex min-w-0 items-center gap-2 rounded-brand px-2.5 py-1.5 text-muted"
+                        className="flex min-w-0 items-center gap-1.5 rounded-brand px-2 py-1.5 text-muted"
                         style={{
                             background:
                                 item.legend ?? legendBackground(item.color),
-                            color: item.text,
                         }}
                     >
                         <span
@@ -1348,7 +1347,7 @@ function PieLabelChart({ chart }: { chart: ModuleChart }) {
                         <strong className="ml-auto shrink-0 text-gray-900">
                             {item.display}
                             {total > 0 && (
-                                <span className="ml-1 font-normal text-muted">
+                                <span className="ml-1 text-xs font-normal text-muted">
                                     ({Math.round((100 * item.value) / total)} %)
                                 </span>
                             )}
@@ -1362,7 +1361,7 @@ function PieLabelChart({ chart }: { chart: ModuleChart }) {
 
 /**
  * Libellé d’une part du camembert : catégorie puis nombre (et part en %), au milieu de la part, en blanc
- * ou dans la couleur `text` de la part (part de teinte claire).
+ * ou dans la couleur `text` de la part (part de teinte claire). La légende garde le gris de la charte.
  * Recharts 3 ne transmet que la géométrie polaire de la part (`viewBox`) : la position est calculée ici.
  */
 function PieSliceLabel({

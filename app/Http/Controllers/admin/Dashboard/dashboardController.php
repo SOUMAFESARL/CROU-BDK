@@ -7,7 +7,6 @@ use App\Models\AssignationChambre;
 use App\Models\Chambre;
 use App\Models\Cite;
 use App\Models\DemandeEtudiant;
-use App\Models\Etudiant;
 use App\Models\OrdreTravail;
 use App\Models\Paiement;
 use App\Services\AdminAccess;
@@ -33,7 +32,10 @@ class dashboardController extends Controller
         [$period, $start, $end, $reference] = $this->resolvePeriod($period, $request->string('repere')->toString());
         $safe = fn (callable $query, mixed $fallback = 0) => $this->safeQuery($query, $fallback);
 
-        $students = $dashboardAccess['students'] ? $safe(fn () => Etudiant::count()) : 0;
+        // Carte « Demandes enregistrées » : toutes les demandes d'hébergement, hors brouillons.
+        $students = $dashboardAccess['students'] ? $safe(fn () => DemandeEtudiant::query()
+            ->where(fn ($query) => $query->whereNull('etat_dossier')->orWhere('etat_dossier', '!=', 'brouillon'))
+            ->count()) : 0;
         $rooms = $dashboardAccess['housing'] ? $safe(fn () => Chambre::query()->whereNotNull('numero_chambre')->get(['id_chambre', 'cite_id', 'capacite_max', 'etat']), collect()) : collect();
         $activeAssignments = $dashboardAccess['housing'] ? $safe(fn () => AssignationChambre::actives()->get(['id_assignation', 'chambre_id', 'date_assignation']), collect()) : collect();
         $occupiedBeds = $activeAssignments->count();

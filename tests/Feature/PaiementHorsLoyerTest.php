@@ -126,6 +126,46 @@ class PaiementHorsLoyerTest extends TestCase
         );
     }
 
+    public function test_chaque_mois_d_avance_a_son_propre_recu(): void
+    {
+        // Avance de 2 mois avant l'attribution, avec caution et frais : un paiement par mois, chacun son reçu ;
+        // caution et frais gardent leur reçu commun. Même n° de quittance partout.
+        $loyers = Mockery::mock(LoyerRepositoryInterface::class);
+        $loyers->shouldNotReceive('calculerArriere');
+        $commun = ['avant_attribution' => true, 'numero_quittance' => 'Q-010', 'chambre_id' => null, 'batiment_id' => null]
+            + collect($this->donnees('autre'))->except(['type_paiement', 'montant'])->all();
+
+        $paiements = $this->service($loyers)->creerPaiements($commun, [
+            ['type_paiement' => 'avance', 'montant' => 12000, 'mois' => ['12-2026']],
+            ['type_paiement' => 'avance', 'montant' => 12000, 'mois' => ['01-2027']],
+            ['type_paiement' => 'caution', 'montant' => 24000],
+            ['type_paiement' => 'frais_de_dossier', 'montant' => 5000],
+        ]);
+
+        $this->assertCount(4, $paiements);
+        $this->assertSame([['12-2026'], ['01-2027']], [$paiements[0]->mois, $paiements[1]->mois]);
+        foreach ([0, 1] as $rang) {
+            $this->assertNull($paiements[$rang]->encaissement_id);
+            $this->assertSame([$paiements[$rang]->getKey()], $paiements[$rang]->paiementsDuRecu()->modelKeys());
+        }
+        $this->assertNotNull($paiements[2]->encaissement_id);
+        $this->assertSame($paiements[2]->encaissement_id, $paiements[3]->encaissement_id);
+        $this->assertCount(2, $paiements[2]->paiementsDuRecu());
+        $this->assertSame(['Q-010'], Paiement::pluck('numero_quittance')->unique()->values()->all());
+    }
+
+    public function test_le_dernier_mois_paye_suit_l_ordre_des_paiements_d_une_meme_seconde(): void
+    {
+        // Mois payés ensemble : un paiement par mois, créés au même instant ; le dernier numéro est le dernier mois.
+        $maintenant = now();
+        DB::table('paiements')->insert([
+            ['id_paiement' => 'p2', 'numero_paiement' => 'PAY-221226-0002', 'resident_id' => 'e1', 'type_paiement' => 'loyer', 'statut_paiement' => 'valide', 'mois' => json_encode(['11-2026']), 'created_at' => $maintenant],
+            ['id_paiement' => 'p1', 'numero_paiement' => 'PAY-221226-0001', 'resident_id' => 'e1', 'type_paiement' => 'loyer', 'statut_paiement' => 'valide', 'mois' => json_encode(['10-2026']), 'created_at' => $maintenant],
+        ]);
+
+        $this->assertSame('12-2026', $this->service(Mockery::mock(LoyerRepositoryInterface::class))->prochainMoisAPayer('e1'));
+    }
+
     public function test_un_numero_de_quittance_ne_sert_qu_a_un_paiement(): void
     {
         $service = $this->service(Mockery::mock(LoyerRepositoryInterface::class));

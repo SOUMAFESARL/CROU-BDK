@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowRight,
+    BarChart3,
     BedDouble,
     Building2,
     ClipboardList,
@@ -24,10 +25,13 @@ import { ICON } from '@/components/layout/app-sidebar';
 import { DISPOSITIONS, KpiGroupes, type Disposition } from '@/components/reporting/kpi-groupes';
 import { ListeChambres, type ChambresProps } from '@/components/reporting/liste-chambres';
 import { ListeDemandes, type DemandesProps } from '@/components/reporting/liste-demandes';
+import { ListePaiements, type PaiementsProps } from '@/components/reporting/liste-paiements';
+import { ListeRemboursements, type RemboursementsProps } from '@/components/reporting/liste-remboursements';
 import { ListeResidents, type ResidentsProps } from '@/components/reporting/liste-residents';
 import { ChoixCampagne, type CampagneOption } from '@/components/paiements/shared';
 import { nombre, ReportChartCard, type ReportTable } from '@/components/reporting/report-charts';
 import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { PageHeader } from '@/components/ui/page-header';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -50,9 +54,9 @@ type ReportingProps = {
     module: string;
     modules: { key: string; label: string; href: string }[];
     reports: { title: string; sections: Section[] }[];
-    /** `campagne` : campagne affichée (campagnes, résidents) — identifiant ou `toutes` ; null pour les autres modules. */
+    /** `campagne` : campagne affichée (campagnes, résidents, finances) — identifiant ou `toutes` ; null pour les autres modules. */
     filters: { periode: Periode; debut: string; fin: string; cite: string | null; campagne: string | null };
-    /** Choix « Campagne affichée » des modules campagnes et résidents (vide pour les autres). */
+    /** Choix « Campagne affichée » des modules campagnes, résidents et finances (vide pour les autres). */
     campagnes: CampagneOption[];
     cites: { id: string; name: string }[];
     synthese: string;
@@ -62,6 +66,10 @@ type ReportingProps = {
     demandes: DemandesProps | null;
     /** Onglet « Détail des résidents » des résidents et contrats (null pour les autres modules). */
     residents: ResidentsProps | null;
+    /** Onglet « Détail des paiements » des loyers et paiements (null pour les autres modules). */
+    paiements: PaiementsProps | null;
+    /** Onglet « Détail des remboursements » des loyers et paiements (null sans droit sur les remboursements de caution). */
+    remboursements: RemboursementsProps | null;
     canExport: boolean;
     exportsEquipements: ExportsListe | null;
     generatedAt: string;
@@ -82,12 +90,18 @@ const MODULES: Record<string, { icon: LucideIcon; description: string }> = {
     'entree-logement': { icon: KeyRound, description: 'Notifications envoyées et rendez-vous d’entrée.' },
     'vie-cite': { icon: BedDouble, description: 'Maintenance, discipline et annonces.' },
     departs: { icon: DoorOpen, description: 'Demandes de sortie, états des lieux et décomptes.' },
-    finances: { icon: Wallet, description: 'Loyers facturés, encaissements et paiements en ligne.' },
+    finances: { icon: Wallet, description: 'Recouvrement des loyers, impayés, encaissements, détail des paiements et des remboursements.' },
     'parametrage-herb': { icon: Settings2, description: 'Types de chambres, de cités et d’équipements.' },
     maintenance: { icon: Wrench, description: 'Ordres de travail, délais de résolution et historique des réparations.' },
     direction: { icon: LayoutGrid, description: 'Indicateurs de pilotage des résidences, des admissions et des finances.' },
     audit: { icon: ShieldCheck, description: 'Connexions et opérations enregistrées dans le journal d’activité.' },
 };
+
+/** Modules dotés du choix « Campagne affichée » (même choix que les pages de paiements). */
+const PAR_CAMPAGNE = ['campagnes', 'residents', 'finances'];
+
+/** Modules dont les graphiques de la vue générale sont rangés dans un accordéon « Graphiques », sous les indicateurs (demande du CROU). */
+const GRAPHIQUES_EN_ACCORDEON = ['residents', 'finances'];
 
 /** Teintes des KPI dans un ordre fixe (voir components/ui/stat-card.tsx). */
 const TONES: KpiTone[] = ['green', 'blue', 'amber', 'plum', 'neutral', 'red'];
@@ -105,7 +119,7 @@ function ongletInitial(onglets: string[]) {
     return demande && onglets.includes(demande) ? demande : 'overview';
 }
 
-export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, residents, exportsEquipements, generatedAt }: ReportingProps) {
+export default function ReportingIndex({ module, modules, reports, filters, campagnes, chambres, demandes, residents, paiements, remboursements, exportsEquipements, generatedAt }: ReportingProps) {
     const { errors } = usePage<SharedProps>().props;
     const courant = modules.find((item) => item.key === module);
     const titre = courant?.label ?? 'Statistiques par module';
@@ -121,8 +135,8 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                 <PageHeader
                     title={titre}
                     aside={
-                        // Campagnes et admissions, résidents et contrats : campagne affichée, à l’opposé du titre (même choix que les pages de paiements).
-                        (module === 'campagnes' || module === 'residents') && campagnes.length > 0 && filters.campagne ? (
+                        // Campagnes et admissions, résidents et contrats, loyers et paiements : campagne affichée, à l’opposé du titre.
+                        PAR_CAMPAGNE.includes(module) && campagnes.length > 0 && filters.campagne ? (
                             <ChoixCampagne
                                 campagnes={campagnes}
                                 valeur={filters.campagne}
@@ -157,7 +171,12 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                                     </TabsList>
                                     <TabsContent value="overview" className="flex flex-col gap-5">
                                         {(overview ? [overview] : sections).map((section) => (
-                                            <SectionRapport key={section.title} section={section} disposition={section.tab === 'overview' ? DISPOSITIONS[module] : undefined} />
+                                            <SectionRapport
+                                                key={section.title}
+                                                section={section}
+                                                disposition={section.tab === 'overview' ? DISPOSITIONS[module] : undefined}
+                                                accordeon={section.tab === 'overview' && GRAPHIQUES_EN_ACCORDEON.includes(module)}
+                                            />
                                         ))}
                                     </TabsContent>
                                     {details.map((section) => (
@@ -177,6 +196,10 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                                                 <ListeDemandes demandes={demandes} campagne={filters.campagne} />
                                             ) : section.tab === 'residents' && residents && filters.campagne ? (
                                                 <ListeResidents residents={residents} campagne={filters.campagne} />
+                                            ) : section.tab === 'paiements' && paiements && filters.campagne ? (
+                                                <ListePaiements paiements={paiements} campagne={filters.campagne} />
+                                            ) : section.tab === 'remboursements' && remboursements && filters.campagne ? (
+                                                <ListeRemboursements remboursements={remboursements} campagne={filters.campagne} />
                                             ) : (
                                                 <SectionRapport section={section} detail />
                                             )}
@@ -193,6 +216,8 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                                 Rapport généré le {generatedAt}.{' '}
                                 {module === 'residents'
                                     ? 'Étudiants résidents de la campagne affichée ; logement et contrat de l’affectation en cours, à la date du jour.'
+                                    : module === 'finances'
+                                    ? 'Loyers et paiements de la campagne affichée, calculés comme sur la page Paiements ; soldes et statuts à la date du jour.'
                                     : filters.campagne
                                     ? 'Dossiers de la campagne affichée (hors brouillons) ; états à la date du jour.'
                                     : `Mouvements du ${dateFr(filters.debut)} au ${dateFr(filters.fin)} ; états et soldes à la date du jour.`}
@@ -332,8 +357,41 @@ function RechercheModules({ value, onChange, premier }: { value: string; onChang
     );
 }
 
-function SectionRapport({ section, detail = false, disposition }: { section: Section; detail?: boolean; disposition?: Disposition }) {
+/**
+ * Grille des graphiques d'une section. Avec des répartitions (anneau et tableau), deux colonnes seulement, dans l'ordre
+ * du serveur : pour le parc, « Chambres par type » et « Comparatif des cités », puis « Occupation et disponibilité par
+ * cité » et « Chambres par genre ».
+ */
+function GrilleGraphiques({ tables, detail, pleine, repartitions }: { tables: ReportTable[]; detail: boolean; pleine: boolean; repartitions: boolean }) {
+    return (
+        <div className={cn('grid gap-4', !pleine && 'lg:grid-cols-2', tables.length >= 3 && !repartitions && '2xl:grid-cols-3')}>
+            {tables.map((table, index) => (
+                <ReportChartCard
+                    key={table.title}
+                    table={detail ? { ...table, kind: 'detail' } : table}
+                    // Deux colonnes et un nombre impair de graphiques : le dernier prend toute la ligne (pas de vide en fin de ligne).
+                    className={cn('bg-white', !pleine && repartitions && tables.length % 2 === 1 && index === tables.length - 1 && 'lg:col-span-2')}
+                />
+            ))}
+        </div>
+    );
+}
+
+function SectionRapport({
+    section,
+    detail = false,
+    disposition,
+    accordeon = false,
+}: {
+    section: Section;
+    detail?: boolean;
+    disposition?: Disposition;
+    /** Graphiques rangés dans un accordéon « Graphiques » (fermé à l’ouverture de la page). */
+    accordeon?: boolean;
+}) {
     const metrics = Object.entries(section.metrics).map(([label, value]) => metrique(label, value));
+    // Accordéon des graphiques : fermé à l’ouverture ; son libellé d’action suit l’état (« Voir » / « Masquer »).
+    const [graphiques, setGraphiques] = useState('');
     // Un seul tableau prend toute la largeur ; deux ou plus se partagent la ligne.
     const pleine = section.tables.length === 1;
     // Répartitions, parcours et barres empilées : deux colonnes au plus, pour garder des cartes lisibles.
@@ -370,15 +428,30 @@ function SectionRapport({ section, detail = false, disposition }: { section: Sec
                             ))}
                         </div>
                     )}
-                    {section.tables.length > 0 && (
-                        // Avec des répartitions (anneau et tableau), deux colonnes seulement, dans l'ordre du serveur : pour le parc,
-                        // « Chambres par type » et « Comparatif des cités », puis « Occupation et disponibilité par cité » et « Chambres par genre ».
-                        <div className={cn('grid gap-4', !pleine && 'lg:grid-cols-2', section.tables.length >= 3 && !repartitions && '2xl:grid-cols-3')}>
-                            {section.tables.map((table) => (
-                                <ReportChartCard key={table.title} table={detail ? { ...table, kind: 'detail' } : table} className="bg-white" />
-                            ))}
-                        </div>
-                    )}
+                    {section.tables.length > 0 &&
+                        (accordeon ? (
+                            // Résidents et contrats : graphiques repliés sous les indicateurs, ouverts d'un clic.
+                            <Accordion type="single" collapsible value={graphiques} onValueChange={setGraphiques}>
+                                <AccordionItem value="graphiques">
+                                    <AccordionTrigger>
+                                        <span className="flex size-9 shrink-0 items-center justify-center rounded-brand bg-soft text-primary" aria-hidden>
+                                            <BarChart3 {...ICON} />
+                                        </span>
+                                        <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                                            <span>Graphiques</span>
+                                            <span className="text-xs font-medium text-primary">
+                                                {graphiques ? 'Masquer les graphiques' : `Voir les graphiques (${section.tables.length})`}
+                                            </span>
+                                        </span>
+                                    </AccordionTrigger>
+                                    <AccordionContent className="p-4">
+                                        <GrilleGraphiques tables={section.tables} detail={detail} pleine={pleine} repartitions={repartitions} />
+                                    </AccordionContent>
+                                </AccordionItem>
+                            </Accordion>
+                        ) : (
+                            <GrilleGraphiques tables={section.tables} detail={detail} pleine={pleine} repartitions={repartitions} />
+                        ))}
                 </>
             )}
         </section>
