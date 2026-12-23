@@ -419,6 +419,8 @@ class ReportingHebergementController extends Controller
                 $filtres['niveau'] ? 'Niveau : '.$nom('niveaux', $filtres['niveau']) : null,
                 $filtres['filiere'] ? 'Filière : '.$nom('filieres', $filtres['filiere']) : null,
                 $filtres['boursier'] ? $nom('bourses', $filtres['boursier']) : null,
+                $filtres['pmr'] ? 'PMR confirmé : '.$nom('pmr', $filtres['pmr']) : null,
+                $filtres['groupe_sanguin'] ? 'Groupe sanguin : '.$nom('groupes_sanguins', $filtres['groupe_sanguin']) : null,
                 $filtres['contrat'] ? $nom('contrats', $filtres['contrat']) : null,
                 $filtres['recherche'] !== '' ? 'Recherche « '.$filtres['recherche'].' »' : null,
             ])),

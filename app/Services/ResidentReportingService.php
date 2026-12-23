@@ -111,6 +111,8 @@ class ResidentReportingService
                 'matricule' => $etudiant->matricule ?: '—',
                 'telephone' => (string) ($etudiant->telephone1 ?? ''),
                 'sexe' => $sexes[$etudiant->genre_id] ?? null,
+                'pmr' => $etudiant->pmr_confirme ? 'oui' : 'non',
+                'groupe_sanguin' => (string) ($etudiant->groupe_sanguin_id ?? 'inconnu'),
                 'volet' => $volets[$id] ?? 'admission',
                 'niveau_id' => $niveau ? (string) $niveau->id_niveau_etude : '',
                 'niveau' => $niveau?->name ?? ($demande?->niveau_etude_actuel_code ?: '—'),
@@ -161,11 +163,22 @@ class ResidentReportingService
             ->sortBy(fn (array $ligne) => [$ligne['niveau_ordre'] ?? PHP_INT_MAX, $ligne['niveau']])
             ->mapWithKeys(fn (array $ligne) => [$ligne['niveau_id'] => $ligne['niveau']]);
 
+        $groupes = collect();
+        if (Schema::hasTable('groupe_sanguins')) {
+            $ids = $perimetre->pluck('groupe_sanguin')->unique();
+            $groupes = DB::table('groupe_sanguins')->whereIn('id', $ids->reject(fn ($id) => $id === 'inconnu'))
+                ->orderBy('name')->pluck('name', 'id');
+            if ($ids->containsStrict('inconnu')) {
+                $groupes->put('inconnu', 'Non renseigné');
+            }
+        }
         $options = [
             'cites' => $liste($cites),
             'batiments' => $liste($batiments),
             'types' => $liste($presents($perimetre, 'type_id', 'type')),
             'genres' => $liste(self::GENRES),
+            'pmr' => Schema::hasColumn('etudiants', 'pmr_confirme') ? $liste(['oui' => 'Oui', 'non' => 'Non']) : collect(),
+            'groupes_sanguins' => $liste($groupes),
             'volets' => $liste(self::VOLETS),
             'niveaux' => $liste($niveaux),
             'filieres' => $liste($presents($perimetre, 'filiere_id', 'filiere')),
@@ -173,7 +186,7 @@ class ResidentReportingService
             'contrats' => $liste(self::CONTRATS),
         ];
         foreach (['type' => 'types', 'genre' => 'genres', 'volet' => 'volets', 'niveau' => 'niveaux', 'filiere' => 'filieres',
-            'boursier' => 'bourses', 'contrat' => 'contrats'] as $cle => $choix) {
+            'pmr' => 'pmr', 'groupe_sanguin' => 'groupes_sanguins', 'boursier' => 'bourses', 'contrat' => 'contrats'] as $cle => $choix) {
             $valeur = $texte($cle);
             $filtres[$cle] = $options[$choix]->contains('id', $valeur) ? $valeur : '';
         }
@@ -190,6 +203,7 @@ class ResidentReportingService
         return $this->residents($campagne)->filter(function (array $ligne) use ($filtres, $sexe, $mots) {
             $egal = fn (string $filtre, string $champ) => ($filtres[$filtre] ?? '') === '' || $ligne[$champ] === $filtres[$filtre];
             if (! $egal('residence', 'cite_id') || ! $egal('batiment', 'batiment_id') || ! $egal('type', 'type_id')
+                || ! $egal('pmr', 'pmr') || ! $egal('groupe_sanguin', 'groupe_sanguin')
                 || ! $egal('volet', 'volet') || ! $egal('niveau', 'niveau_id') || ! $egal('filiere', 'filiere_id') || ! $egal('contrat', 'contrat')) {
                 return false;
             }

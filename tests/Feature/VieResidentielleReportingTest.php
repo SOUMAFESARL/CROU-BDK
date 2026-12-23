@@ -33,8 +33,9 @@ class VieResidentielleReportingTest extends TestCase
             'chambre' => ['id_chambre', 'cite_id', 'numero_chambre', 'deleted_at'],
             'etudiants' => ['id_etudiant', 'name', 'matricule', 'deleted_at'],
             'equipement' => ['equipement_id', 'name', 'deleted_at'],
-            'ordres_travail' => ['id_ordres_travail', 'numero_ot', 'titre', 'cite_id', 'chambre_id', 'equipement_id', 'categorie', 'type_intervention',
+            'ordres_travail' => ['etudiant_id', 'id_ordres_travail', 'numero_ot', 'titre', 'cite_id', 'chambre_id', 'equipement_id', 'categorie', 'type_intervention',
                 'priorite', 'statut', 'cout_reel', 'date_echeance', 'date_resolution', 'created_at', 'deleted_at'],
+            'etat_des_lieux' => ['etat_des_lieux_id', 'date_etat', 'id_etudiant', 'id_cite', 'id_chambre', 'type_etat', 'signature_crou', 'signature_etudiant'],
             'departure_requests' => ['id_demande_sortie', 'etudiant_id', 'chambre_id', 'date_demande', 'date_sortie_prevue', 'motif', 'statut', 'decision', 'sanction_id'],
             'disciplinary_reports' => ['id_rapport', 'numero_rapport', 'etudiant_id', 'cite_id', 'chambre_id', 'date_incident', 'nature', 'gravite', 'statut', 'confidentiel', 'transmis_at', 'decision_at'],
             'sanctions' => ['id_sanction', 'rapport_id', 'cite_id', 'type', 'statut', 'date_decision'],
@@ -51,10 +52,18 @@ class VieResidentielleReportingTest extends TestCase
         DB::table('cite')->insert([['id_cite' => 'A', 'name' => 'Cité A'], ['id_cite' => 'B', 'name' => 'Cité B']]);
         DB::table('chambre')->insert([['id_chambre' => 'r1', 'cite_id' => 'A', 'numero_chambre' => '101'], ['id_chambre' => 'r2', 'cite_id' => 'B', 'numero_chambre' => '201']]);
         DB::table('etudiants')->insert([['id_etudiant' => 'e1', 'name' => 'KONE Awa', 'matricule' => 'M1'], ['id_etudiant' => 'e2', 'name' => 'YAO Koffi', 'matricule' => 'M2']]);
-        $ot = ['titre' => 'Fuite', 'cite_id' => 'A', 'chambre_id' => 'r1', 'categorie' => 'plomberie', 'type_intervention' => 'corrective', 'priorite' => 'critique',
+        $edl = ['date_etat' => '2026-09-10', 'id_etudiant' => 'e1', 'id_cite' => 'A', 'id_chambre' => 'r1',
+            'type_etat' => 'entree', 'signature_crou' => null, 'signature_etudiant' => 'signature étudiant'];
+        DB::table('etat_des_lieux')->insert([
+            ['etat_des_lieux_id' => 'entree1'] + $edl,
+            ['etat_des_lieux_id' => 'sortie1', 'type_etat' => 'sortie', 'signature_crou' => 'signature admin', 'signature_etudiant' => null] + $edl,
+            ['etat_des_lieux_id' => 'entree2', 'id_etudiant' => 'e2', 'id_cite' => 'B', 'id_chambre' => 'r2', 'signature_crou' => '  '] + $edl,
+            ['etat_des_lieux_id' => 'ancienne', 'date_etat' => '2026-08-10'] + $edl,
+        ]);
+        $ot = ['etudiant_id' => null, 'titre' => 'Fuite', 'cite_id' => 'A', 'chambre_id' => 'r1', 'categorie' => 'plomberie', 'type_intervention' => 'corrective', 'priorite' => 'critique',
             'statut' => 'en_cours', 'cout_reel' => null, 'date_echeance' => '2026-09-20', 'date_resolution' => null, 'created_at' => '2026-09-10 08:00:00', 'deleted_at' => null];
         DB::table('ordres_travail')->insert([
-            ['id_ordres_travail' => 'o1', 'numero_ot' => 'OT-1'] + $ot,
+            ['id_ordres_travail' => 'o1', 'etudiant_id' => 'e1', 'numero_ot' => 'OT-1'] + $ot,
             ['id_ordres_travail' => 'o2', 'numero_ot' => 'OT-2', 'titre' => 'Prise', 'cite_id' => 'B', 'chambre_id' => 'r2', 'categorie' => 'electricite', 'statut' => 'termine',
                 'cout_reel' => '5000', 'date_resolution' => '2026-09-13 08:00:00', 'priorite' => 'faible'] + $ot,
             ['id_ordres_travail' => 'o3', 'numero_ot' => 'OT-3', 'deleted_at' => '2026-09-11'] + $ot,
@@ -102,6 +111,9 @@ class VieResidentielleReportingTest extends TestCase
     public function test_work_orders_list_follows_the_period_and_its_filters(): void
     {
         $this->assertSame(['o1', 'o2'], $this->ids('maintenance'));
+        $this->assertSame(['o1'], $this->ids('maintenance', ['origine' => 'etudiant']));
+        $this->assertSame(['o2'], $this->ids('maintenance', ['origine' => 'administration']));
+        $this->assertStringContainsString('origine=etudiant', $this->props('maintenance', ['origine' => 'etudiant'])['exports']['pdf']);
         $this->assertSame(['o2'], $this->ids('maintenance', ['statut' => 'Terminé']));
         $this->assertSame(['o2'], $this->ids('maintenance', ['residence' => 'B']));
         $this->assertSame(['o1'], $this->ids('maintenance', ['recherche' => 'fuite 101']));
@@ -112,6 +124,22 @@ class VieResidentielleReportingTest extends TestCase
         $props = $this->props('maintenance', ['statut' => 'Terminé']);
         $this->assertStringContainsString('periode=month', $props['exports']['pdf']);
         $this->assertStringContainsString('onglet=maintenance', $props['liste']->url(1));
+    }
+
+    public function test_inspections_list_separates_types_and_administrative_signatures(): void
+    {
+        $base = ['onglet' => 'departs'];
+        $this->assertSame(['entree1', 'entree2', 'sortie1'], $this->ids('etats-lieux', $base));
+        $this->assertSame(['entree1', 'entree2'], $this->ids('etats-lieux', $base + ['edl_validation' => 'attente']));
+        $this->assertSame(['entree2'], $this->ids('etats-lieux', $base + ['edl_residence' => 'B']));
+        $this->assertSame(['entree1'], $this->ids('etats-lieux', $base + ['edl_recherche' => 'M1 101', 'edl_type_etat' => 'Entrée']));
+        $props = $this->props('etats-lieux', $base + ['edl_validation' => 'valide', 'recherche' => 'autre', 'page' => '3']);
+        $this->assertSame('sortie1', $props['liste']->items()[0]['id']);
+        $this->assertStringContainsString('onglet=departs', $props['liste']->url(1));
+        $this->assertStringContainsString('edl_page=1', $props['liste']->url(1));
+        $this->assertStringContainsString('validation=valide', $props['exports']['pdf']);
+        $export = app(VieResidentielleReportingService::class)->export('etats-lieux', ['validation' => 'valide'], self::PERIODE, null, $this->agent);
+        $this->assertSame([['10/09/2026', 'KONE Awa (M1)', 'Chambre 101 (Cité A)', 'Sortie', 'Validé']], $export['lignes']);
     }
 
     public function test_departures_list_keeps_pending_exits_and_shows_their_real_situation(): void
@@ -170,6 +198,7 @@ class VieResidentielleReportingTest extends TestCase
         $listes = app(VieResidentielleReportingService::class);
         $this->assertTrue($listes->disponible('maintenance', $agent));
         $this->assertFalse($listes->disponible('discipline', $agent));
+        $this->assertFalse($listes->disponible('etats-lieux', $agent));
         $request = Request::create('/');
         $request->setUserResolver(fn () => $agent);
         $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);

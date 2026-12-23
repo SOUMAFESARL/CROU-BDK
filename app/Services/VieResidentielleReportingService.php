@@ -7,6 +7,7 @@ use App\Models\Chambre;
 use App\Models\Cite;
 use App\Models\DepartureRequest;
 use App\Models\DisciplinaryReport;
+use App\Models\EtatDesLieux;
 use App\Models\MotifCloture;
 use App\Models\OrdreTravail;
 use App\Models\User;
@@ -28,24 +29,28 @@ class VieResidentielleReportingService
     public const DROITS = [
         'maintenance' => 'hebergement.maintenance.view',
         'departs' => 'hebergement.departs.view',
+        'etats-lieux' => 'hebergement.departs.view',
         'discipline' => 'hebergement.discipline.view',
     ];
 
     private const MODELES = [
         'maintenance' => OrdreTravail::class,
         'departs' => DepartureRequest::class,
+        'etats-lieux' => EtatDesLieux::class,
         'discipline' => DisciplinaryReport::class,
     ];
 
     private const TITRES = [
-        'maintenance' => 'Liste des ordres de travail',
+        'maintenance' => 'Demandes de maintenance et ordres de travail',
         'departs' => 'Liste des demandes de sortie',
+        'etats-lieux' => 'Liste des états des lieux',
         'discipline' => 'Liste des incidents',
     ];
 
     private const RECHERCHES = [
         'maintenance' => 'N° d’OT, intervention, chambre…',
         'departs' => 'Nom, matricule, chambre…',
+        'etats-lieux' => 'Nom, matricule, chambre…',
         'discipline' => 'Nom, matricule, n° de rapport…',
     ];
 
@@ -83,12 +88,32 @@ class VieResidentielleReportingService
      */
     public function props(string $onglet, array $entree, array $period, ?string $cite, User $user, array $base): array
     {
-        $entree = ($entree['onglet'] ?? null) === $onglet ? $entree : [];
+        // Deux listes partagent l’onglet Départs. Conserver les filtres et la page de l’autre liste.
+        $edl = $onglet === 'etats-lieux';
+        $tab = $edl ? 'departs' : $onglet;
+        $entree = ($entree['onglet'] ?? null) === $tab ? $entree : [];
+        $page = $edl ? 'edl_page' : 'page';
+        $autres = [];
+        if ($tab === 'departs') {
+            $cles = $edl ? ['recherche', 'motif', 'situation', 'residence', 'page']
+                : ['edl_recherche', 'edl_residence', 'edl_type_etat', 'edl_validation', 'edl_page'];
+            $autres = array_filter(array_intersect_key($entree, array_flip($cles)), 'is_string');
+        }
+        if ($edl) {
+            $entree = collect($entree)->filter(fn ($v, $cle) => str_starts_with($cle, 'edl_'))
+                ->mapWithKeys(fn ($v, $cle) => [substr($cle, 4) => $v])->all();
+        }
         ['requete' => $requete, 'filtres' => $filtres, 'choix' => $choix] = $this->preparer($onglet, $entree, $period, $cite);
         $colonnes = $this->colonnes($onglet, app(AdminAccess::class), $user);
         $parametres = array_filter($filtres, fn ($valeur) => $valeur !== '') + $base;
-        $liste = $requete->paginate(10, ['*'], 'page', max(1, (int) (is_scalar($entree['page'] ?? 1) ? $entree['page'] ?? 1 : 1)))
-            ->withPath(route('admin.hebergement.reporting.module', ['module' => 'vie-cite']))->appends($parametres + ['onglet' => $onglet])
+        $navigation = $base + $autres + ['onglet' => $tab];
+        foreach ($filtres as $cle => $valeur) {
+            if ($valeur !== '') {
+                $navigation[($edl ? 'edl_' : '').$cle] = $valeur;
+            }
+        }
+        $liste = $requete->paginate(10, ['*'], $page, max(1, (int) (is_scalar($entree['page'] ?? 1) ? $entree['page'] ?? 1 : 1)))
+            ->withPath(route('admin.hebergement.reporting.module', ['module' => 'vie-cite']))->appends($navigation)
             ->through(fn (Model $ligne) => ['id' => (string) $ligne->getKey(), 'cellules' => array_map(fn ($colonne) => $colonne[2]($ligne), $colonnes)]);
 
         return [
@@ -98,7 +123,7 @@ class VieResidentielleReportingService
             'liste' => $liste,
             'filtres' => $filtres,
             'choix' => $choix,
-            'base' => $base,
+            'base' => $base + $autres,
             'exports' => collect(['excel', 'pdf'])->mapWithKeys(fn ($format) => [
                 $format => route('admin.hebergement.reporting.vie-cite.export', ['onglet' => $onglet, 'format' => $format] + $parametres),
             ])->all(),
@@ -148,9 +173,10 @@ class VieResidentielleReportingService
         $filtres = ['recherche' => mb_substr($lire('recherche'), 0, 50)];
         $choix = [];
 
+        $colonneCite = $onglet === 'etats-lieux' ? 'id_cite' : 'cite_id';
         $cites = $onglet === 'departs'
             ? Chambre::query()->whereIn('id_chambre', (clone $base)->select('chambre_id'))->distinct()->pluck('cite_id')
-            : (clone $base)->distinct()->pluck('cite_id');
+            : (clone $base)->distinct()->pluck($colonneCite);
         $noms = Cite::query()->whereIn('id_cite', $cites)->orderBy('name')->pluck('name', 'id_cite');
         $filtres['residence'] = $noms->has($lire('residence')) ? $lire('residence') : '';
         if ($noms->count() > 1) {
@@ -159,7 +185,31 @@ class VieResidentielleReportingService
         if ($filtres['residence'] !== '') {
             $onglet === 'departs'
                 ? $requete->whereIn('chambre_id', Chambre::query()->where('cite_id', $filtres['residence'])->select('id_chambre'))
-                : $requete->where('cite_id', $filtres['residence']);
+                : $requete->where($colonneCite, $filtres['residence']);
+        }
+
+        if ($onglet === 'etats-lieux') {
+            // Ne pas charger les images de signature dans la liste ou dans les exports.
+            $signature = "NULLIF(TRIM(signature_crou), '')";
+            $requete->select(['etat_des_lieux_id', 'date_etat', 'id_etudiant', 'id_cite', 'id_chambre', 'type_etat'])
+                ->selectRaw("CASE WHEN $signature IS NULL THEN 0 ELSE 1 END AS valide_crou");
+            $options = collect(['valide' => 'Validé', 'attente' => 'En attente de signature']);
+            $filtres['validation'] = $options->has($lire('validation')) ? $lire('validation') : '';
+            $choix[] = $this->choix('validation', 'Validation administrative', 'Tous les statuts', $options);
+            if ($filtres['validation'] !== '') {
+                $requete->whereRaw("$signature IS ".($filtres['validation'] === 'valide' ? 'NOT NULL' : 'NULL'));
+            }
+        }
+
+        if ($onglet === 'maintenance') {
+            $origines = collect(['etudiant' => 'Étudiant', 'administration' => 'Administration']);
+            $filtres['origine'] = $origines->has($lire('origine')) ? $lire('origine') : '';
+            $choix[] = $this->choix('origine', 'Origine', 'Toutes les origines', $origines);
+            if ($filtres['origine'] === 'etudiant') {
+                $requete->whereNotNull('etudiant_id');
+            } elseif ($filtres['origine'] === 'administration') {
+                $requete->whereNull('etudiant_id');
+            }
         }
 
         if ($onglet === 'departs') {
@@ -192,6 +242,10 @@ class VieResidentielleReportingService
     private function base(string $onglet, array $period, ?string $cite): Builder
     {
         return match ($onglet) {
+            'etats-lieux' => EtatDesLieux::query()->whereBetween('date_etat', $period)
+                ->whereIn('type_etat', ['entree', 'sortie'])
+                ->when($cite, fn ($q) => $q->where('id_cite', $cite))
+                ->with(['etudiant', 'chambre', 'cite'])->orderByDesc('date_etat')->orderBy('etat_des_lieux_id'),
             'maintenance' => OrdreTravail::query()->whereNull('deleted_at')->whereBetween('created_at', $period)
                 ->when($cite, fn ($q) => $q->where('cite_id', $cite))
                 ->with(['residence', 'chambre', 'equipement'])->orderByDesc('created_at')->orderBy('id_ordres_travail'),
@@ -239,6 +293,7 @@ class VieResidentielleReportingService
                 'categorie' => ['Catégorie', 'Toutes les catégories', self::categories()],
                 'type_intervention' => ['Type d’intervention', 'Tous les types', HousingReportingService::TYPES_OT],
             ],
+            'etats-lieux' => ['type_etat' => ['Type d’état des lieux', 'Entrées et sorties', ['entree' => 'Entrée', 'sortie' => 'Sortie']]],
             'departs' => ['motif' => ['Motif', 'Tous les motifs', MotifCloture::CODES]],
             'discipline' => [
                 'statut' => ['Statut', 'Tous les statuts', HousingReportingService::STATUTS_RAPPORT],
@@ -255,7 +310,7 @@ class VieResidentielleReportingService
         $requete->where(fn ($q) => match ($onglet) {
             'maintenance' => $q->where('numero_ot', 'LIKE', $motif)->orWhere('titre', 'LIKE', $motif)->orWhereHas('chambre', $chambre)
                 ->orWhereHas('equipement', fn ($e) => $e->where('name', 'LIKE', $motif)),
-            'departs' => $q->whereHas('etudiant', $etudiant)->orWhereHas('chambre', $chambre),
+            'departs', 'etats-lieux' => $q->whereHas('etudiant', $etudiant)->orWhereHas('chambre', $chambre),
             'discipline' => $q->where('numero_rapport', 'LIKE', $motif)->orWhereHas('etudiant', $etudiant)->orWhereHas('chambre', $chambre),
         });
     }
@@ -274,7 +329,7 @@ class VieResidentielleReportingService
             return ($droits[$route] ??= $acces->allows($user, $route)) ? route($route, (string) $id) : null;
         };
         $resident = fn ($ligne) => ['texte' => $ligne->etudiant?->name ?: '—', 'sous' => $ligne->etudiant?->matricule,
-            'lien' => $ligne->etudiant ? $lien('admin.hebergement.campagnes_admission.show', $ligne->etudiant_id) : null];
+            'lien' => $ligne->etudiant ? $lien('admin.hebergement.campagnes_admission.show', $ligne->etudiant->getKey()) : null];
         $logement = fn ($chambre, $cite) => ['texte' => $chambre?->numero_chambre ? 'Chambre '.$chambre->numero_chambre : ($cite?->name ?? '—'),
             'sous' => $chambre?->numero_chambre ? $cite?->name : null];
         $statut = fn (array $libelles, array $tons, ?string $valeur) => filled($valeur)
@@ -283,15 +338,25 @@ class VieResidentielleReportingService
         return match ($onglet) {
             'maintenance' => [
                 ['Créé le', 8, fn ($ot) => $ot->created_at?->format('d/m/Y')],
-                ['Ordre de travail', 23, fn ($ot) => ['texte' => $ot->titre ?: $ot->numero_ot, 'sous' => $ot->titre ? $ot->numero_ot : null,
+                ['Ordre de travail', 17, fn ($ot) => ['texte' => $ot->titre ?: $ot->numero_ot, 'sous' => $ot->titre ? $ot->numero_ot : null,
                     'lien' => $lien('admin.hebergement.maintenance.show', $ot->getKey())]],
-                ['Logement', 15, fn ($ot) => $logement($ot->chambre, $ot->residence)],
+                ['Origine', 10, fn ($ot) => $ot->etudiant_id === null ? 'Administration' : 'Étudiant'],
+                ['Logement', 11, fn ($ot) => $logement($ot->chambre, $ot->residence)],
                 ['Équipement', 12, fn ($ot) => $ot->equipement?->name],
                 ['Catégorie', 11, fn ($ot) => ['texte' => filled($ot->categorie) ? $this->libelle(self::categories(), $ot->categorie) : '—',
                     'sous' => filled($ot->type_intervention) ? $this->libelle(HousingReportingService::TYPES_OT, $ot->type_intervention) : null]],
                 ['Priorité', 8, fn ($ot) => $statut(self::PRIORITES, self::TONS, $ot->priorite)],
                 ['Statut', 11, fn ($ot) => $statut(HousingReportingService::STATUTS_OT, ['en_attente' => 'warning', 'en_cours' => 'info', 'en_attente_pieces' => 'warning', 'termine' => 'success'], $ot->statut)],
                 ['Coût (F CFA)', 8, fn ($ot) => $ot->cout_reel === null ? null : (float) $ot->cout_reel],
+            ],
+            'etats-lieux' => [
+                ['Date du constat', 15, fn ($edl) => $edl->date_etat?->format('d/m/Y')],
+                ['Étudiant', 25, $resident],
+                ['Logement', 20, fn ($edl) => $logement($edl->chambre, $edl->cite)],
+                ['Type', 12, fn ($edl) => $edl->type_etat === 'entree' ? 'Entrée' : 'Sortie'],
+                ['Validation administrative', 24, fn ($edl) => $edl->valide_crou
+                    ? ['texte' => 'Validé', 'ton' => 'success']
+                    : ['texte' => 'En attente de signature', 'ton' => 'warning']],
             ],
             'departs' => [
                 ['Demande du', 10, fn ($sortie) => $sortie->date_demande?->format('d/m/Y')],

@@ -69,7 +69,10 @@ export function ListeVieCite({ onglet, donnees }: { onglet: string; donnees: Lis
 
     function appliquer(changes: Record<string, string>) {
         const suivants = Object.fromEntries(Object.entries({ ...filtres, recherche, ...changes }).filter(([, valeur]) => valeur !== ''));
-        router.get(window.location.pathname, { ...base, ...suivants, onglet }, { only: ['listesVieCite'], preserveState: true, preserveScroll: true, replace: true });
+        const params = onglet === 'etats-lieux'
+            ? { ...Object.fromEntries(Object.entries(suivants).map(([cle, valeur]) => ['edl_' + cle, valeur])), onglet: 'departs' }
+            : { ...suivants, onglet };
+        router.get(window.location.pathname, { ...base, ...params }, { only: ['listesVieCite'], preserveState: true, preserveScroll: true, replace: true });
     }
 
     const vides = Object.fromEntries(choix.map(({ cle }) => [cle, '']));

@@ -201,6 +201,9 @@ export default function ReportingIndex({ module, modules, reports, filters, camp
                                             {module === 'vie-cite' && section.tab ? (
                                                 <div className="flex flex-col gap-5">
                                                     <SectionRapport section={section} disposition={DISPOSITIONS_VIE_CITE[section.tab]} sansVide />
+                                                    {section.tab === 'departs' && listesVieCite?.['etats-lieux'] && (
+                                                        <ListeVieCite onglet="etats-lieux" donnees={listesVieCite['etats-lieux']} />
+                                                    )}
                                                     {listesVieCite?.[section.tab] && <ListeVieCite onglet={section.tab} donnees={listesVieCite[section.tab]} />}
                                                 </div>
                                             ) : section.tab === 'equipements' && !section.unavailable && section.tables[0] ? (
