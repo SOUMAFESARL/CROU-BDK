@@ -180,6 +180,10 @@ class ResultatsAdmissionTest extends \Tests\Support\DossierTestCase
         $this->publier();
 
         // Matricule ou numéro de table : casse, espaces et ponctuation indifférents.
+        $this->withoutMiddleware(\App\Http\Middleware\LogUserActivity::class);
+        $this->getJson('/api/V1/resultats')->assertOk()->assertJsonStructure(['data' => [['libelle', 'annee_campagne']]]);
+        $this->postJson('/api/V1/resultats', ['numero' => 'M001'])->assertOk()->assertJsonPath('data.type', 'admis');
+        $this->postJson('/api/V1/resultats', ['numero' => 'X-999'])->assertUnprocessable();
         $admis = $this->props($this->consulter(' m001 '))['resultat'];
         $this->assertSame(['admis', 'KONÉ Awa', 'Campagne test · 2026-2027', 'Admission'], [$admis['type'], $admis['nom'], $admis['campagne'], $admis['volet']]);
         $this->assertStringContainsString('comptabilité', $admis['message']);

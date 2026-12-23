@@ -2,6 +2,9 @@
 
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\api\etudiant\DemarchesController;
+use App\Http\Controllers\api\etudiant\AnnoncesController;
+use App\Http\Controllers\etudiant\ReadmissionPageController;
 use App\Http\Controllers\api\parametrage\parametrageController;
 use App\Http\Controllers\api\campagne\campagneController;
 use App\Http\Controllers\api\etudiant\auth\authController;
@@ -23,6 +26,35 @@ Route::prefix('payments/notifications')->name('payments.notifications.')
     });
 
 Route::prefix('V1')->group(function () {
+    Route::controller(DemarchesController::class)->group(function () {
+        Route::get('reclamations', 'periode')->middleware('throttle:60,1');
+        Route::post('reclamations', 'reclamer')->middleware('throttle:10,1');
+        Route::get('resultats', 'campagnes')->middleware('throttle:60,1');
+        Route::post('resultats', 'resultat')->middleware('throttle:60,1');
+    });
+    Route::middleware('student.api')->name('api.student.')->group(function () {
+        Route::get('readmission/formulaire', [ReadmissionPageController::class, 'show'])->name('readmission.formulaire');
+        Route::post('readmission/complet', [ReadmissionPageController::class, 'store'])->name('readmission.complet')->middleware('throttle:10,1');
+        Route::controller(DemarchesController::class)->group(function () {
+            Route::get('absences', 'absences')->name('absences.index');
+            Route::post('absences', 'demanderAbsence')->name('absences.store')->middleware('throttle:10,1');
+            Route::get('absences/{id}', 'absence')->name('absences.show');
+            Route::post('absences/{id}/annulation', 'annuler')->name('absences.annuler')->middleware('throttle:10,1');
+            Route::get('absences/{id}/fiche', 'fiche')->name('absences.fiche');
+            Route::get('remboursement-caution', 'cautions')->name('caution.index');
+            Route::post('remboursement-caution', 'demanderCaution')->name('caution.store')->middleware('throttle:10,1');
+            Route::get('remboursement-caution/{id}', 'caution')->name('caution.show');
+            Route::post('remboursement-caution/{id}/valider', 'valider')->name('caution.valider')->middleware('throttle:10,1');
+            Route::get('remboursement-caution/{id}/recu', 'recu')->name('caution.recu');
+        });
+        Route::controller(AnnoncesController::class)->prefix('annonces')->name('annonces.')->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('{annonce}/lecture', 'lecture')->middleware('throttle:60,1')->name('lecture');
+            Route::post('{annonce}/jaime', 'jaime')->middleware('throttle:30,1')->name('jaime');
+            Route::get('{annonce}/piece-jointe/{index}', 'piece')->whereNumber('index')->name('piece-jointe');
+        });
+    });
+
     Route::middleware('student.api')->group(function () {
         Route::get('entree-logement', [\App\Http\Controllers\HousingEntryController::class,'student']);
         Route::get('readmission', [\App\Http\Controllers\etudiant\ReadmissionController::class,'show']);

@@ -96,7 +96,6 @@ class LoyerService
                 'reduction_sociale' => $reductions['sociale'],
                 'supplement_prestation' => $supplements,
                 'solde_restant' => $montantTotal + $caution,
-                'penalite_journaliere' => $this->getPenaliteJournaliere($montantEcheance),
                 'jours_retard_autorises' => 5,
                 'renouvellement_auto' => true,
                 'created_by' => getInfoAdmin()->users->id_user ?? 'system',

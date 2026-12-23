@@ -22,8 +22,11 @@ class authController extends Controller
 
     public function admission(AdmissionFormulaire $formulaire)
     {
+        $donnees = $formulaire->donnees();
         return response()->json(['data' => [
-            ...$formulaire->donnees(),
+            ...$donnees,
+            'depot_ouvert' => $donnees['campagne'] !== null,
+            'depot_url' => route('api.student.admission.store'),
             'typesBac' => collect(TypeBac::valeurs())->map(fn ($type) => [
                 'id' => $type,
                 'libelle' => TypeBac::libelle($type),

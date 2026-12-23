@@ -12,6 +12,22 @@ class StudentMobileApiTest extends TestCase
         $this->withoutMiddleware(LogUserActivity::class);
 
         foreach ([
+            ['GET', '/api/V1/absences'],
+            ['GET', '/api/V1/absences/test'],
+            ['GET', '/api/V1/absences/test/fiche'],
+            ['GET', '/api/V1/remboursement-caution'],
+            ['GET', '/api/V1/remboursement-caution/test'],
+            ['GET', '/api/V1/remboursement-caution/test/recu'],
+            ['GET', '/api/V1/annonces'],
+            ['GET', '/api/V1/annonces/test/piece-jointe/0'],
+            ['GET', '/api/V1/readmission/formulaire'],
+            ['POST', '/api/V1/absences'],
+            ['POST', '/api/V1/absences/test/annulation'],
+            ['POST', '/api/V1/remboursement-caution'],
+            ['POST', '/api/V1/remboursement-caution/test/valider'],
+            ['POST', '/api/V1/annonces/test/lecture'],
+            ['POST', '/api/V1/annonces/test/jaime'],
+            ['POST', '/api/V1/readmission/complet'],
             ['GET', '/api/V1/paiement'],
             ['GET', '/api/V1/paiement/foreign'],
             ['GET', '/api/V1/paiements-en-ligne/moyens'],
