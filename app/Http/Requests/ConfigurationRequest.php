@@ -63,7 +63,7 @@ class ConfigurationRequest extends FormRequest
             'phone'        => ['nullable', \App\Support\Telephone::regle()],
             'email'        => ['nullable', 'email', 'max:150'],
             'website'      => ['nullable', 'url', 'max:200'],
-            'logo'         => ['nullable', 'image', 'mimes:png,jpg,jpeg,svg,webp', 'max:2048'],
+            'logo'         => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'brand_color'  => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
         ];
     }
@@ -200,7 +200,7 @@ class ConfigurationRequest extends FormRequest
             'allowed_ips.required_if_accepted' => 'Indiquez au moins une adresse IP autorisée.',
             'email.email'            => 'Veuillez saisir une adresse e-mail valide.',
             'website.url'            => 'Veuillez saisir une URL valide (ex: https://monapp.ci).',
-            'logo.image'             => 'Le logo doit être une image (PNG, JPG, SVG).',
+            'logo.image'             => 'Le logo doit être une image (PNG, JPG, WebP).',
             'logo.max'               => 'Le logo ne doit pas dépasser 2 Mo.',
             'brand_color.regex'      => 'La couleur doit être au format hexadécimal (#RRGGBB).',
         ];

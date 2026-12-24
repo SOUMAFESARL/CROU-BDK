@@ -5,7 +5,6 @@ use App\Http\Controllers\etudiant\dashboardController;
 use App\Http\Controllers\MapController;
 use App\Http\Controllers\etudiant\DisciplinaryIncidentController;
 
-//Route::middleware(['auth:etudiant'])->group(function () {
 Route::middleware(['etudiants'])->group(function () {
     Route::get('/entree-logement', [\App\Http\Controllers\HousingEntryController::class,'student'])->name('housing-entry');
     Route::get('/readmission', [\App\Http\Controllers\etudiant\ReadmissionPageController::class,'show'])->name('readmission');

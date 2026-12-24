@@ -125,7 +125,6 @@ class OccupationService implements OccupationServiceInterface
                 ->get();
 
             foreach ($batiments as $batiment) {
-              //  $typeForce = $this->forceType($batiment->type_occupation_id, $nouveauType);
 
                 $batiment->update([
                     'type_occupation_id' => $nouveauType,

@@ -226,6 +226,22 @@ class ProcesVerbauxPageTest extends \Tests\Support\DossierTestCase
         $this->importer("23002;Yao;Jean;Droit;Licence 1;1;12;70;2025-2026;48;Homme\n", 'PV Droit')->assertSessionHas('success');
     }
 
+    public function test_recherche_dans_les_listes_importees(): void
+    {
+        $this->agent(self::DROITS);
+        DB::table('users')->insert(['id_user' => 'agent-pv', 'name' => 'Agent PV']);
+        $this->importer("23001;Kouassi;Aya;Informatique;Licence 1;1;15;85;2025-2026;48;Homme\n", 'Délibération Informatique');
+        $this->importer("23002;Yao;Jean;Droit;Licence 1;1;12;70;2025-2026;48;Homme\n", 'Délibération Droit', 'autre');
+
+        $titres = fn (string $q, string $campagne = 'toutes') => array_column($this->props(['vue' => 'historique', 'campagne' => $campagne, 'q' => $q])['historique']['data'], 'titre');
+        $this->assertSame(['Délibération Droit'], $titres('droit'));
+        $this->assertCount(2, $titres('pv.csv'));
+        $this->assertCount(2, $titres('Agent'));
+        $this->assertSame([], $titres('introuvable'));
+        // La recherche reste limitée à la campagne affichée.
+        $this->assertSame(['Délibération Informatique'], $titres('Délibération', 'campaign'));
+    }
+
     public function test_droits(): void
     {
         $this->agent(self::DROITS);

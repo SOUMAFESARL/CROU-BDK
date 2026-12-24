@@ -11,7 +11,7 @@ class SecurityDisciplinaryReportTest extends TestCase
         parent::setUp();
         config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','auth.guards.admin.provider'=>'admins','session.driver'=>'array']);
         DB::purge('sqlite');
-        $this->withoutMiddleware([\App\Http\Middleware\LogUserActivity::class,\App\Http\Middleware\EnsureTokenIsValid::class,\App\Http\Middleware\EnforceSystemSecurity::class]);
+        $this->withoutMiddleware([\App\Http\Middleware\LogUserActivity::class,\App\Http\Middleware\EnforceSystemSecurity::class]);
         Schema::create('roles',function(Blueprint $t){$t->id();$t->string('name');});
         (require database_path('migrations/2026_08_11_000001_create_role_permissions_tables.php'))->up();
         (require database_path('migrations/2026_08_11_000002_create_modules_table.php'))->up();

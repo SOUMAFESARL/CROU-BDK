@@ -277,14 +277,6 @@ class Etudiant extends Authenticatable
         return $this->hasOne(groupeSanguin::class, 'id', 'groupe_sanguin_id');
     }
 
-//    public function edl_entree()
-//    {
-//        return $this->hasMany(EtatDesLieux::class,'id_etudiant', 'etudiant_id')->where('type_etat','entree');
-//    }
-//    public function edl_sortie()
-//    {
-//        return $this->hasMany(EtatDesLieux::class, 'id_etudiant', 'etudiant_id')->where('type_etat','sortie');
-//    }
 
     public function edl_entree()
     {
@@ -300,7 +292,6 @@ class Etudiant extends Authenticatable
         return $this->hasOne(EtatDesLieux::class, 'id_etudiant', 'id_etudiant')
             ->where('type_etat', 'sortie')
             ->with(['pieces.elements', 'pieces.images']);
-           // ->latestOfMany('date_etat');
     }
     public function civilite()
     {
@@ -838,7 +829,6 @@ class Etudiant extends Authenticatable
      */
     public function estEligiblePourChambre(Chambre $chambre): bool
     {
-       // dd($chambre);
         $types = $this->getTypesChambresEligibles();
 
         return in_array($chambre->capacite_max, $types);
@@ -872,7 +862,6 @@ class Etudiant extends Authenticatable
     {
         return $query->whereDoesntHave('assignationsChambre', function ($q) use ($campagneId) {
             $q->where('campagne_id', $campagneId)
-              //  ->where('statut_inscription', '!=', 'annuler')
                 ->mobilisantPlace();
         });
     }

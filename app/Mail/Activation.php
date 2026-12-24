@@ -44,7 +44,6 @@ class Activation extends Mailable
             view: 'admin.mail.retour_demande',
             with: [
                 $this->contenu,
-                // 'lien_connexion' =>  '127.0.0.1:8000/connexion',
             ],
         );
     }

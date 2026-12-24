@@ -2,7 +2,6 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\admin\auth\AuthController;
-//use App\Http\Controllers\web\contact\ContactController;
 use App\Http\Controllers\web\frontedController;
 use App\Http\Controllers\web\EtudiantPasswordResetController;
 use App\Http\Controllers\web\ReclamationPubliqueController;
@@ -44,11 +43,11 @@ Route::controller(frontedController::class)->group(function () {
     Route::get('/', 'index')->name('accueil');
     Route::get('/a-propos', 'about')->name('a-propos');
     Route::get('/contact', 'contact')->name('contact');
-    Route::post('/contact', 'contact_send')->name('contact.send');
+    Route::post('/contact', 'contact_send')->middleware('throttle:10,1')->name('contact.send');
     Route::get('/login', 'login')->name('etudiant.login');
     Route::get('/register', 'register')->name('etudiant.register');
-    Route::post('/register', 'postRegister')->name('register.post');
-    Route::post('/login-etudiant', 'authenticateEtudiant')->name('login.etudiant');
+    Route::post('/register', 'postRegister')->middleware('throttle:60,1')->name('register.post');
+    Route::post('/login-etudiant', 'authenticateEtudiant')->middleware('throttle:120,1')->name('login.etudiant');
 
 });
 

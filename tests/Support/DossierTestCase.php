@@ -161,7 +161,7 @@ abstract class DossierTestCase extends TestCase
             ->shouldReceive('findWithRelations')->andReturnUsing(fn($id)=>Etudiant::findOrFail($id))
             ->shouldReceive('verifierEligibilite')->andReturnUsing(fn()=> $this->evaluation);
         $this->workflow=app(\App\Http\Services\DossierWorkflow::class);
-        $this->withoutMiddleware([\App\Http\Middleware\LogUserActivity::class,\App\Http\Middleware\EnsureTokenIsValid::class,\App\Http\Middleware\EnforceSystemSecurity::class]);
+        $this->withoutMiddleware([\App\Http\Middleware\LogUserActivity::class,\App\Http\Middleware\EnforceSystemSecurity::class]);
     }
     /**
      * Rattache une liste de PV (sans ligne) aux campagnes : condition de la validation et du rejet automatiques

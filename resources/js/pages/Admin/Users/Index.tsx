@@ -1,10 +1,10 @@
 import { router } from '@inertiajs/react';
-import { Download, Eye, Pencil, Plus, Power, PowerOff, Search, X } from 'lucide-react';
+import { Eye, Pencil, Plus, Power, PowerOff, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
+import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { AdminLayout } from '@/components/layout/admin-layout';
-import { ICON } from '@/components/layout/app-sidebar';
 import { PageHeader } from '@/components/ui/page-header';
 import {
     AlertDialog,
@@ -17,10 +17,9 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Statut = 'active' | 'inactive';
@@ -46,13 +45,9 @@ type UsersIndexProps = {
     filters: { search: string; statut: Statut | '' };
     showPersonal: boolean;
     createUrl: string | null;
-    /** Export Excel ; absent sans le droit. */
-    exportUrl: string | null;
+    /** Exports Excel et PDF de la liste filtrée ; absents sans le droit. */
+    exports: ExportsListe | null;
 };
-
-/** Paramètres d'URL de l'export : mêmes filtres que la liste (valeurs vides omises). */
-const exportQuery = (filters: UsersIndexProps['filters']) =>
-    new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '')).toString();
 
 const initiales = (name: string) =>
     name
@@ -63,7 +58,7 @@ const initiales = (name: string) =>
         .join('')
         .toUpperCase() || 'U';
 
-export default function UsersIndex({ users, filters, showPersonal, createUrl, exportUrl }: UsersIndexProps) {
+export default function UsersIndex({ users, filters, showPersonal, createUrl, exports }: UsersIndexProps) {
     const [search, setSearch] = useState(filters.search);
     const [toToggle, setToToggle] = useState<UserRow | null>(null);
     const firstRender = useRef(true);
@@ -179,6 +174,7 @@ export default function UsersIndex({ users, filters, showPersonal, createUrl, ex
                 columns={columns}
                 data={users}
                 rowKey={(user) => user.id}
+                rowHref={(user) => user.urls.show}
                 emptyMessage={filters.search || filters.statut ? 'Aucun utilisateur ne correspond à ces critères.' : 'Aucun utilisateur.'}
                 toolbar={
                     <>
@@ -220,21 +216,10 @@ export default function UsersIndex({ users, filters, showPersonal, createUrl, ex
                                 Réinitialiser
                             </Button>
                         )}
-                        {exportUrl && (
-                            // Exporte les utilisateurs correspondant à la recherche et au statut affichés.
-                            <a
-                                href={`${exportUrl}${exportQuery(filters) ? `?${exportQuery(filters)}` : ''}`}
-                                download
-                                aria-disabled={users.total === 0 || undefined}
-                                className={cn(
-                                    buttonVariants({ variant: 'secondary', size: 'sm' }),
-                                    'h-10 px-4 sm:ml-auto',
-                                    users.total === 0 && 'pointer-events-none opacity-60',
-                                )}
-                            >
-                                <Download {...ICON} aria-hidden />
-                                Exporter
-                            </a>
+                        {exports && (
+                            <div className="sm:ml-auto">
+                                <MenuExport exports={exports} vide={users.total === 0} />
+                            </div>
                         )}
                     </>
                 }

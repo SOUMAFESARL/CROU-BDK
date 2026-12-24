@@ -1,8 +1,10 @@
 import { Link, router } from '@inertiajs/react';
-import { BedDouble, Eye, FileText, Search, UserPlus, Users, X } from 'lucide-react';
+import { BedDouble, BookOpen, Building, Building2, Eye, FileText, GraduationCap, Search, UserPlus, Users, Wallet, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
+import { MenuExport, type ExportsListe } from '@/components/data-table/menu-export';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
+import { ChoixFiltre, FiltresListe, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { fcfa } from '@/components/paiements/shared';
@@ -45,12 +47,22 @@ const STATUTS_EXIGES: Record<PaiementExige['statut'], { label: string; variant: 
     non_paye: { label: 'Non payée', variant: 'danger' },
 };
 
+const CLES_FILTRES = ['cite', 'batiment', 'genre', 'filiere', 'niveau', 'paiement'] as const;
+type CleFiltre = (typeof CLES_FILTRES)[number];
+type Filtres = { q: string; campagne: string } & Record<CleFiltre, string>;
+
+const SANS_FILTRE: Record<CleFiltre, string> = { cite: '', batiment: '', genre: '', filiere: '', niveau: '', paiement: '' };
+
 type Props = {
     residents: Paginated<Resident>;
     stats: { residents: number; admis_a_loger: number };
     etat: Filtre;
     /** `campagne` : campagne affichée (`toutes` : aucun filtre). */
-    filters: { q: string; campagne: string };
+    filters: Filtres;
+    /** Valeurs présentes dans la liste ; bâtiments de la cité choisie (ou de l'unique cité). */
+    choixFiltres: { cites: OptionFiltre[]; batiments: OptionFiltre[]; genres: OptionFiltre[]; filieres: OptionFiltre[]; niveaux: OptionFiltre[]; /** Admis à loger seulement. */ paiements: OptionFiltre[] };
+    /** Liste filtrée à télécharger ; `null` sans le droit. */
+    exports: ExportsListe | null;
     colonnes: { personnel: boolean; historique: boolean };
     /** Campagne affichée (par défaut la campagne active ; `null` : toutes les campagnes). */
     campagneActive: { id: string; annee: string } | null;
@@ -63,18 +75,23 @@ const TITRES: Record<Filtre, string> = {
 };
 
 /** Résidents et contrats (remplace `resident_contrat/index.blade.php`). */
-export default function ResidentsIndex({ residents, stats, etat, filters, colonnes, campagneActive, urls }: Props) {
+export default function ResidentsIndex({ residents, stats, etat, filters, choixFiltres, exports, colonnes, campagneActive, urls }: Props) {
     const [recherche, setRecherche] = useState(filters.q);
     const premierRendu = useRef(true);
     // Rechargement de la liste en cours (indicateur, recherche) : le tableau s'estompe le temps de la réponse.
     const [chargement, setChargement] = useState(false);
     const suiviChargement = { onStart: () => setChargement(true), onFinish: () => setChargement(false) };
 
-    // Rechargement de la liste (retour en page 1, filtre conservé) avec la recherche ; la campagne affichée est gardée.
-    const rechercher = (q: string) => {
-        const parametres = Object.fromEntries(Object.entries({ q: q.trim(), campagne: filters.campagne }).filter(([, valeur]) => valeur !== ''));
+    // Rechargement de la liste (retour en page 1) avec la recherche et les filtres ; la campagne affichée est gardée.
+    const appliquer = (valeurs: Partial<Filtres>) => {
+        const suivants = { ...filters, q: recherche.trim(), ...valeurs };
+        const parametres = Object.fromEntries(Object.entries(suivants).filter(([, valeur]) => valeur !== ''));
         router.get(window.location.pathname, parametres, { preserveState: true, preserveScroll: true, replace: true, ...suiviChargement });
     };
+    // Changer de cité remet le bâtiment à « Tous » (la liste des bâtiments suit la cité).
+    const choisir = (cle: CleFiltre) => (valeur: string) => appliquer({ [cle]: valeur, ...(cle === 'cite' ? { batiment: '' } : {}) });
+    const nombreFiltres = CLES_FILTRES.filter((cle) => filters[cle] !== '').length;
+    const filtreActif = nombreFiltres > 0 || filters.q !== '';
 
     // Clic sur un indicateur : la liste n'affiche plus que ses étudiants.
     const indicateurs: { key: Filtre; label: string; value: number; tone: 'green' | 'blue'; extra: string }[] = [
@@ -88,7 +105,8 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
             premierRendu.current = false;
             return;
         }
-        const minuteur = window.setTimeout(() => rechercher(recherche), 350);
+        if (recherche.trim() === filters.q) return;
+        const minuteur = window.setTimeout(() => appliquer({}), 350);
         return () => window.clearTimeout(minuteur);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recherche]);
@@ -210,7 +228,7 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
                     rowKey={(r) => r.id}
                     toolbar={
                         <>
-                            <div className="w-full sm:max-w-sm">
+                            <div className="w-full sm:max-w-72">
                                 <Input
                                     type="search"
                                     value={recherche}
@@ -221,18 +239,67 @@ export default function ResidentsIndex({ residents, stats, etat, filters, colonn
                                     className="h-10"
                                 />
                             </div>
-                            {filters.q && (
-                                <Button variant="ghost" size="sm" className="h-10" onClick={() => setRecherche('')}>
+                            <FiltresListe
+                                sujet={TITRES[etat]}
+                                actifs={nombreFiltres}
+                                onEffacer={() => appliquer(SANS_FILTRE)}
+                                voir={`Voir ${nombre(residents.total)} étudiant${residents.total > 1 ? 's' : ''}`}
+                            >
+                                {vueResidents && (
+                                    <ChoixFiltre id="filtre-cite" valeur={filters.cite} onChange={choisir('cite')} label="Cité" tous="Toutes les cités" options={choixFiltres.cites} icone={Building2} />
+                                )}
+                                {vueResidents && (
+                                    <ChoixFiltre
+                                        id="filtre-batiment"
+                                        valeur={filters.batiment}
+                                        onChange={choisir('batiment')}
+                                        label="Bâtiment"
+                                        tous={choixFiltres.batiments.length > 0 || choixFiltres.cites.length === 0 ? 'Tous les bâtiments' : 'Choisissez d’abord une cité'}
+                                        options={choixFiltres.batiments}
+                                        icone={Building}
+                                        disabled={choixFiltres.batiments.length === 0}
+                                    />
+                                )}
+                                {!vueResidents && (
+                                    <ChoixFiltre
+                                        id="filtre-paiement"
+                                        valeur={filters.paiement}
+                                        onChange={choisir('paiement')}
+                                        label="Paiement (caution et avance)"
+                                        tous="Tous les paiements"
+                                        options={choixFiltres.paiements}
+                                        icone={Wallet}
+                                    />
+                                )}
+                                <ChoixFiltre id="filtre-genre" valeur={filters.genre} onChange={choisir('genre')} label="Sexe" tous="Hommes et femmes" options={choixFiltres.genres} icone={Users} />
+                                <ChoixFiltre id="filtre-filiere" valeur={filters.filiere} onChange={choisir('filiere')} label="Filière" tous="Toutes les filières" options={choixFiltres.filieres} icone={BookOpen} />
+                                <ChoixFiltre id="filtre-niveau" valeur={filters.niveau} onChange={choisir('niveau')} label="Niveau d’étude" tous="Tous les niveaux" options={choixFiltres.niveaux} icone={GraduationCap} />
+                            </FiltresListe>
+                            {filtreActif && (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-10"
+                                    onClick={() => {
+                                        setRecherche('');
+                                        appliquer({ q: '', ...SANS_FILTRE });
+                                    }}
+                                >
                                     <X className="size-4" aria-hidden />
                                     Réinitialiser
                                 </Button>
+                            )}
+                            {exports && (
+                                <div className="sm:ml-auto">
+                                    <MenuExport exports={exports} vide={residents.total === 0} />
+                                </div>
                             )}
                         </>
                     }
                     emptyMessage={
                         <span className="flex flex-col items-center gap-2">
                             <Users {...ICON} aria-hidden />
-                            {filters.q ? 'Aucun étudiant ne correspond à cette recherche.' : 'Aucun étudiant trouvé pour ce filtre.'}
+                            {filtreActif ? 'Aucun étudiant ne correspond à ces critères.' : 'Aucun étudiant trouvé pour ce filtre.'}
                         </span>
                     }
                 />

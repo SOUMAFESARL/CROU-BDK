@@ -1027,11 +1027,9 @@ class ParcImmobilierController extends Controller
                 $batiment = Batiment::firstOrCreate(
                     [
                         'cite_id'   => $batimentData['code_cite'],
-                      //  'campus_id' => $batimentData['campus_id'],
                         'name'        => $batimentData['name'],
                     ],
                     [
-                       // 'code_batiment'          => generate('batiment', 'code_batiment', 150, 'a-zA-Z0-9'),
                         'type_architecture'      => $batimentData['type_architecture'],
                         'type_occupation_id'        => $batimentData['type_occupation'],
                         'etat_initial'           => $batimentData['etat_initial'],
@@ -1357,69 +1355,6 @@ class ParcImmobilierController extends Controller
         }
 
         return null;
-    }
-
-    public function storeChambre(Request $request)
-    {
-      dd($request->all());
-
-        try {
-            DB::beginTransaction();
-
-            $validated = $request->validate([
-                'code' => 'required|exists:chambre,code_chambre',
-                'numero_chambre' => 'required|string|max:250',
-                'type_chambre_code' => 'required|exists:type_chambre,id_type_chambre',
-            ]);
-
-            // Récupérer la chambre partielle
-            $chambre = Chambre::where('code_chambre', $validated['code'])->first();
-
-
-
-            // Vérifier que le numéro de chambre n'existe pas déjà dans le même niveau
-            $existe = Chambre::where('code_batiment', $chambre->code_batiment)
-                ->where('niveau_aile_code', $chambre->niveau_aile_code)
-                ->where('numero_chambre', $validated['numero_chambre'])
-                ->where('code_chambre', '!=', $chambre->code_chambre)
-                ->exists();
-
-            if ($existe) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Ce numéro de chambre existe déjà pour ce niveau'
-                ], 422);
-            }
-
-
-
-            // Mettre à jour la chambre avec les bons champs
-            $chambre->update([
-
-                'numero_chambre' => $validated['numero_chambre'],
-                'type_chambre_code' => $validated['type_chambre_code'],
-                'updated_by' => getInfoAdmin()->users->code ?? null,
-                'updated_at' => now(),
-            ]);
-
-            DB::commit();
-
-            // Charger la relation typeChambre pour la réponse
-            $chambre->load('typeChambre');
-
-            return back()->with('Succes','Chambre enregistree avec succes');
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erreur: ' . \App\Support\UserFacingErrors::caught($e)
-            ], 500);
-        }
-
-
     }
 
     public function getChambresByBatiment(Request $request)
@@ -1804,141 +1739,6 @@ class ParcImmobilierController extends Controller
         }
     }
 
-    // public function massCreateChambres(Request $request)
-    // {
-    //     try {
-
-    //         $request->validate([
-    //             'niveau_code'                        => 'required|string',
-    //             'batiment_code'                      => 'required|string',
-    //             'configurations'                     => 'required|array|min:1',
-    //             'configurations.*.type_chambre_code' => 'required|exists:type_chambre,id_type_chambre',
-    //             'configurations.*.quantity'          => 'required|integer|min:1',
-    //             'configurations.*.pmr'               => 'nullable|in:0,1',
-    //             'configurations.*.nb_lits'           => 'nullable|integer|min:1|max:3',
-    //             'configurations.*.prefix'            => 'nullable|string|max:20',
-    //             'configurations.*.confort'            => 'nullable|string|max:20',
-    //             'configurations.*.typeOccupation'            => 'nullable|string|max:150',
-    //         ]);
-
-    //         $niveauCode     = $request->input('niveau_code');
-    //         $batimentCode   = $request->input('batiment_code');
-    //         $configurations = $request->input('configurations');
-
-    //         // Récupérer toutes les chambres non créées de ce niveau
-    //         // (même logique que getChambresByNiveau)
-    //         $chambresNonCrees = Chambre::where('batiment_id', $batimentCode)
-    //             ->where('niveau_aile_code', $niveauCode)
-    //             ->whereNull('numero_chambre')   // ou votre condition "non créée"
-    //             ->orderBy('created_at')
-    //             ->get();
-
-    //         if ($chambresNonCrees->isEmpty()) {
-    //             return response()->json([
-    //                 'success' => false,
-    //                 'message' => 'Aucune chambre à créer dans ce niveau'
-    //             ], 422);
-    //         }
-
-    //         DB::beginTransaction();
-
-    //         $indexChambre  = 0; // pointeur dans la liste des chambres non créées
-    //         $chambresCrees = [];
-    //         $erreurs       = [];
-
-    //         foreach ($configurations as $config) {
-    //             $typeChambreCode = $config['type_chambre_code'];
-    //             $quantity        = (int) $config['quantity'];
-    //             $prefix          = $config['prefix'] ?? '';
-    //             $pmr             = isset($config['pmr']) ? (bool)$config['pmr'] : false;
-    //             $nbLits          = (int) ($config['nb_lits'] ?? 1);
-    //             $typeOccupation  = $config['typeOccupation'] ?? '';
-    //             $confort         = $config['confort'] ?? 'standard';
-
-    //             // Récupérer les infos du type de chambre (même appels que quickCreateChambre)
-    //             $capacite   = TypeChambre::capaciteChambre($typeChambreCode);
-    //             $caution    = TypeChambre::cautionChambre($typeChambreCode);
-    //             $avance     = TypeChambre::avanceChambre($typeChambreCode);
-    //             $equipement = TypeChambre::equipementChambre($typeChambreCode);
-    //             $montant    = TypeChambre::montantChambre($typeChambreCode);
-    //             $superficie = TypeChambre::superficieChambre($typeChambreCode);
-
-    //             for ($i = 1; $i <= $quantity; $i++) {
-
-    //                 // Plus de chambres disponibles dans ce niveau
-    //                 if ($indexChambre >= $chambresNonCrees->count()) {
-    //                     $erreurs[] = "Plus de chambres disponibles dans ce niveau (arrêt à la config {$typeChambreCode}, chambre {$i})";
-    //                     break 2;
-    //                 }
-
-    //                 $chambre = $chambresNonCrees[$indexChambre];
-
-    //                 // Générer le numéro de porte
-    //                 $numeroChambre = $this->genererNumeroChambre($prefix, $i);
-
-    //                 // Vérifier l'unicité du numéro (même logique que quickCreateChambre)
-    //                 $existe = Chambre::where('batiment_id', $chambre->batiment_id)
-    //                     ->where('niveau_aile_code', $chambre->niveau_aile_code)
-    //                     ->where('numero_chambre', $numeroChambre)
-    //                     ->where('id_chambre', '!=', $chambre->id_chambre)
-    //                     ->exists();
-
-    //                 if ($existe) {
-    //                     $erreurs[] = "Numéro '{$numeroChambre}' déjà utilisé dans ce niveau, chambre ignorée";
-    //                     $indexChambre++;
-    //                     continue;
-    //                 }
-
-
-
-    //                 // Mettre à jour la chambre (identique à quickCreateChambre)
-    //                 $chambre->update([
-    //                     'numero_chambre'    => $numeroChambre,
-    //                     'type_chambre_id' => $typeChambreCode,
-    //                     'superficie'        => $superficie,
-    //                     'niveau_confort'    => $confort,
-    //                     'pmr'               => $pmr,
-    //                     'type_occupation_id' =>$this->typeOccupation($typeOccupation, $chambre->batiment_id),
-    //                     'capacite_max'      => $capacite,
-    //                     'prix'              => $montant,
-    //                     'nb_lits'           => $nbLits,
-    //                     'avance'            => $avance,
-    //                     'caution'           => $caution,
-    //                     'equipements'       => $equipement,
-    //                     'updated_by'        => getInfoAdmin()->users->id_user ?? null,
-    //                     'updated_at'        => now(),
-    //                 ]);
-
-    //                 $chambresCrees[] = $chambre->id_chambre;
-    //                 $indexChambre++;
-    //             }
-    //         }
-
-    //         DB::commit();
-
-    //         $message = count($chambresCrees) . ' chambre(s) créée(s) avec succès !';
-    //         if (!empty($erreurs)) {
-    //             $message .= ' (' . implode(', ', $erreurs) . ')';
-    //         }
-
-    //         return response()->json([
-    //             'success' => true,
-    //             'message' => $message,
-    //             'data'    => [
-    //                 'total_crees' => count($chambresCrees),
-    //                 'erreurs'     => $erreurs,
-    //             ]
-    //         ]);
-
-    //     } catch (\Exception $e) {
-    //         DB::rollBack();
-    //         \Log::error('massCreateChambres: ' . $e->getMessage());
-    //         return response()->json([
-    //             'success' => false,
-    //             'message' => 'Erreur: ' . $e->getMessage()
-    //         ], 500);
-    //     }
-    // }
 
     public function massCreateChambres(Request $request)
 {
@@ -1998,7 +1798,6 @@ class ParcImmobilierController extends Controller
             $capacite   = TypeChambre::capaciteChambre($typeChambreCode);
             $caution    = TypeChambre::cautionChambre($typeChambreCode);
             $avance     = TypeChambre::avanceChambre($typeChambreCode);
-           // $equipement = TypeChambre::equipementChambre($typeChambreCode);
             $montant    = TypeChambre::montantChambre($typeChambreCode);
             $superficie = TypeChambre::superficieChambre($typeChambreCode);
 
@@ -2182,58 +1981,6 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
     /**
      * Génère le numéro de porte à partir du préfixe et de l'index
      */
-    // private function genererNumeroChambre(string $prefix, int $index): string
-    // {
-    //     if (empty($prefix)) {
-    //         return (string) $index;
-    //     }
-
-    //     // Préfixe purement numérique → incrémenter (101, 102, 103...)
-    //     if (is_numeric($prefix)) {
-    //         return (string) ((int)$prefix + $index - 1);
-    //     }
-
-    //     // Préfixe alphanumérique → concaténer avec index padé (A-01, A-02...)
-    //     return $prefix . str_pad($index, 2, '0', STR_PAD_LEFT);
-    // }
-
-//    private function genererNumeroChambre(string $prefix, int $niveauId): string
-// {
-//     if (empty($prefix)) {
-//         $dernierNumero = Chambre::where('niveau_id', $niveauId)
-//             ->pluck('numero_chambre')
-//             ->filter(fn ($n) => is_numeric($n))
-//             ->map(fn ($n) => (int) $n)
-//             ->max();
-
-//         return (string) (($dernierNumero ?? 0) + 1);
-//     }
-
-//     if (is_numeric($prefix)) {
-//         $dernierNumero = Chambre::where('niveau_id', $niveauId)
-//             ->pluck('numero_chambre')
-//             ->filter(fn ($n) => is_numeric($n))
-//             ->map(fn ($n) => (int) $n)
-//             ->max();
-
-//         $base = $dernierNumero ?? ((int) $prefix - 1);
-
-//         return (string) ($base + 1);
-//     }
-
-//     $existants = Chambre::where('niveau_id', $niveauId)
-//         ->where('numero_chambre', 'like', $prefix . '%')
-//         ->pluck('numero_chambre');
-
-//     $maxSuffixe = 0;
-//     foreach ($existants as $numero) {
-//         $suffixe = substr($numero, strlen($prefix));
-//         if (is_numeric($suffixe)) {
-//             $maxSuffixe = max($maxSuffixe, (int) $suffixe);
-//         }
-//     }
-
-//     $prochainIndex = $maxSuffixe + 1;
 
 //     return $prefix . str_pad($prochainIndex, 2, '0', STR_PAD_LEFT);
 // }
@@ -2382,24 +2129,6 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
         }
     }
 
-
-    public function listChambresByBatiment(Request $request)
-    {
-
-        $batimentId = $request->get('batiment_id');
-
-        if (!$batimentId) {
-            return response()->json([]);
-        }
-
-        $chambres = Chambre::with('typeChambre')
-            ->where('batiment_id', $batimentId)
-            ->orderBy('etage')
-            ->orderBy('numero_porte')
-            ->get();
-
-        return response()->json($chambres);
-    }
 
     public function destroy($type, $code)
     {

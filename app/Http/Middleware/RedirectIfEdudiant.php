@@ -18,9 +18,7 @@ class RedirectIfEdudiant
     {
 
         if (Auth::guard($guard)->check()) {
-           // dd('12345678990qqq');
             return redirect()->route('etudiants.dashboard');
-   //   return to_route('etudiants.dashboard');
         }
         return $next($request);
     }

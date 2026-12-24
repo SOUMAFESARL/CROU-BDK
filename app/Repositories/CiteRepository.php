@@ -101,7 +101,6 @@ class CiteRepository implements CiteRepositoryInterface
             $latitude = isset($data['latitude']) ? (float)$data['latitude'] : null;
             $longitude = isset($data['longitude']) ? (float)$data['longitude'] : null;
 
-            //  dd($data,$latitude,$longitude);
 
             return $this->model->create([
 
@@ -174,7 +173,6 @@ class CiteRepository implements CiteRepositoryInterface
                 'restaurant'     => isset($data['restaurant'])    ? 1 : 0,
                 'plan' => isset($data['plan']) && !empty($data['plan']) ?  update( 'cite', $cite->plan, 'png',$data, 'plan'): $cite->plan
             ]);
-            // dd( $cite,  $data);
             return $cite->fresh();
         } catch(\Exception $e) {
             throw $e;

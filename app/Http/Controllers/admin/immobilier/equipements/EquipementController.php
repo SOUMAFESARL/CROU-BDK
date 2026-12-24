@@ -323,12 +323,7 @@ class EquipementController extends Controller
 
     public function destroy(Equipement $materiel)
     {
-//dd($id);
         try {
-            // return back()->with('errors',$id);
-           // $materiel = Materiel::findOrFail($id);
-            //dd( $materiel);
-            // Vérifier s'il reste du stock
             if ($materiel->stock_actuel > 0) {
 
                 return back()->withErrors(['error' =>"Impossible de supprimer: stock restant existant"]);

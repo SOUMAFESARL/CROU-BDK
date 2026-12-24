@@ -71,7 +71,6 @@ class InterventionService
         if (isset($data['photos_apres']) && is_string($data['photos_apres'])) {
             $data['photos_apres'] = json_decode($data['photos_apres'], true);
         }
-//dd($data);
         return $this->repository->create($data);
     }
 
@@ -281,7 +280,6 @@ public function storeSatisfaction(array $data): Intervention
             ]);
         }
 
-       // $validated['updated_by'] = auth()->id();
 
         $result = $this->repository->storeSatisfaction(
             $validated['ot_id'],

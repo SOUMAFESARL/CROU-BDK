@@ -142,7 +142,6 @@ public function validerEtudiant(Etudiant $etudiant, ?Campagne $campagne = null):
 
     $seuilAcceptation = 85;
     $eligible = $score >= $seuilAcceptation;
-//dd($this->buildResult($eligible, $errors, $warnings, $campagne->id_campagne, $score));
     return $this->buildResult($eligible, $errors, $warnings, $campagne->id_campagne, $score);
 }
 
@@ -151,86 +150,6 @@ public function validerEtudiant(Etudiant $etudiant, ?Campagne $campagne = null):
 //     public function validerEtudiant(Etudiant $etudiant, ?Campagne $campagne = null): array
 //     { 
 
-//         $campagne ??= $this->getCampagneActive();
-
-//         if (!$campagne) {
-//             return $this->buildResult(false, ['Aucune campagne active.']);
-//         }
-
-//         $errors   = [];
-//         $warnings = [];
-
-//         // 1. Date limite de dépôt
-//         if (Carbon::today()->gt(Carbon::parse($campagne->date_echeance_demande))) {
-
-//             $errors[] = sprintf(
-//                 'Date limite de dépôt dépassée (%s).',
-//                 Carbon::parse($campagne->date_echeance_demande)->format('d/m/Y')
-//             );
-//         }
-
-//         // 2. Moyenne minimale
-//         if ($campagne->moyenne_min !== null && (float)$etudiant->demandes[0]->moyenne < (float)$campagne->moyenne_min) {
-
-
-//             $errors[] = sprintf(
-//                 'Moyenne insuffisante : %.2f obtenue / %.2f requise.',
-//                 $etudiant->moyenne,
-//                 $campagne->moyenne_min
-//             );
-//         }
-//        // dd($campagne,$etudiant);
-//         // 3. Distance minimale
-//         if ($campagne->distance_min !== null && (float)$etudiant->distance < (float)$campagne->distance_min) {
-//             $errors[] = sprintf(
-//                 'Distance insuffisante : %s km / %s km requis.',
-//                 $etudiant->distance,
-//                 $campagne->distance_min
-//             );
-//         }
-
-//         // 4. Tranche d'âge
-//         $age = Carbon::parse($etudiant->date_naissance)->age;
-
-//         //Revoir cette  partie pour bien appliquer les niveau et les ages.
-
-// //        if ($campagne->age_min !== null && $age < (int)$campagne->age_min) {
-// //            $errors[] = sprintf('Âge insuffisant : %d ans (min. %d ans).', $age, $campagne->age_min);
-// //        }
-// //
-// //        if ($campagne->age_max !== null && $age > (int)$campagne->age_max) {
-// //            $errors[] = sprintf('Âge dépassé : %d ans (max. %d ans).', $age, $campagne->age_max);
-// //        }
-
-//         // 5. Nouveau bachelier
-//         if (!$campagne->new_bachelier && $this->estNouveauBachelier($etudiant, $campagne)) {
-//             $errors[] = 'Les nouveaux bacheliers ne sont pas acceptés pour cette campagne.';
-//         }
-
-//         // 6. Ancien bachelier
-//         if (!$campagne->old_bachelier && !$this->estNouveauBachelier($etudiant, $campagne)) {
-//             $errors[] = 'Seuls les nouveaux bacheliers sont acceptés pour cette campagne.';
-//         }
-
-//         // 7. Redoublement
-//         if (!$campagne->redoublement && $this->estRedoublant($etudiant)) {
-//             $errors[] = 'Les redoublants ne sont pas acceptés pour cette campagne.';
-//         }
-
-//         // 8. Réadmission
-//         if (!$campagne->readmission && $this->estReadmission($etudiant)) {
-//             $errors[] = 'Les réadmissions ne sont pas acceptées pour cette campagne.';
-//         }
-
-//         // 9. Étudiants internationaux
-//         if (!$campagne->internationnaux && $this->estInternational($etudiant)) {
-//             $errors[] = 'Les étudiants internationaux ne sont pas acceptés pour cette campagne.';
-//         }
-
-//         // 10. PMR — avertissement (pas un blocage)
-//         if ($etudiant->autiste) {
-//             $warnings[] = 'Étudiant PMR : vérification complémentaire recommandée.';
-//         }
 
 //         return $this->buildResult(empty($errors), $errors, $warnings, $campagne->id_campagne);
 //     }

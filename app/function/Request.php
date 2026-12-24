@@ -484,30 +484,6 @@ function documentationApi()
                         'description' => 'Récupère la liste des régions configurées',
                         'operation_id' => 'listRegions',
                         'tags' => ['parametrage'],
-//                        'parameters' => [
-//                            'query' => [
-//                                [
-//                                    'name' => 'pays_id',
-//                                    'type' => 'integer',
-//                                    'description' => 'Filtrer par pays',
-//                                    'required' => false,
-//                                    'example' => 1
-//                                ],
-//                                [
-//                                    'name' => 'active',
-//                                    'type' => 'boolean',
-//                                    'description' => 'Filtrer par statut actif/inactif',
-//                                    'required' => false,
-//                                    'example' => true
-//                                ],
-//                            ]
-//                        ],
-//                        'request_examples' => [
-//                            'application/json' => '{
-//                                "pays_id": 1,
-//                                "active": true
-//                            }'
-//                        ],
                         'responses' => [
                             '200' => [
                                 'description' => 'Succès',

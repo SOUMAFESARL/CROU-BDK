@@ -12,7 +12,6 @@ use App\Mail\Activation;
 use App\Http\Services\CampagneService;
 use App\Http\Services\DemandeService;
 use App\Repositories\CampagneRepository;
-use App\Mail\AcceptationLogement;
 
 use App\Repositories\Interfaces\DemandeRepositoryInterface;
 
@@ -26,7 +25,6 @@ class EtudiantService
 protected $etudiantService;
     public function __construct(EtudiantRepositoryInterface $etudiantRepository,CampagneValidationService $validationService)
     {
-        //dd($etudiantRepository);
         $this->etudiantRepository = $etudiantRepository;
         $this->validationService =  $validationService;
     }
@@ -60,16 +58,12 @@ protected $etudiantService;
                 'distance' => $request->distance,
                 
                 'autiste' => $request->pmr ?? 0, // Si pmr correspond à autiste
-             //   'cas_social' => $request->cas_social,
-              //  'type_chambre_id' => $request->type_chambre,
                 'type_piece_id' => $request->type_piece_id,
                 'numero_piece' => $request->numero_piece,
                 'date_expiration' => $request->date_expiration,
                 'groupe_sanguin_id' => $request->groupe_sanguin_id,
             ];
 
-           // dd($request->all(),$data);
-            //dd($data)   ;
 
             // Création de l'étudiant
             $etudiant = $this->etudiantRepository->create($data);
@@ -95,7 +89,6 @@ protected $etudiantService;
 
     public function changeStatutEtudiant(string $id, string $etat)
     {
-       // dd("sdahjkl;");
         $etudiants = $this->etudiantRepository->find($id);
 
         $etudiants->statut_inscription = $etat;
@@ -197,9 +190,7 @@ protected $etudiantService;
 
 
             $etudiants = $this->etudiantRepository->getAllWithFilters($etat);
-           // dd($etudiants,$etat);
             $stats = $this->etudiantRepository->getStats();
-            //dd($stats);
             return [
                 'success' => true,
                 'message' => 'Données récupérées avec succès',
@@ -214,8 +205,6 @@ protected $etudiantService;
                 ]
             ];
         } catch (\Exception $e) {
-           // Log::error('Erreur lors de la récupération des données: ' . $e->getMessage());
-//dd($e->getMessage());
             return [
                 'success' => false,
                 'message' => 'Erreur lors de la récupération des données',
@@ -336,7 +325,6 @@ protected $etudiantService;
 
             // Récupérer les détails de la dernière demande
             $derniereDemande = $etudiant->derniereDemande;
-           // dd($derniereDemande);
             return [
                 'success' => true,
                 'message' => 'Détails récupérés avec succès',

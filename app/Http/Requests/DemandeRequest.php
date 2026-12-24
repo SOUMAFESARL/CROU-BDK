@@ -14,7 +14,6 @@ class DemandeRequest extends FormRequest
 
     public function rules()
     {
-       // dd('gdshvbhsbdazd');
         $rules = [
             'save_as_draft' => 'sometimes|boolean',
             'etudiant_id' => 'required|exists:etudiants,id_etudiant',
@@ -24,7 +23,6 @@ class DemandeRequest extends FormRequest
             'filiere' => 'required|exists:filiere,id_filiere',
             'moyenne' => 'sometimes',
             'credit_valider' => 'sometimes',
-            //'statut_demande' => 'sometimes|in:en_attente,en_cours,validee,rejetee,annulee',
             'cas_social' => 'nullable|string|max:500',
             'boursier' => 'nullable|in:0,1',
             'annee_academique_actuel' =>  'required|string|max:9',

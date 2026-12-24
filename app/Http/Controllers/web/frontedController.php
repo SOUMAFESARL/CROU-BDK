@@ -135,7 +135,6 @@ class  frontedController extends Controller
             'password' => ['required'],
         ]);
 
-        // Rename email1 to email for Auth::attempt()
         $authCredentials = [
             'email1' => $request->email,  // Map email1 to email
             'password' => $request->password,
@@ -153,7 +152,6 @@ class  frontedController extends Controller
             $user = Auth::guard('etudiant')->user();
 
             if ($user->statut == 1) {
-               // dd($user);
                 return redirect()->intended(route('etudiants.dashboard'));
             } else {
                 Auth::guard('etudiant')->logout(); // Log out the disabled user

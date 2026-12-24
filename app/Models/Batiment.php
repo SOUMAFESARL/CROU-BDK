@@ -328,7 +328,6 @@ class Batiment extends Model
             for ($i = 1; $i <= $chambresACreer; $i++) {
                 Chambre::create([
                     'niveau_aile_code' => $niveau->niveau_aile_code,
-                //    'code_chambre'     => generate('chambre', 'code_chambre', 150, 'a-zA-Z0-9'),
                     'code_aile'        => $niveau->code_aile,
                     'batiment_id'    => $batiment->id_batiment ,
                     'cite_id'        => $batiment->cite_id,
@@ -387,7 +386,6 @@ class Batiment extends Model
         for ($i = 1; $i <= $totalChambres; $i++) {
             Chambre::create([
                 'niveau_aile_code' => $niveau->niveau_aile_code,
-               // 'code_chambre'     => generate('chambre', 'code_chambre', 150, 'a-zA-Z0-9'),
                 'code_aile'        => $niveau->code_aile,
                 'batiment_id'    => $batiment->id_batiment ,
                 'cite_id'        => $batiment->cite_id,
@@ -619,7 +617,6 @@ class Batiment extends Model
     {
         return [
             'id'              => $this->id_batiment,
-          //  'code'            => $this->code_batiment,
             'name'            => $this->name,
             'chambres'        => $this->getNombreChambresTotal(),
             'disponibles'     => $this->getNombrechambresDisponibles(),

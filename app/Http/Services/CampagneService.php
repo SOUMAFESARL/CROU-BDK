@@ -391,7 +391,6 @@ class CampagneService
                 'data' => $stats
             ];
         } catch (\Exception $e) {
-            //Log::error('Erreur lors de la récupération des statistiques: ' . $e->getMessage());
 
             return [
                 'success' => false,
@@ -414,7 +413,6 @@ class CampagneService
         try {
 
             $campagnes = $this->campagneRepository->getAllWithFilters($etat);
-         //   dd($campagnes);
             $stats = $this->campagneRepository->getStats();
 
             return [
@@ -427,7 +425,6 @@ class CampagneService
                 ]
             ];
         } catch (\Exception $e) {
-            // Log::error('Erreur lors de la récupération des données: ' . $e->getMessage());
 
             return [
                 'success' => false,

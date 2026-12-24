@@ -181,7 +181,6 @@ class EtudiantRequest extends FormRequest
             'numero_piece' => $this->num_piece,
             'date_expiration' => $this->date_exp_piece,
             'groupe_sanguin_id' => $this->groupe_sanguin,
-           // 'type_chambre_id' => $this->type_chambre,
         ]);
     }
 }

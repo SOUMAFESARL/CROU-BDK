@@ -260,8 +260,16 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
         $this->assertSame(['caution' => 'paye', 'avance' => 'partiel'], array_column($ligne()['paiement']['types'], 'statut', 'type'));
         $this->assertNull($ligne()['urls']['attribuer']);
 
+        // Filtre « Paiement » : un versement partiel n'est pas un paiement effectué.
+        $total = fn (string $paiement, string $etat = 'admis_a_loger') => $this->page($etat, ['paiement' => $paiement])['props']['residents']['total'];
+        $this->assertSame([0, 1], [$total('effectue'), $total('non_effectue')]);
+
         DB::table('paiements')->where('id_paiement', 'avance')->update(['montant' => 16000]);
         $this->assertNotNull($ligne()['urls']['attribuer']);
+        $this->assertSame([1, 0], [$total('effectue'), $total('non_effectue')]);
+        $this->assertStringContainsString('paiement=effectue', $this->page('admis_a_loger', ['paiement' => 'effectue'])['props']['exports']['excel']);
+        // Filtre ignoré pour les résidents logés.
+        $this->assertSame('', $this->page('residents', ['paiement' => 'effectue'])['props']['filters']['paiement']);
 
         // Sans le droit de consulter les paiements : statut sans montants.
         $this->agent(['hebergement.residents.view']);
@@ -295,12 +303,86 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
         $this->assertStringContainsString('campagne=toutes', $props['urls']['filtres']['residents']);
     }
 
+    public function test_filtres_et_choix_proposes(): void
+    {
+        $this->agent(['hebergement.residents.view']);
+        DB::table('etudiants')->where('id_etudiant', 'other')->update(['genre_id' => 2]);
+        DB::table('demande')->where('etudiant_id', 'student')->update(['filiere_code' => '1', 'niveau_etude_actuel_code' => 'L2']);
+        DB::table('cite')->insert(['id_cite' => 'cite2', 'name' => 'Cité 2', 'statut' => 'actif', 'type_cite_id' => 'mixte']);
+        DB::table('batiment')->insert(['id_batiment' => 'b2', 'name' => 'Bâtiment 2', 'cite_id' => 'cite2', 'statut' => 'actif']);
+        $this->room('room2', ['cite_id' => 'cite2', 'batiment_id' => 'b2']);
+        $ids = fn (array $query, string $etat = 'residents') => collect($this->page($etat, ['campagne' => 'toutes'] + $query)['props']['residents']['data'])->pluck('id')->sort()->values()->all();
+
+        // Une seule cité occupée : ses bâtiments sont proposés d'emblée ; la cité sans résident ne l'est pas.
+        $options = $this->page('residents', ['campagne' => 'toutes'])['props']['choixFiltres'];
+        $this->assertSame([['cite'], ['building']], [array_column($options['cites'], 'id'), array_column($options['batiments'], 'id')]);
+        $this->assertSame([['1'], ['L2']], [array_column($options['filieres'], 'id'), array_column($options['niveaux'], 'id')]);
+
+        $this->assertSame(['student'], $ids(['cite' => 'cite']));
+        $this->assertSame(['student'], $ids(['genre' => '1']));
+        $this->assertSame(['other'], $ids(['genre' => '2']));
+        $this->assertSame(['student'], $ids(['filiere' => '1', 'niveau' => 'L2']));
+        // Valeur inconnue : filtre abandonné.
+        $this->assertSame(['other', 'student'], $ids(['filiere' => 'inconnue']));
+
+        // Seule la chambre affichée (dernière affectation confirmée) compte.
+        DB::table('assignation_chambres')->insert(['id_assignation' => 'a3', 'etudiant_id' => 'student', 'chambre_id' => 'room2',
+            'campagne_id' => 'campaign', 'statut' => 'confirmee', 'created_at' => now()->addMinute()]);
+        $this->assertSame([], $ids(['cite' => 'cite']));
+        $this->assertSame(['student'], $ids(['cite' => 'cite2', 'batiment' => 'b2']));
+
+        // Admis à loger : ni cité ni bâtiment.
+        $options = $this->page('admis_a_loger', ['campagne' => 'toutes'])['props']['choixFiltres'];
+        $this->assertSame([[], []], [$options['cites'], $options['batiments']]);
+    }
+
+    public function test_export_de_la_liste_filtree(): void
+    {
+        $this->agent(['hebergement.residents.view']);
+        DB::table('etudiants')->where('id_etudiant', 'other')->update(['name' => 'Yao Jean', 'genre_id' => 2]);
+        DB::table('etudiants')->update(['telephone1' => '0700000001']);
+        $feuille = function (string $url): string {
+            $reponse = $this->get($url)->assertOk();
+            $zip = new \ZipArchive;
+            $zip->open($reponse->baseResponse->getFile()->getPathname());
+            $contenu = $zip->getFromName('xl/worksheets/sheet1.xml');
+            $zip->close();
+
+            return $contenu;
+        };
+
+        $exports = $this->page('residents', ['campagne' => 'toutes', 'genre' => '1', 'q' => 'konan'])['props']['exports'];
+        $this->assertStringContainsString('genre=1', $exports['excel']);
+        $this->assertStringContainsString('q=konan', $exports['pdf']);
+        $contenu = $feuille($exports['excel']);
+        $this->assertStringContainsString('Konan', $contenu);
+        $this->assertStringContainsString('room', $contenu);
+        $this->assertStringNotContainsString('Yao', $contenu);
+        // Sans le droit de voir les données personnelles : pas de téléphone.
+        $this->assertStringNotContainsString('0700000001', $contenu);
+        $this->assertStringNotContainsString('Téléphone', $contenu);
+        $this->assertStringStartsWith('%PDF', $this->get($exports['pdf'])->assertOk()->getContent());
+
+        // Admis à loger : paiements exigés à la place de la chambre.
+        DB::table('etudiants')->where('id_etudiant', 'other')->update(['statut_inscription' => 'en_verification']);
+        $exports = $this->page('admis_a_loger', ['campagne' => 'toutes'])['props']['exports'];
+        $contenu = $feuille($exports['excel']);
+        $this->assertStringContainsString('Yao', $contenu);
+        $this->assertStringContainsString('Caution', $contenu);
+        $this->assertStringNotContainsString('Konan', $contenu);
+        $this->assertStringStartsWith('%PDF', $this->get($exports['pdf'])->assertOk()->getContent());
+
+        $this->get('/admin/gestion-hebergement/residents_contrat/export/autre/excel')->assertNotFound();
+        $this->agent([]);
+        $this->get(route('admin.hebergement.residents_contrat.export', ['etat' => 'residents', 'format' => 'excel']))->assertForbidden();
+    }
+
     public function test_recherche_par_nom_ou_numero_de_chambre(): void
     {
         $this->agent(['hebergement.residents.view']);
 
         $props = $this->page('residents', ['q' => 'konan'])['props'];
-        $this->assertSame(['q' => 'konan', 'campagne' => 'campaign'], $props['filters']);
+        $this->assertSame(['q' => 'konan', 'campagne' => 'campaign', 'cite' => '', 'batiment' => '', 'genre' => '', 'filiere' => '', 'niveau' => '', 'paiement' => ''], $props['filters']);
         $this->assertSame(['student'], collect($props['residents']['data'])->pluck('id')->all());
 
         // Chambre « room » : seule l'affectation confirmée compte (celle de « other » est annulée).

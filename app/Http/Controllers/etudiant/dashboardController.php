@@ -404,7 +404,6 @@ class dashboardController extends Controller
                 'message' => 'Non authentifié'
             ], 401);
         }
-       // dd($request->all());
 
         $idEtudiantConnecte = Auth::guard('etudiant')->user()->id_etudiant;
 
@@ -671,37 +670,6 @@ class dashboardController extends Controller
         ]);
     }
 
-//    private function buildData(array $validated, Request $request): array
-//    {
-//        // Signatures base64 → fichiers disque
-//        foreach (['signature_crou', 'signature_etudiant'] as $field) {
-//            $val = $validated[$field] ?? null;
-//            if ($val && Str::startsWith($val, 'data:image')) {
-//                $bin      = base64_decode(preg_replace('/^data:image\/\w+;base64,/', '', $val));
-//                $filename = 'signatures/' . Str::uuid() . '.png';
-//                Storage::disk('public')->put($filename, $bin);
-//
-//             //   $filename = upload( 'signatures',  'png', $image = null, $val)
-//                $validated[$field] = $filename;
-//            } else {
-//                // Pas de nouvelle signature → on ne touche pas à l'existante
-//                unset($validated[$field]);
-//            }
-//        }
-//
-//        // Pièces JSON → tableau PHP
-//        $pieces = [];
-//        if (!empty($validated['pieces_json'])) {
-//            $decoded = json_decode($validated['pieces_json'], true);
-//            if (is_array($decoded)) {
-//                $pieces = $decoded;
-//            }
-//        }
-//        $validated['pieces'] = $pieces;
-//        unset($validated['pieces_json']);
-//
-//        return $validated;
-//    }
 
 
     private function buildData(array $validated, Request $request): array
@@ -822,7 +790,6 @@ class dashboardController extends Controller
             // Créer l'ordre de travail
             $ordre = $this->serviceOrdreTravail->create($data);
 
-          //  dd('dfghbn');
 
             if (!$ordre) {
                 throw new \Exception('Erreur lors de la création de l\'ordre de travail');

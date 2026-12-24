@@ -33,17 +33,6 @@ if (!function_exists('allConfig')) {
 
     return $config;
 
-//    return  ([
-//        // Alias pratiques utilisés dans la vue
-//        'config'       => $config,
-//        'profil'       => $config,
-//        'notif'        => $config,
-//        'paiement'     => $config,
-//        'taxes'        => $config,
-//        'devises'      => $config,
-//        'integrations' => $config,
-//        'securite'     => $config,
-//    ]);
 }
 };
 
@@ -233,7 +222,6 @@ function upload( $dir,  $format, $image, $names)
         $name = $_FILES[$names]['name'];
 
         $size = $_FILES[$names]['size'];
-        //  dd('sdg');
         $error = $_FILES[$names]['error'];
         $tabExtension = explode('.', $name);
         $extension = strtolower(end($tabExtension));
@@ -242,7 +230,6 @@ function upload( $dir,  $format, $image, $names)
         $extensions = ['jpg', 'png', 'jpeg', 'gif','pdf','docx'];
         //Taille max que l'on accepte
         $maxSize = 10000000;
-//dd(in_array($extension, $extensions) && $size <= $maxSize);
         if(in_array($extension, $extensions) && $size <= $maxSize){
 
             $uniqueName = uniqid('', true);
@@ -256,11 +243,8 @@ function upload( $dir,  $format, $image, $names)
 
                 // Create a new file or direcotry
                 mkdir($file_path, 0777, true);
-                //   CHMOD($file_path, 0777);
-//dd("j'ai creee");
             }
             move_uploaded_file($tmpName, "admin/assets/images/".$dir.'/'.$file);
-            //  $image->move(public_path('assets/images/'.$dir), $file);
         }
         else{
             // echo "";
@@ -281,7 +265,6 @@ function update( $dir, $old_image,  $format, $image, $name)
     if($_FILES[$name]['name']!="")
     {
         if(($old_image)){
-            // dd(file_exists( $file_path."/".$old_image));
             /* if(file_exists( $file_path."/".$old_image)){
                  unlink($file_path."/".$old_image);
 
@@ -290,7 +273,6 @@ function update( $dir, $old_image,  $format, $image, $name)
                 unlink($old_image);
 
             }
-            //   unlink($old_image);
         }
 
         $imageName = upload($dir, $format, $image, $name);
@@ -305,7 +287,6 @@ function delete( $dir, $old_image)
     //  $file_path = 'assets/images/'.$dir; lorsque je n'enregistre pas le lien de l'image
     $file_path = 'admin/assets/images/';
     if(($old_image)){
-        // dd(file_exists( $file_path."/".$old_image));
         /* if(file_exists( $file_path."/".$old_image)){
              unlink($file_path."/".$old_image);
 
@@ -328,17 +309,18 @@ function doc_upload( $dir,  $format, $image = null)
 
     $test = explode('/',$dir);
 
-    // dd($test);
 
     if ($image != null) {
         $tabExtension = explode('.', $image->getClientOriginalName());
         $extension = strtolower(end($tabExtension));
-        //  dd( $extension);
+        // Dossier servi directement par le serveur web : jamais de page ni de script, même si le contenu a été validé.
+        if (!in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['fichier' => 'Format de fichier non autorisé.']);
+        }
         $imageName = Carbon::now()->toDateString() . "-" . uniqid() . "." . $extension;
         if (!Storage::disk('public')->exists($dir)) {
             Storage::disk('public')->makeDirectory($dir);
         }
-        // dd($dir);
         if(count($test)>1)
         {
             $autre=$test[1];
@@ -357,79 +339,8 @@ function doc_upload( $dir,  $format, $image = null)
 }
 };
 
-if (!function_exists('doc_update')) {
-function doc_update( $dir, $old_image,  $format, $image = null)
-{
-    foreach (json_decode($old_image) as $key => $value) {
-        if (Storage::disk('public')->exists($dir . $value)) {
-            Storage::disk('public')->delete($dir . $value);
-        }
 
-    }
-    $imageName = doc_upload($dir, $format, $image);
-    /*    if (Storage::disk('public')->exists($dir . $old_image)) {
-            Storage::disk('public')->delete($dir . $old_image);
-        }
-        $imageName = PreferenceController::doc_upload($dir, $format, $image);*/
-    return $imageName;
-}
-};
 
-if (!function_exists('doc_delete')) {
-function doc_delete($full_path)
-{
-    if (Storage::disk('public')->exists($full_path)) {
-        Storage::disk('public')->delete($full_path);
-    }
-
-    return [
-        'success' => 1,
-        'message' => 'Removed successfully !'
-    ];
-
-}
-};
-if (!function_exists('getFileSizeFromUrl')) {
-function getFileSizeFromUrl($url)
-{
-    try {
-        $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, TRUE);
-        curl_setopt($ch, CURLOPT_HEADER, TRUE);
-        curl_setopt($ch, CURLOPT_NOBODY, TRUE); // Ne récupère que les headers
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, TRUE); // Suit les redirections
-        curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-
-        curl_exec($ch);
-        $size = curl_getinfo($ch, CURLINFO_CONTENT_LENGTH_DOWNLOAD);
-        curl_close($ch);
-
-        return $size > 0 ? $size : 0;
-    } catch (\Exception $e) {
-        return 0;
-    }
-}
-};
-
-if (!function_exists('seeting')) {
-function seeting(){
-
-    return $test = "test" ;
-}
-};
-if (!function_exists('photo_url')) {
-function photo_url($civilite,$string)
-{
-   // dd($civilite,$string);
-    if ($string!=null) {
-        return $string;
-    }
-
-    return ($civilite == 1 || $civilite ==null)
-        ? config('app.app_url_image') . '/assets/images/men.jpg'
-        : config('app.app_url_image') . '/assets/images/women.png';
-}
-};
 if (!function_exists('generate')) {
 function generate($table,$reference,$nbre,$string)
 {
@@ -442,7 +353,6 @@ function generate($table,$reference,$nbre,$string)
         return generate($table, $reference, $nbre, $string);
     }
 
-    // dd($val);
     return $val;
 }
 };
@@ -451,13 +361,10 @@ function getInfoAdmin()
 {
     $response ="";
     $data = [];
- //dd(Auth::guard('admin')->check());
     if(Auth::guard('admin')->check())
     {
         $data['users'] = Auth::guard('admin')->user();
 
-        // $data['civilite'] = Civilite::where('id', $user->genre_id)->first();
-      //  $data['systeme'] = SysConfiguration::first();
 
 
     }
@@ -467,7 +374,6 @@ function getInfoAdmin()
         $data['users'] = null;
 
 
-      //  $data['systeme'] = SysConfiguration::first();
 
     }
 

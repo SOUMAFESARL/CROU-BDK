@@ -53,7 +53,7 @@ export const profilSchema = z.object({
     logo: z
         .instanceof(File)
         .nullable()
-        .refine((f) => !f || /^image\/(png|jpe?g|svg\+xml|webp)$/.test(f.type), 'Le logo doit être une image PNG, JPG, SVG ou WEBP.')
+        .refine((f) => !f || /^image\/(png|jpe?g|webp)$/.test(f.type), 'Le logo doit être une image PNG, JPG ou WEBP.')
         .refine((f) => !f || f.size <= 2 * 1024 * 1024, 'Le logo ne doit pas dépasser 2 Mo.'),
 });
 export type ProfilValeurs = z.infer<typeof profilSchema>;

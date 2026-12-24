@@ -134,7 +134,14 @@ class SimplifiedUsersTest extends TestCase
         }
         User::where('email', 'agent2@crou.ci')->update(['statut' => 'inactive']);
 
-        $this->assertSame(route('admin.users.export'), $this->usersIndexPage([])['props']['exportUrl']);
+        $this->assertSame(
+            ['excel' => route('admin.users.export'), 'pdf' => route('admin.users.export_pdf')],
+            $this->usersIndexPage([])['props']['exports'],
+        );
+        $this->assertSame(
+            route('admin.users.export_pdf', ['statut' => 'inactive']),
+            $this->usersIndexPage(['statut' => 'inactive'])['props']['exports']['pdf'],
+        );
 
         $request = \Illuminate\Http\Request::create('/admin/utilisateur/export', 'GET', ['statut' => 'inactive']);
         $request->setUserResolver(fn ($guard = null) => auth('admin')->user());
@@ -150,6 +157,47 @@ class SimplifiedUsersTest extends TestCase
         $this->assertStringContainsString('Inactif', $feuille);
         $this->assertStringNotContainsString('Agent 1', $feuille);
         $this->assertStringNotContainsString('Agent 3', $feuille);
+    }
+
+    public function test_pdf_export_is_previewed_then_downloaded_with_list_filters(): void
+    {
+        $service = new UserService(new UserRepository);
+        foreach (range(1, 2) as $i) {
+            $service->createUser(array_merge($this->data(), ['name' => 'Agent '.$i, 'email' => "agent{$i}@crou.ci"]));
+        }
+        User::where('email', 'agent2@crou.ci')->update(['statut' => 'inactive']);
+
+        $vue = [];
+        \Illuminate\Support\Facades\View::composer('pdf.liste-provisoire', function ($view) use (&$vue) {
+            $vue = $view->getData();
+        });
+        $export = function (array $query) {
+            $request = \Illuminate\Http\Request::create('/admin/utilisateur/export/pdf', 'GET', $query);
+            $request->setUserResolver(fn ($guard = null) => auth('admin')->user());
+
+            return app(\App\Http\Controllers\admin\users\usersController::class)->exportPdf($request);
+        };
+
+        $apercu = $export(['statut' => 'inactive']);
+        $this->assertStringStartsWith('%PDF', $apercu->getContent());
+        $this->assertStringStartsWith('inline', (string) $apercu->headers->get('Content-Disposition'));
+        $this->assertCount(1, $vue['lignes']);
+        $this->assertContains('Agent 2', $vue['lignes'][0]);
+        $this->assertContains('agent2@crou.ci', $vue['lignes'][0]);
+        $this->assertSame('Statut : Inactifs', $vue['precisions']);
+        $this->assertCount(count($vue['entetes']), $vue['largeurs']);
+
+        $this->assertStringStartsWith('attachment', (string) $export(['telecharger' => 1])->headers->get('Content-Disposition'));
+        $this->assertCount(2, $vue['lignes']);
+
+        // Sans « utilisateurs.personal », ni e-mail ni téléphone dans le document.
+        $acteur = \Mockery::mock(User::class)->makePartial();
+        $acteur->shouldReceive('hasPermission')->with('utilisateurs.personal')->andReturn(false);
+        $this->actingAs($acteur, 'admin');
+        $export([]);
+        $this->assertNotContains('Adresse e-mail', $vue['entetes']);
+        $this->assertNotContains('agent1@crou.ci', array_merge(...$vue['lignes']));
+        $this->assertCount(count($vue['entetes']), $vue['largeurs']);
     }
 
     private function usersIndexPage(array $query): array

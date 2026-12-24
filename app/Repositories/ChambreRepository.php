@@ -47,7 +47,6 @@ class ChambreRepository implements ChambreRepositoryInterface
     }
     public function findById(string $code): ?Chambre
     {
-      //  dd($this->model->where('id_chambre', $code)->first());
         return $this->model->where('id_chambre', $code)->first();
     }
 

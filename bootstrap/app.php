@@ -4,7 +4,6 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Support\Facades\Route;
-use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\RedirectIfAdmin;
 use App\Http\Middleware\RedirectIfEdudiant;
 use App\Http\Middleware\RedirectIfAuthenticated;
@@ -42,7 +41,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->prepend(\App\Http\Middleware\HandleUserErrors::class);
-      $middleware->append(\App\Http\Middleware\Cors::class);
+        $middleware->append(\App\Http\Middleware\Cors::class);
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         $middleware->group('web',[
             \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
             \Illuminate\Session\Middleware\StartSession::class,
@@ -50,7 +50,6 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\VerifyCsrfToken::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
          //   \App\Http\Middleware\LanguageMiddleware::class,
-            \App\Http\Middleware\EnsureTokenIsValid::class,
             \App\Http\Middleware\EnforceSystemSecurity::class,
             \App\Http\Middleware\LogUserActivity::class,
             \App\Http\Middleware\HandleInertiaRequests::class,
@@ -62,7 +61,6 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\VerifyCsrfToken::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
          //   \App\Http\Middleware\LanguageMiddleware::class,
-            \App\Http\Middleware\EnsureTokenIsValid::class,
             \App\Http\Middleware\RedirectIfNotAdmin::class,
             \App\Http\Middleware\LogUserActivity::class,
         ]);
@@ -74,7 +72,6 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\VerifyCsrfToken::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
           //  \App\Http\Middleware\LanguageMiddleware::class,
-            \App\Http\Middleware\EnsureTokenIsValid::class,
             \App\Http\Middleware\RedirectIfNotEtudiant::class,
             \App\Http\Middleware\LogUserActivity::class,
           //  \App\Http\Middleware\CheckSubscription::class
@@ -84,7 +81,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.basic' => \Illuminate\Auth\Middleware\AuthenticateWithBasicAuth::class,
             'cache.headers' => \Illuminate\Http\Middleware\SetCacheHeaders::class,
             'can' => \Illuminate\Auth\Middleware\Authorize::class,
-            'auth' => Authenticate::class,
+            'auth' => \Illuminate\Auth\Middleware\Authenticate::class,
             'guest' => RedirectIfAuthenticated::class,
             'password.confirm' => \Illuminate\Auth\Middleware\RequirePassword::class,
             'signed' => \Illuminate\Routing\Middleware\ValidateSignature::class,

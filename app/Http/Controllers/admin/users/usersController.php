@@ -11,6 +11,8 @@ use App\Http\Services\UserService;
 use App\Models\User;
 use App\Services\AdminAccess;
 use App\Support\SimpleXlsx;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Response as HttpResponse;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
@@ -71,14 +73,61 @@ class usersController extends Controller
             'filters' => $filters,
             'showPersonal' => $personal,
             'createUrl' => $can['create'] ? route('admin.users.create') : null,
-            'exportUrl' => $access->allows($actor, 'admin.users.export') ? route('admin.users.export') : null,
+            // Mêmes filtres que la liste affichée ; un format sans droit n'est pas proposé.
+            'exports' => array_filter([
+                'excel' => $access->allows($actor, 'admin.users.export') ? route('admin.users.export', array_filter($filters, fn ($valeur) => $valeur !== '')) : null,
+                'pdf' => $access->allows($actor, 'admin.users.export_pdf') ? route('admin.users.export_pdf', array_filter($filters, fn ($valeur) => $valeur !== '')) : null,
+            ]) ?: null,
         ]);
     }
 
     // ─────────────────────────────────────────────
-    //  Export Excel (filtres de la liste en cours)
+    //  Exports Excel et PDF (filtres de la liste en cours)
     // ─────────────────────────────────────────────
     public function export(Request $request): BinaryFileResponse
+    {
+        [$headers, $rows] = $this->exportTable($request);
+
+        return SimpleXlsx::download('utilisateurs-'.now()->format('Y-m-d-His').'.xlsx', 'Utilisateurs', $headers, $rows);
+    }
+
+    /** Liste en PDF A4 paysage, affichée dans la fenêtre d'aperçu (enregistrée avec `?telecharger=1`). */
+    public function exportPdf(Request $request): HttpResponse
+    {
+        $filters = $this->filters($request);
+        [$headers, $rows, $personal] = $this->exportTable($request);
+
+        $lignes = [];
+        foreach ($rows as $row) {
+            $lignes[] = [count($lignes) + 1, ...$row];
+        }
+
+        $pdf = Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Liste des utilisateurs',
+            'precisions' => implode(' · ', array_filter([
+                $filters['search'] !== '' ? 'Recherche : '.$filters['search'] : null,
+                $filters['statut'] !== '' ? 'Statut : '.($filters['statut'] === 'active' ? 'Actifs' : 'Inactifs') : null,
+            ])),
+            'entetes' => ['N°', ...$headers],
+            'lignes' => $lignes,
+            'par_page' => 25,
+            'largeurs' => $personal ? [4, 18, 7, 10, 15, 21, 12, 5, 8] : [4, 30, 10, 16, 22, 8, 10],
+            'resume' => 'utilisateur(s)',
+            'vide' => 'Aucun utilisateur pour ces critères.',
+            'pied' => 'Document confidentiel à usage interne.',
+        ])->setPaper('a4', 'landscape');
+        $fichier = 'utilisateurs-'.now()->format('Y-m-d').'.pdf';
+
+        return ($request->boolean('telecharger') ? $pdf->download($fichier) : $pdf->stream($fichier))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * En-têtes et lignes communs aux exports Excel et PDF.
+     *
+     * @return array{0: list<string>, 1: \Generator<list<string>>, 2: bool} Le booléen indique si e-mail et téléphone sont inclus.
+     */
+    private function exportTable(Request $request): array
     {
         $filters = $this->filters($request);
         // Sans « utilisateurs.personal », e-mail et téléphone ne sont pas exportés (comme dans la liste).
@@ -101,10 +150,10 @@ class usersController extends Controller
             }
         })();
 
-        return SimpleXlsx::download('utilisateurs-'.now()->format('Y-m-d-His').'.xlsx', 'Utilisateurs', $headers, $rows);
+        return [$headers, $rows, $personal];
     }
 
-    /** Filtres de la liste (recherche, statut), partagés par la page et l'export. */
+    /** Filtres de la liste (recherche, statut), partagés par la page et les exports. */
     private function filters(Request $request): array
     {
         return [
@@ -283,195 +332,3 @@ class usersController extends Controller
 
 
 
-//namespace App\Http\Controllers\admin\users;
-//
-//use App\Http\Controllers\Controller;
-//use Illuminate\Http\Request;
-//use App\Models\User;
-//use App\Models\Genre;
-//use App\Models\Region;
-//use App\Models\TypeUtilisateur;
-//use App\Models\Role;
-//use App\Models\Ville;
-//use Illuminate\Support\Facades\Hash;
-//use Illuminate\Support\Str; // Ajouter cette ligne
-//use Illuminate\Support\Facades\Storage; // Ajouter cette ligne
-//
-//class usersController extends Controller
-//{
-//    public function index()
-//    {
-//        $user = User::with('type_utilisateur')->get();
-//        //dd($user);
-//        return view('admin.users.index',compact('user'));
-//    }
-//
-//    public function create(){
-//
-//        $genre = Genre::all();
-//        $region = Region::all();
-//        $typeUtilisateur = TypeUtilisateur::all();
-//        $role =  Role::all();
-//
-//        return view('admin.users.create',compact('genre','region','typeUtilisateur','role'));
-//    }
-//
-//    public function edit($id_user){
-//        $genre = Genre::all();
-//        $region = Region::all();
-//        $typeUtilisateur = TypeUtilisateur::all();
-//        $user = User::where('id_user', $id_user)->firstOrFail();
-//        $ville = Ville::where('region_id', $user->region_id)->get();
-//        $role =  Role::all();
-//
-//        return view('admin.users.edit',compact('genre','region','typeUtilisateur','role','user','ville'));
-//    }
-//
-//    public function store(Request $request)
-//    {
-//      //  dd('$validated');
-//
-//        try {
-//            $validated = $request->validate([
-//                'name' => 'required',
-//                'genre_id' => 'required',
-//                'matricule' => 'sometimes',
-//                'telephone_principal' => 'required',
-//                'telephone_secondaire' => 'sometimes',
-//                'email' => 'required|email|unique:users,email',
-//                'email_secondaire' => 'sometimes',
-//                'region_id' => 'sometimes',
-//                'ville_id' => 'sometimes',
-//                'adresse' => 'required',
-//                'nationalite' => 'required',
-//                'dateNaiss' => 'sometimes',
-//                'lieuNaiss' => 'sometimes',
-//                'numcni' => 'required',
-//                'datecni' => 'sometimes',
-//                'type_utilisateur_id' => 'required',
-//                'role_id' => 'required',
-//                'password' => 'required|min:6|confirmed',
-//                'photo' => 'sometimes|image|mimes:jpeg,png,jpg,gif|max:2048',
-//            ]);
-//
-//        //    dd($validated);
-//
-//            // Gestion photo
-//            $photoPath = null;
-//            if ($request->hasFile('photo')) {
-//                $photoPath = $request->file('photo')->store('users', 'public');
-//            }
-//
-//            User::create([
-//                'name' => $validated['name'],
-//                'genre_id' => $validated['genre_id'],
-//                'matricule' => $validated['matricule'] ?? null,
-//                'telephone_principal' => $validated['telephone_principal'],
-//                'telephone_secondaire' => $validated['telephone_secondaire'] ?? null,
-//                'email' => $validated['email'],
-//                'email_secondaire' => $validated['email_secondaire'] ?? null,
-//                'region_id' => $validated['region_id'] ?? null,
-//                'ville_id' => $validated['ville_id'] ?? null,
-//                'adresse' => $validated['adresse'],
-//                'nationalite' => $validated['nationalite'],
-//                'date_naissance' => $validated['dateNaiss'] ?? null,
-//                'lieu_naissance' => $validated['lieuNaiss'] ?? null,
-//                'cin' => $validated['numcni'],
-//                'date_delivrance_cin' => $validated['datecni'] ?? null,
-//                'type_utilisateur_id' => $validated['type_utilisateur_id'],
-//                'role_id' => $validated['role_id'],
-//                'password' => Hash::make($validated['password']),
-//                'photo' => $photoPath,
-//                'date_inscription' => now(),
-//                'statut' => 'active',
-//                'created_by' => getInfoAdmin()->users->code,
-//                'remember_token' => Str::random(60),
-//            ]);
-//
-//            return redirect()->route('admin.users.index')->with('success', 'Utilisateur créé avec succès !');
-//        }catch (\Exception $exception){
-//            dd($exception->getMessage());
-//        }
-//
-//
-//    }
-//
-//    // 🔹 Mise à jour utilisateur
-//    public function update(Request $request, $id_user)
-//    {
-//        $user = User::where('id_user', $id_user)->firstOrFail();
-//        try {
-//        $validated = $request->validate([
-//            'name' => 'required',
-//            'genre_id' => 'required',
-//            'matricule' => 'sometimes',
-//            'telephone_principal' => 'required',
-//            'telephone_secondaire' => 'nullable',
-//            'email' => 'required|email|unique:users,email,' . $user->id_user . ',id_user',
-//            'email_secondaire' => 'nullable|email',
-//            'region_id' => 'sometimes',
-//            'ville_id' => 'sometimes',
-//            'adresse' => 'required',
-//            'nationalite' => 'required',
-//            'dateNaiss' => 'nullable|date',
-//            'lieuNaiss' => 'sometimes',
-//            'numcni' => 'required',
-//            'datecni' => 'nullable|date',
-//            'type_utilisateur_id' => 'required',
-//            'role_id' => 'required',
-//            'photo' => 'sometimes|image|mimes:jpeg,png,jpg,gif|max:2048',
-//        ]);
-//
-//
-//
-//        // Gestion photo
-//        if ($request->hasFile('photo')) {
-//            if ($user->photo && Storage::disk('public')->exists($user->photo)) {
-//                Storage::disk('public')->delete($user->photo);
-//            }
-//            $user->photo = $request->file('photo')->store('users', 'public');
-//        }
-//
-//        $user->update([
-//            'name' => $validated['name'],
-//            'genre_id' => $validated['genre_id'],
-//            'matricule' => $validated['matricule'] ?? null,
-//            'telephone_principal' => $validated['telephone_principal'],
-//            'telephone_secondaire' => $validated['telephone_secondaire'] ?? null,
-//            'email' => $validated['email'],
-//            'email_secondaire' => $validated['email_secondaire'] ?? null,
-//            'region_id' => $validated['region_id'] ?? null,
-//            'ville_id' => $validated['ville_id'] ?? null,
-//            'adresse' => $validated['adresse'],
-//            'nationalite' => $validated['nationalite'],
-//            'date_naissance' => $validated['dateNaiss'] ?? null,
-//            'lieu_naissance' => $validated['lieuNaiss'] ?? null,
-//            'cin' => $validated['numcni'],
-//            'date_delivrance_cin' => $validated['datecni'] ?? null,
-//            'type_utilisateur_id' => $validated['type_utilisateur_id'],
-//            'role_id' => $validated['role_id'],
-//            'updated_by' => auth()->id(),
-//            'photo' => $user->photo,
-//        ]);
-//
-//        return redirect()->route('admin.users.index')->with('success', 'Utilisateur modifié avec succès !');
-//        }catch (\Exception $exception){
-//            dd($exception->getMessage());
-//        }
-//    }
-//
-//    // 🔹 Suppression utilisateur
-//    public function destroy($id_user)
-//    {
-//        $user = User::where('id_user', $id_user)->firstOrFail();
-//
-//        // Supprimer la photo si elle existe
-//        if ($user->photo && Storage::disk('public')->exists($user->photo)) {
-//            Storage::disk('public')->delete($user->photo);
-//        }
-//
-//        $user->delete();
-//
-//        return redirect()->route('admin.users.index')->with('success', 'Utilisateur supprimé avec succès !');
-//    }
-//}

@@ -88,10 +88,8 @@ class EtudiantRepository implements EtudiantRepositoryInterface
 
     public function update(string $id, array $data): Etudiant
     {
-      // dd($data,'cxzvhjkfdhxlcvmn ');
         return DB::transaction(function () use ($id, $data) {
             $etudiant = Etudiant::where('id_etudiant',$id)->first();
-            //$data['updated_by'] = auth()->id();
             $etudiant->update($data);
             return $etudiant->fresh();
         });
@@ -144,12 +142,10 @@ class EtudiantRepository implements EtudiantRepositoryInterface
                 $query->where('statut_inscription', 'annuler');
                 break;
             default:
-                //dd($query->get());
                 $query->where('statut_inscription', 'residents');
                 break;
 
         }
-            //dd($query->get());
         return $query->get();
     }
 
@@ -247,6 +243,76 @@ class EtudiantRepository implements EtudiantRepositoryInterface
             ))
             ->orderByDesc('date_inscription')->orderByDesc('id_etudiant')
             ->paginate($parPage)->withQueryString();
+    }
+
+    /**
+     * Étudiants de « Résidents & contrats » (liste et exports), dans l'ordre de `getAdmissionsPage`.
+     * `$criteres` : cité (`cite`) et bâtiment (`batiment`) de la chambre affichée (dernière affectation confirmée), sexe
+     * (`genre`, identifiant de `genre`), filière (`filiere`) et niveau actuel (`niveau`) de la dernière demande.
+     */
+    public function requeteResidents(string $etat, ?string $campagneId = null, string $recherche = '', array $criteres = []): Builder
+    {
+        $recherche = trim($recherche);
+        $critere = fn (string $cle): string => (string) ($criteres[$cle] ?? '');
+
+        return Etudiant::with(['derniereDemande', 'civilite'])->withCount('demandes')
+            ->whereIn(DB::raw('LOWER(statut_inscription)'), $this->statutsAdmissions($etat))
+            ->when($campagneId !== null && $campagneId !== '', fn ($query) => $this->filtrerCampagne($query, $etat, $campagneId))
+            ->when($recherche !== '', function ($query) use ($recherche) {
+                $motif = $this->motifRecherche($recherche);
+                $query->where(fn ($q) => $this->rechercherEtudiant($q, $motif)
+                    ->orWhereHas('demandes', fn ($d) => $d->where('numero_demande', 'like', $motif)));
+            })
+            ->when($critere('genre') !== '', fn ($query) => $query->where('genre_id', $critere('genre')))
+            ->when($critere('filiere') !== '', fn ($query) => $query->whereHas('derniereDemande', fn ($d) => $d->where('filiere_code', $critere('filiere'))))
+            ->when($critere('niveau') !== '', fn ($query) => $query->whereHas('derniereDemande', fn ($d) => $d->where('niveau_etude_actuel_code', $critere('niveau'))))
+            ->when($critere('cite') !== '' || $critere('batiment') !== '', fn ($query) => $query->whereHas('assignationsChambre', fn ($a) => $a
+                ->where('assignation_chambres.statut', 'confirmee')
+                ->whereNotExists(fn ($recente) => $recente->from('assignation_chambres as plus_recente')
+                    ->whereColumn('plus_recente.etudiant_id', 'assignation_chambres.etudiant_id')
+                    ->where('plus_recente.statut', 'confirmee')
+                    ->whereColumn('plus_recente.created_at', '>', 'assignation_chambres.created_at'))
+                ->whereHas('chambre', fn ($c) => $c
+                    ->when($critere('cite') !== '', fn ($q) => $q->where('cite_id', $critere('cite')))
+                    ->when($critere('batiment') !== '', fn ($q) => $q->where('batiment_id', $critere('batiment'))))))
+            ->orderByDesc('date_inscription')->orderByDesc('id_etudiant');
+    }
+
+    /**
+     * Choix des filtres de « Résidents & contrats » : seules les valeurs présentes dans la liste (statut et campagne) sont
+     * proposées ; les bâtiments suivent la cité choisie (ou l'unique cité). Cités et bâtiments : résidents logés seulement.
+     *
+     * @return array<string, list<array{id: string, name: string}>>
+     */
+    public function optionsResidents(string $etat, ?string $campagneId = null, string $cite = ''): array
+    {
+        $etudiants = fn () => $this->requeteResidents($etat, $campagneId)->setEagerLoads([])->reorder()->select('id_etudiant');
+        $options = fn ($noms) => collect($noms)->map(fn ($nom, $id) => ['id' => (string) $id, 'name' => (string) ($nom ?: $id)])->values()->all();
+
+        $cites = $batiments = [];
+        if ($etat === 'residents') {
+            $chambres = \App\Models\Chambre::query()
+                ->whereIn('id_chambre', \App\Models\AssignationChambre::query()->where('statut', 'confirmee')->whereIn('etudiant_id', $etudiants())->select('chambre_id'))
+                ->distinct()->get(['cite_id', 'batiment_id']);
+            $cites = $options(\App\Models\Cite::query()->whereKey($chambres->pluck('cite_id')->filter()->unique()->values()->all())->orderBy('name')->pluck('name', 'id_cite'));
+            $cite = count($cites) === 1 ? $cites[0]['id'] : $cite;
+            $batiments = $cite === '' ? [] : $options(\App\Models\Batiment::query()
+                ->whereKey($chambres->where('cite_id', $cite)->pluck('batiment_id')->filter()->unique()->values()->all())->orderBy('name')->pluck('name', 'id_batiment'));
+        }
+
+        // Filière et niveau de la dernière demande, comme le filtre.
+        $demandes = Etudiant::query()->whereIn('id_etudiant', $etudiants())->with('derniereDemande')->get(['id_etudiant'])->pluck('derniereDemande')->filter();
+        $codes = fn (string $colonne) => $demandes->pluck($colonne)->filter()->unique()->values()->all();
+        $filieres = $codes('filiere_code');
+        $niveaux = $codes('niveau_etude_actuel_code');
+
+        return [
+            'cites' => $cites,
+            'batiments' => $batiments,
+            'genres' => $options(DB::table('genre')->orderBy('id')->pluck('name', 'id')),
+            'filieres' => $filieres === [] ? [] : $options(\App\Models\Filiere::query()->whereKey($filieres)->orderBy('name')->pluck('name', 'id_filiere')),
+            'niveaux' => $niveaux === [] ? [] : $options(\App\Models\NiveauEtude::query()->whereKey($niveaux)->ordonnes()->pluck('name', 'id_niveau_etude')),
+        ];
     }
 
     private function motifRecherche(string $recherche): string
@@ -418,7 +484,6 @@ class EtudiantRepository implements EtudiantRepositoryInterface
     $totalRegles   = count($reglesEligibilite);
     $conformeCount = collect($reglesEligibilite)->where('ok', true)->count();
     $scoreGlobal   = $totalRegles > 0 ? round(($conformeCount / $totalRegles) * 100) : 0;
-//dd($regles, $reglesEligibilite, $totalRegles, $conformeCount, $scoreGlobal);
     return [
         'regles'            => $regles,           // liste complète, documents inclus, pour affichage
         'score_global'      => $scoreGlobal,

@@ -53,9 +53,9 @@ use App\Http\Controllers\admin\ActivityLogController;
 
 // « /admin » seul redirige vers la page de choix de connexion (routes/web.php).
 Route::get('/connexion',[AuthController::class,'index'])->name('login');
-Route::post('/login',[AuthController::class,'login'])->name('post.login');
+Route::post('/login',[AuthController::class,'login'])->middleware('throttle:60,1')->name('post.login');
 Route::get('/verification-2fa',[AuthController::class,'twoFactorForm'])->name('two-factor.form');
-Route::post('/verification-2fa',[AuthController::class,'twoFactorVerify'])->name('two-factor.verify');
+Route::post('/verification-2fa',[AuthController::class,'twoFactorVerify'])->middleware('throttle:20,1')->name('two-factor.verify');
 Route::get('/mot-passe-oublie',[AuthController::class,'forgot'])->name('forgot');
 
 
@@ -97,58 +97,15 @@ Route::middleware(['admin'])->group(function () {
             Route::get('/dashboard', 'index')->name('index');
             Route::get('/dashboard/hebergement', 'index')->name('hebergement');
             Route::get('/dashboard/restauration', 'restauration')->name('restauration');
-            Route::get('/dashboard/bourses', 'bourses')->name('bourses');
-            Route::get('/dashboard/vie-etudiante', 'vieEtudiante')->name('vie_etudiante');
-            Route::get('/dashboard/finances', 'finances')->name('finances');
         });
 
 
-//    Route::get('/documentation-api', function () {
-//        return view('admin/documentation/doc');
-//    })->name('welcome');
 
     Route::get('/documentation-api', [App\Http\Controllers\DocumentationController::class, 'index'])
         ->name('welcome');
 
 
 
-//    Route::get('/gestion-hebergement', function () {
-//        return view('admin.hebergement.index');
-//    })->name('hebergement.index');;
-
-//    Route::prefix('gestion-hebergement/parc-immobilier')
-//        ->name('hebergement.parc-immobilier.')
-//        ->controller(ParcImmobilierController::class)
-//        ->group(function () {
-//
-//            Route::get('/', 'index')->name('index');
-//            Route::get('/create', 'create')->name('create');
-//            Route::post('/storeCampus', 'storeCampus')->name('storeCampus');
-//            Route::post('/storeCite', 'storeCite')->name('storeCite');
-//            Route::post('/storeBatiment', 'storeBatiment')->name('storeBatiment');
-//            Route::post('/storeChambre', 'storeChambre')->name('storeChambre');
-//
-//
-//            Route::put('/updateCampus', 'updateCampus')->name('updateCampus');
-//            Route::put('/updateCite', 'storeCite')->name('updateCite');
-//            Route::put('/updateBatiment', 'storeBatiment')->name('updateBatiment');
-//
-//
-//            Route::delete('/destroy/{type}/{code}', 'destroy')
-//                ->name('destroy')
-//                ->where('type', 'campus|cite|batiment|chambre');
-//
-//
-//            Route::get('/chambres/batiment', 'getChambresByBatiment')->name('getChambresByBatiment');
-//
-//            Route::put('/update-chambre', 'updateChambre')->name('updateChambre');
-//
-//            Route::put('/update-multiple-chambres', 'updateMultipleChambres')->name('updateMultipleChambres');
-//
-//            Route::get('/chambres-by-niveau', 'getChambresByNiveau')->name('getChambresByNiveau');
-//
-//            Route::post('/quick-create-chambre', 'quickCreateChambre')->name('quickCreateChambre');
-//        });
 
     Route::prefix('gestion-hebergement/parc-immobilier')
         ->name('hebergement.parc-immobilier.')
@@ -188,7 +145,6 @@ Route::middleware(['admin'])->group(function () {
             // ─────────────────────────────────────────────
             // CHAMBRE
             // ─────────────────────────────────────────────
-            Route::post('/storeChambre', 'storeChambre')->name('storeChambre');
             Route::put('/update-chambre', 'updateChambre')->name('updateChambre');
             Route::put('/massCreateChambres', 'massCreateChambres')->name('massCreateChambres');
             Route::put('/update-multiple-chambres', 'updateMultipleChambres')->name('updateMultipleChambres');
@@ -214,19 +170,6 @@ Route::middleware(['admin'])->group(function () {
             Route::get('/chambres/batiment', 'getChambresByBatiment')->name('getChambresByBatiment');
             Route::get('/chambres-by-niveau', 'getChambresByNiveau')->name('getChambresByNiveau');
 
-            // ─────────────────────────────────────────────
-            // NOUVELLES ROUTES — Types d'occupation autorisés
-            // ─────────────────────────────────────────────
-
-            // Retourne les types d'occupation autorisés pour les bâtiments d'une cité
-            // GET /gestion-hebergement/parc-immobilier/ajax/allowed-batiment-types?cite_code=XXX
-            Route::get('/ajax/allowed-batiment-types', 'getAllowedBatimentTypes')
-                ->name('getAllowedBatimentTypes');
-
-            // Retourne les types d'occupation autorisés pour les chambres d'un bâtiment
-            // GET /gestion-hebergement/parc-immobilier/ajax/allowed-chambre-types?batiment_code=XXX
-            Route::get('/ajax/allowed-chambre-types', 'getAllowedChambreTypes')
-                ->name('getAllowedChambreTypes');
         });
 
     Route::prefix('gestion-hebergement/equipements/affectations')->name('hebergement.equipements.affectations.')
@@ -459,7 +402,6 @@ Route::middleware(['admin'])->group(function () {
             Route::get('/', 'index')->name('index');
             Route::post('/store', 'store')->name('store');
             Route::get('{id}',  'show')->name('show');
-            Route::get('{id}/edit',  'edit')->name('edit');
             Route::get('{id}/piece-jointe/{index}', 'pieceJointe')->whereNumber('index')->name('piece-jointe');
             // PUT : l'écran envoie la modification avec `_method=PUT` (l'ancienne route GET la rendait impossible).
             Route::put('{id}', 'update')->name('update');
@@ -560,6 +502,8 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
 
             Route::get('/liste/{etat?}', 'liste')->name('admission');
+            Route::get('/export/{etat}/{format}', 'export')
+                ->whereIn('etat', ['admis_a_loger', 'residents'])->whereIn('format', ['excel', 'pdf'])->name('export');
             Route::get('/commission/pv/{pv}/pdf', [CampagnesAdmissionController::class, 'pdfPvCommission'])
                 ->whereNumber('pv')->name('commission_pv_pdf');
             Route::put('/etudiants/{etudiant}', 'updateEtudiant')->name('update_etudiant');
@@ -630,24 +574,18 @@ Route::middleware(['admin'])->group(function () {
                 ->controller(TypeCiteController::class)
                 ->group(function () {
                     Route::get('/', 'index')->name('index');
-                    Route::get('/create', 'create')->name('create');
                     Route::post('/', 'store')->name('store');
-                    Route::get('/{id}/edit', 'edit')->name('edit');
                     Route::put('/{id}', 'update')->name('update');
                     Route::delete('/{id}', 'destroy')->name('destroy');
-                    Route::patch('/{id}/toggle-status', 'toggleStatus')->name('toggle-status');
                 });
             // ROUTE TYPE EQUIPEMENT
             Route::prefix('type-equipement')->name('type-equipement.')
                 ->controller(TypeEquipementController::class)
                 ->group(function () {
                     Route::get('/', 'index')->name('index');
-                    Route::get('/create', 'create')->name('create');
                     Route::post('/', 'store')->name('store');
-                    Route::get('/{id}/edit', 'edit')->name('edit');
                     Route::put('/{id}', 'update')->name('update');
                     Route::delete('/{id}', 'destroy')->name('destroy');
-                    Route::patch('/{id}/toggle-status', 'toggleStatus')->name('toggle-status');
                 });
             // ROUTE TYPE CHAMBRE
             Route::prefix('type-chambre')->name('type-chambre.')
@@ -662,12 +600,9 @@ Route::middleware(['admin'])->group(function () {
                     Route::post('/categories-equipements', 'storeCategorie')->name('categories.store');
                     Route::put('/categories-equipements/{categorie}', 'updateCategorie')->name('categories.update');
                     Route::delete('/categories-equipements/{categorie}', 'destroyCategorie')->name('categories.destroy');
-                    Route::get('/create', 'create')->name('create');
                     Route::post('/', 'store')->name('store');
-                    Route::get('/{id}/edit', 'edit')->name('edit');
                     Route::put('/{id}', 'update')->name('update');
                     Route::delete('/{id}', 'destroy')->name('destroy');
-                    Route::patch('/{id}/toggle-status', 'toggleStatus')->name('toggle-status');
                 });
             // ROUTE TYPE PAIEMENT (types proposés dans « Nouveau paiement »)
             Route::prefix('type-paiement')->name('type-paiement.')
@@ -724,25 +659,17 @@ Route::middleware(['admin'])->group(function () {
     Route::prefix('utilisateur')->name('users.')->controller(usersController::class)->group(function () {
         Route::get('/liste',           'index')  ->name('index');
         Route::get('/export',          'export') ->name('export');
+        Route::get('/export/pdf',      'exportPdf')->name('export_pdf');
         Route::get('/create',          'create') ->name('create');
         Route::post('/store',          'store')  ->name('store');
         Route::get('/{id_user}',       'show')   ->name('show');
         Route::get('/edit/{id_user}',  'edit')   ->name('edit');
         Route::put('/update/{id_user}','update') ->name('update');
         Route::put('/status/{id_user}', 'status')->name('status');
-        Route::put('/status/{id_user}', 'status')->name('status');
         Route::delete('/delete/{id_user}', 'destroy')->name('delete');
     });
 
 
-//    Route::prefix('utilisateur')->name('users.')->controller(usersController::class)->group(function () {
-//        Route::get('/liste', 'index')->name('index');
-//        Route::get('/create', 'create')->name('create');
-//        Route::get('/edit/{id_user}', 'edit')->name('edit');
-//        Route::post('/store', 'store')->name('store');
-//        Route::put('/update/{id_user}', 'update')->name('update');
-//        Route::delete('/delete/{id_user}', 'destroy')->name('delete');
-//    });
 
 
     Route::prefix('parametrage')->name('parametrage.')

@@ -97,7 +97,6 @@ class ConfigAppRepository implements ConfigAppRepositoryInterface
 
     public function updatePaiements(array $data): ConfigApp
     {
-        //dd($data);
             return $this->updateSection(self::FIELDS_PAIEMENTS, $data);
     }
 

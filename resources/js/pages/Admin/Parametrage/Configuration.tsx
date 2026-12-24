@@ -582,7 +582,7 @@ function FormulaireProfil({ valeurs, url }: { valeurs: Props['profil']; url: str
                         control={control}
                         name="logo"
                         render={({ field }) => (
-                            <Field id="cfg-logo" label="Logo principal" error={errors.logo?.message} hint="PNG, JPG, SVG ou WEBP, 2 Mo au maximum (512 × 512 px recommandé).">
+                            <Field id="cfg-logo" label="Logo principal" error={errors.logo?.message} hint="PNG, JPG ou WEBP, 2 Mo au maximum (512 × 512 px recommandé).">
                                 <FileDrop
                                     id="cfg-logo"
                                     file={field.value}
@@ -590,7 +590,7 @@ function FormulaireProfil({ valeurs, url }: { valeurs: Props['profil']; url: str
                                         field.onChange(fichier);
                                         void trigger('logo');
                                     }}
-                                    accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                                    accept="image/png,image/jpeg,image/webp"
                                     title="Choisir un logo"
                                     hint={valeurs.logo ? 'Le logo actuel est conservé si vous n’en choisissez pas.' : 'Aucun logo enregistré : le logo par défaut est utilisé.'}
                                     currentUrl={valeurs.logo}

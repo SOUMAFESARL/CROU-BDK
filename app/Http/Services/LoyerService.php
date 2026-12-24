@@ -406,10 +406,6 @@ public function estEnRetard(Loyer $loyer)
  * Format: 10 du mois de facturation à 23:59:59
  * Exemple: Mois 7, Année 2026 -> 2026-07-10 23:59:59
  */
-// private function calculerDateLimitePaiement($moisFacturation, $anneeFacturation)
-// {
-//     return Carbon::create($anneeFacturation, $moisFacturation, 10, 23, 59, 59);
-// }
 
 /**
  * Calcule le mois et l'année de facturation
@@ -742,7 +738,6 @@ public function getNombreLoyersEnRetard(): int
                 'alerte' => $item->alerte,
             ];
         });
-        // Supprimer ->toArray()
     }
 
 public function getQuery()

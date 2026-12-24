@@ -5,6 +5,12 @@
 
     RewriteEngine On
 
+    # Fichiers cachés et scripts autres que le contrôleur frontal : jamais servis ni exécutés.
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+    RewriteCond %{REQUEST_URI} !(^|/)index\.php$ [OR]
+    RewriteCond %{REQUEST_URI} (^|/)(admin|storage|files)/
+    RewriteRule \.(php\d*|phtml|phar|pht|cgi|pl)$ - [F,NC,L]
+
     
 php_value post_max_size 100M
 php_value upload_max_filesize 100M

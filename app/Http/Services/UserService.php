@@ -54,7 +54,6 @@ class UserService
         $payload['remember_token']   = Str::random(60);
 
         if ($photo) {
-           // $payload['photo'] = $this->storePhoto($photo);
             $payload['photo'] = upload('users',  'png', $data, 'photo');
         }
 
@@ -79,9 +78,6 @@ class UserService
 
         // Gestion photo
         if ($photo) {
-            //$this->deleteOldPhoto($user->photo);
-
-          //  $payload['photo'] = $this->storePhoto($photo);
             $payload['photo'] = update( 'users', $user->photo, 'png', $data, 'photo');
         }
 
@@ -91,7 +87,6 @@ class UserService
     public function deleteUser(string $id): bool
     {
         $user = $this->userRepository->findById($id);
-       // $this->deleteOldPhoto($user->photo);
         delete( 'users', $user->photo);
         return $this->userRepository->delete($id);
     }

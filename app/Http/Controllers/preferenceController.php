@@ -18,10 +18,8 @@ class preferenceController extends Controller
         $city = Ville::where('region_id',$request->parent_id)->get();
 
         $sql = '<option style="color: black" value=""  selected>---Sélectionnez une ville---</option>';
-      //  $sql ='';
         foreach ($city as $row) {
            $sql .= '<option style="color: black" value="' . $row->id . '"  >' . $row->name .'</option>';
-           //  $sql.=' <option value="' . $row->id . '  "> ' . $row->name .'</option>';
         }
 
         return response()->json([
@@ -37,7 +35,6 @@ class preferenceController extends Controller
         $sql = '<option style="color: black" value=""  selected>---Sélectionnez une cite---</option>';
         foreach ($city as $row) {
             $sql .= '<option style="color: black" value="' . $row->id_cite . '"  >' . $row->name .'</option>';
-            // $sql.=' <option value="' . $row->nom_marque .' "></option>';
         }
 
         return response()->json([

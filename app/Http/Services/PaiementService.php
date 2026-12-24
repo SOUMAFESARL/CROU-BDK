@@ -38,60 +38,6 @@ class PaiementService
     /**
      * Récupérer les KPIs pour le tableau de bord
      */
-    // public function getKPIs(): array
-    // {
-    //     $totalEncaissement = $this->paiementRepository->getTotalEncaissementMois();
-    //     $tauxRecouvrement = $this->paiementRepository->getTauxRecouvrement();
-    //     $impayes = $this->paiementRepository->getImpayes();
-    //     $tauxImpayes = $this->paiementRepository->getTauxImpayes();
-    //     $nombrePaiements = $this->paiementRepository->getNombrePaiementsMois();
-    //     $loyerMoyen = $this->paiementRepository->getLoyerMoyen();
-
-    //     return [
-    //         [
-    //             'label' => 'Total encaissé',
-    //             'value' => number_format($totalEncaissement, 0, ',', ' ') . ' FCFA',
-    //             'trend' => '▲ +8% vs mois dernier',
-    //             'trend_class' => 'up',
-    //             'type' => 'success',
-    //         ],
-    //         [
-    //             'label' => 'Taux de recouvrement',
-    //             'value' => $tauxRecouvrement . '%',
-    //             'trend' => '● stable',
-    //             'trend_class' => 'stable',
-    //             'type' => 'info',
-    //         ],
-    //         [
-    //             'label' => 'Impayés',
-    //             'value' => number_format($impayes, 0, ',', ' ') . ' FCFA',
-    //             'trend' => '▲ +1,2%',
-    //             'trend_class' => 'danger',
-    //             'type' => 'danger',
-    //         ],
-    //         [
-    //             'label' => "Taux d'impayés",
-    //             'value' => $tauxImpayes . '%',
-    //             'trend' => 'Objectif <5%',
-    //             'trend_class' => 'warning',
-    //             'type' => 'warning',
-    //         ],
-    //         [
-    //             'label' => 'Nombre de paiements',
-    //             'value' => $nombrePaiements,
-    //             'trend' => '▲ +12%',
-    //             'trend_class' => 'up',
-    //             'type' => 'purple',
-    //         ],
-    //         [
-    //             'label' => 'Loyer moyen',
-    //             'value' => number_format($loyerMoyen, 0, ',', ' ') . ' FCFA',
-    //             'trend' => '● stable',
-    //             'trend_class' => 'stable',
-    //             'type' => '',
-    //         ],
-    //     ];
-    // }
 
     /**
      * Récupérer les statistiques par résidence
@@ -188,16 +134,11 @@ public function creerPaiement(array $data): Paiement
             'justificatif' => $data['justificatif'] ?? null,
             'valide_par' => $data['valide_par'] ?? null,
             'transaction_id' => $data['transaction_id'] ?? null,
-          //  'created_by' => $data['created_by'] ?? (auth()->id() ?? 'system'),
         ] + $this->encaissement($data);
         
         // 6. Enregistrer le paiement principal
         $paiement = $this->paiementRepository->create($paiementData);
 
-        // if($paiement && empty($paiement->mois)){
-        //     $this->paiementRepository->delete($paiement->id_paiement); 
-        // }
-        // Supprimer le paiement principal pour éviter les doublons
        
         // 7. Appliquer le paiement sur les arriérés
         $moisPayesArrieres = [];
@@ -778,7 +719,6 @@ protected function creerLoyerMoisFutur(object $loyerTemplate, int $mois, int $an
                     $solde,
                     now()->format('Y-m-d H:i:s')
                 );
-               //  dd($loyer->id_loyer,$solde);
                 $montantRestant -= $solde;
             } else {
                 // Payer partiellement ce loyer

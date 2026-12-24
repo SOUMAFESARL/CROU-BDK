@@ -240,16 +240,13 @@ class Chambre extends Model
             $campagne = $campagneId; // ou 'uuid' selon votre colonne
         }
 
-       // dd($campagne);
 
         if (!$campagne) {
             return $query->whereRaw('1 = 0');
         }
 
-//dd($campagne->residencesCampagne()->pluck('code_cite'));
         $citesCampagne = $campagne->residencesCampagne()->pluck('cite_id');
 
-        //dd($citesCampagne,'je suis dans le model');
         return $query
             ->whereIn('cite_id', $citesCampagne)
             ->whereNotNull('numero_chambre')

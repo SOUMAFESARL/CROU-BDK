@@ -86,9 +86,6 @@ class OrdreTravailService implements OrdreTravailServiceInterface
 
             $ordre = $this->repository->create($data);
 
-//            if (isset($data['pieces']) && is_array($data['pieces'])) {
-//                $this->attachPieces($ordre, $data['pieces']);
-//            }
 
             DB::commit();
             return $ordre->fresh();

@@ -69,8 +69,6 @@ class CampusRepository implements CampusRepositoryInterface
      */
     public function create(array $data): Campus
     {
-      //  dd($data,'desnbdshjkz');
-      //  $data['created_by'] = Auth::id();
         if ($data['latitude']) {
             $data['latitude'] = (float) $data['latitude'];
         }
@@ -78,7 +76,6 @@ class CampusRepository implements CampusRepositoryInterface
             $data['longitude'] = (float) $data['longitude'];
         }
         $campus = $this->model->create($data);
-      //  dd($data,'desnbdshjkz');
         return $campus->fresh(['region', 'ville', 'directeur']);
     }
 
@@ -88,12 +85,10 @@ class CampusRepository implements CampusRepositoryInterface
     public function update(string $id, array $data): Campus
     {
         $campus = $this->getByCode($id);
-//dd($campus);
         if (!$campus) {
             throw new \Exception("Campus non trouvé");
         }
 
-       // $data['updated_by'] = Auth::id();
         if ($data['latitude']) {
             $data['latitude'] = (float) $data['latitude'];
         }

@@ -129,8 +129,6 @@ class EtatDesLieuxRepository implements EtatDesLieuxRepositoryInterface
                         'observation'   => $el['observation'] ?? null,
                         'photo'         => $el['photo'] ?? null,
                         'ordre'         => $el['ordre'] ?? ($eOrdre + 1),
-                    //    'created_by'    => $userId,
-                      //  'updated_by'    => $userId,
                     ]);
                 }
 

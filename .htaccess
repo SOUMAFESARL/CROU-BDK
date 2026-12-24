@@ -1,9 +1,26 @@
+# Fichiers sensibles : jamais servis, où qu'ils se trouvent (.env, sauvegardes SQL, journaux…).
+<FilesMatch "(^\.|\.(sql|sqlite3?|env|log|bak|old|lock|sh|py|zip|tar|gz)$)">
+    Require all denied
+</FilesMatch>
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes
     </IfModule>
 
     RewriteEngine On
+
+    # Hébergement mutualisé : la racine web est la racine du projet. Le code, la configuration, les dépendances et les
+    # fichiers privés ne doivent pas être accessibles ; seuls public/, admin/ et storage/app/public/ sont servis.
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+    RewriteRule ^(app|bootstrap|config|database|docs|lang|node_modules|resources|routes|scripts|tests|vendor)(/|$) - [F,NC,L]
+    RewriteRule ^storage/(framework|logs)(/|$) - [F,NC,L]
+    RewriteRule ^storage/app/(?!public/) - [F,NC,L]
+    RewriteRule ^(artisan|composer\.json|package(-lock)?\.json|components\.json|tsconfig\.json|phpunit\.xml|vite\.config\.js|[^/]+\.md)$ - [F,NC,L]
+    # Seul le contrôleur frontal est exécutable : un script déposé avec un fichier envoyé ne l'est jamais.
+    RewriteCond %{REQUEST_URI} !(^|/)index\.php$ [OR]
+    RewriteCond %{REQUEST_URI} (^|/)(admin|storage|public/admin|public/files|public/storage)/
+    RewriteRule \.(php\d*|phtml|phar|pht|cgi|pl)$ - [F,NC,L]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .

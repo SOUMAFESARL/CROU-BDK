@@ -56,15 +56,12 @@ class DemandeRepository implements DemandeRepositoryInterface
             if (filled($datas['type_bac'] ?? null)) {
                 $data['type_bac'] = (string) $datas['type_bac'];
             }
-            //dd( $data);
-           // dd($datas);
 
             $demande = new DemandeEtudiant($data);
             $demande->workflowDraft = !empty($datas['save_as_draft']);
             $demande->save();
 
 
-//dd($demande);
             DB::commit();
 
 
@@ -109,7 +106,6 @@ class DemandeRepository implements DemandeRepositoryInterface
 
     public function find(string $id): ?DemandeEtudiant
     {
-      //  dd(DemandeEtudiant::where('id_demande',$id)->first());
         return DemandeEtudiant::where('id_demande',$id)->first();
     }
 

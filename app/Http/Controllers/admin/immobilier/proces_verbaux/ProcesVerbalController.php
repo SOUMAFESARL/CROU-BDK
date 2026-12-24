@@ -48,7 +48,7 @@ class ProcesVerbalController extends Controller
             'exports' => $vue === 'liste' && $this->access->allows($admin, self::ROUTE.'export')
                 ? collect(['excel', 'pdf'])->mapWithKeys(fn (string $format) => [$format => route(self::ROUTE.'export', ['format' => $format, ...array_filter(Arr::except($filtres, ['vue', 'filieres', 'niveaux']))])])->all()
                 : null,
-            'historique' => $vue === 'historique' ? $this->historique($parCampagne(ProcesVerbalImport::query(), 'id_import'), $campagne, $libelles, $this->access->allows($admin, self::ROUTE.'destroy_import')) : null,
+            'historique' => $vue === 'historique' ? $this->historique($parCampagne(ProcesVerbalImport::query(), 'id_import'), $filtres['q'], $campagne, $libelles, $this->access->allows($admin, self::ROUTE.'destroy_import')) : null,
             'compteurs' => [
                 'lignes' => $parCampagne(ProcesVerbal::query(), 'import_id')->count(),
                 'listes' => $listes->count(),
@@ -143,10 +143,14 @@ class ProcesVerbalController extends Controller
             ]);
     }
 
-    /** Historique : listes importées, la plus récente d'abord. */
-    private function historique(Builder $imports, string $campagne, Collection $libelles, bool $retrait)
+    /** Historique : listes importées, la plus récente d'abord ; recherche sur le titre, le fichier et l'auteur de l'import. */
+    private function historique(Builder $imports, string $recherche, string $campagne, Collection $libelles, bool $retrait)
     {
         return $imports->with(['auteur:id_user,name', 'campagnes:id_campagne'])->withCount('lignes')
+            ->when($recherche !== '', fn (Builder $q) => $q->where(fn (Builder $w) => $w
+                ->where('titre', 'like', '%'.$recherche.'%')
+                ->orWhere('fichier', 'like', '%'.$recherche.'%')
+                ->orWhereHas('auteur', fn (Builder $a) => $a->where('name', 'like', '%'.$recherche.'%'))))
             ->orderByDesc('created_at')->paginate(15)->withQueryString()
             ->through(function (ProcesVerbalImport $import) use ($campagne, $libelles, $retrait) {
                 // Campagnes de la liste, dans l'ordre du filtre (la plus récente d'abord).

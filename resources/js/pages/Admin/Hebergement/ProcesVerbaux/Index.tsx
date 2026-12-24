@@ -1,8 +1,9 @@
 import { router } from '@inertiajs/react';
-import { ChevronDown, Download, FileSpreadsheet, FileText, History, ListFilter, Search, Trash2, X } from 'lucide-react';
+import { BookOpen, CalendarRange, ChevronDown, Download, FileSpreadsheet, FileText, GraduationCap, History, ListFilter, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
+import { ChoixFiltre, FiltresListe } from '@/components/data-table/tiroir-filtres';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
@@ -99,6 +100,10 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
         return `${urls.index}?${parametres.toString()}`;
     };
     const filtreActif = Boolean(filters.liste || filters.filiere || filters.niveau || filters.q);
+    /** Filtres du tiroir en cours ; la campagne compte dès qu'elle restreint la liste. */
+    const nombreFiltres = [filters.campagne !== TOUTES, filters.liste, filters.filiere, filters.niveau].filter(Boolean).length;
+    const choisirCampagne = (campagne: string) => filtrer({ campagne, liste: '', filiere: '', niveau: '' });
+    const enOptions = (valeurs: string[]) => valeurs.map((valeur) => ({ id: valeur, name: valeur }));
 
     // Recherche lancée 350 ms après la dernière frappe.
     useEffect(() => {
@@ -201,7 +206,7 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
     ];
 
     const filtreCampagne = (
-        <Select value={filters.campagne} onValueChange={(valeur) => filtrer({ campagne: valeur, liste: '', filiere: '', niveau: '' })}>
+        <Select value={filters.campagne} onValueChange={choisirCampagne}>
             <SelectTrigger className="h-10" aria-label="Campagne">
                 <SelectValue />
             </SelectTrigger>
@@ -251,7 +256,7 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
                         visibleRows={10}
                         toolbar={
                             <>
-                                <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                                <div className="w-full sm:max-w-72">
                                     <Input
                                         type="search"
                                         aria-label="Rechercher un étudiant"
@@ -261,47 +266,50 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
                                         onChange={(event) => setRecherche(event.target.value)}
                                         className="h-10"
                                     />
-                                    {filtreCampagne}
-                                    <Select value={filters.liste || TOUTES} onValueChange={(valeur) => filtrer({ liste: valeur === TOUTES ? '' : valeur, filiere: '', niveau: '' })}>
-                                        <SelectTrigger className="h-10" aria-label="Liste importée">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value={TOUTES}>Toutes les listes</SelectItem>
-                                            {options.listes.map((liste) => (
-                                                <SelectItem key={liste.id} value={liste.id}>
-                                                    {liste.titre}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <Select value={filters.filiere || TOUTES} onValueChange={(valeur) => filtrer({ filiere: valeur === TOUTES ? '' : valeur })}>
-                                        <SelectTrigger className="h-10" aria-label="Filière">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value={TOUTES}>Toutes les filières</SelectItem>
-                                            {options.filieres.map((filiere) => (
-                                                <SelectItem key={filiere} value={filiere}>
-                                                    {filiere}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                    <Select value={filters.niveau || TOUTES} onValueChange={(valeur) => filtrer({ niveau: valeur === TOUTES ? '' : valeur })}>
-                                        <SelectTrigger className="h-10" aria-label="Niveau">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value={TOUTES}>Tous les niveaux</SelectItem>
-                                            {options.niveaux.map((niveau) => (
-                                                <SelectItem key={niveau} value={niveau}>
-                                                    {niveau}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
                                 </div>
+                                <FiltresListe
+                                    sujet="Liste des étudiants"
+                                    actifs={nombreFiltres}
+                                    onEffacer={() => choisirCampagne(TOUTES)}
+                                    voir={`Voir ${nombre(lignes.total)} étudiant${lignes.total > 1 ? 's' : ''}`}
+                                >
+                                    <ChoixFiltre
+                                        id="filtre-campagne"
+                                        valeur={filters.campagne === TOUTES ? '' : filters.campagne}
+                                        onChange={(valeur) => choisirCampagne(valeur || TOUTES)}
+                                        label="Campagne"
+                                        tous="Toutes les campagnes"
+                                        options={options.campagnes.map((campagne) => ({ id: campagne.id, name: campagne.libelle }))}
+                                        icone={CalendarRange}
+                                    />
+                                    <ChoixFiltre
+                                        id="filtre-liste"
+                                        valeur={filters.liste}
+                                        onChange={(liste) => filtrer({ liste, filiere: '', niveau: '' })}
+                                        label="Liste importée"
+                                        tous="Toutes les listes"
+                                        options={options.listes.map((liste) => ({ id: liste.id, name: liste.titre }))}
+                                        icone={FileSpreadsheet}
+                                    />
+                                    <ChoixFiltre
+                                        id="filtre-filiere"
+                                        valeur={filters.filiere}
+                                        onChange={(filiere) => filtrer({ filiere })}
+                                        label="Filière"
+                                        tous="Toutes les filières"
+                                        options={enOptions(options.filieres)}
+                                        icone={BookOpen}
+                                    />
+                                    <ChoixFiltre
+                                        id="filtre-niveau"
+                                        valeur={filters.niveau}
+                                        onChange={(niveau) => filtrer({ niveau })}
+                                        label="Niveau"
+                                        tous="Tous les niveaux"
+                                        options={enOptions(options.niveaux)}
+                                        icone={GraduationCap}
+                                    />
+                                </FiltresListe>
                                 {filtreActif && (
                                     <Button
                                         variant="ghost"
@@ -318,7 +326,7 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
                                 {exports && (
                                     <DropdownMenu modal={false}>
                                         <DropdownMenuTrigger asChild>
-                                            <Button variant="secondary" size="sm" className="h-10 shrink-0 px-4" disabled={lignes.total === 0}>
+                                            <Button variant="secondary" size="sm" className="h-10 shrink-0 px-4 sm:ml-auto" disabled={lignes.total === 0}>
                                                 <Download {...ICON} aria-hidden /> Exporter <ChevronDown {...ICON} aria-hidden />
                                             </Button>
                                         </DropdownMenuTrigger>
@@ -351,11 +359,39 @@ export default function ProcesVerbauxIndex({ lignes, historique, exports, compte
                         columns={colonnesHistorique}
                         data={historique}
                         rowKey={(i) => i.id}
-                        toolbar={<div className="w-full sm:max-w-xs">{filtreCampagne}</div>}
+                        toolbar={
+                            <>
+                                <div className="w-full sm:max-w-72">
+                                    <Input
+                                        type="search"
+                                        aria-label="Rechercher une liste importée"
+                                        placeholder="Titre, fichier ou auteur"
+                                        icon={<Search />}
+                                        value={recherche}
+                                        onChange={(event) => setRecherche(event.target.value)}
+                                        className="h-10"
+                                    />
+                                </div>
+                                <div className="w-full sm:max-w-xs">{filtreCampagne}</div>
+                                {filters.q && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-10"
+                                        onClick={() => {
+                                            setRecherche('');
+                                            filtrer({ q: '' });
+                                        }}
+                                    >
+                                        <X className="size-4" aria-hidden /> Réinitialiser
+                                    </Button>
+                                )}
+                            </>
+                        }
                         emptyMessage={
                             <span className="flex flex-col items-center gap-2">
                                 <History {...ICON} aria-hidden />
-                                Aucune liste importée pour cette campagne.
+                                {filters.q ? 'Aucune liste importée ne correspond à cette recherche.' : 'Aucune liste importée pour cette campagne.'}
                             </span>
                         }
                     />

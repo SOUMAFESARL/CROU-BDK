@@ -54,7 +54,6 @@ class CiteService
             $ancienType  = $this->citeRepository->getTypeOccupation($code);
 
             $nouveauType = $data['type_cite'] ?? $ancienType;
-           // dd($ancienType ,$nouveauType );
             $cite = $this->citeRepository->update($code, $data);
 
             // Si le type d'occupation a changé ET n'est plus mixte → propagation obligatoire

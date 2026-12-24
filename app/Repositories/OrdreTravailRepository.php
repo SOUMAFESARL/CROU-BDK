@@ -35,7 +35,6 @@ class OrdreTravailRepository implements OrdreTravailRepositoryInterface
      */
     public function getPaginated(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        //dd('gfhjkl');
         $query = $this->model->withDefaultRelations()->newQuery();
 
         if (array_key_exists('completed', $filters)) {
@@ -78,7 +77,6 @@ class OrdreTravailRepository implements OrdreTravailRepositoryInterface
     public function create(array $data): OrdreTravail
     {
 
-      //  dd($data);
         return $this->model->create($data);
     }
 

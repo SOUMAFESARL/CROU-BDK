@@ -61,7 +61,6 @@ class documentController extends  Controller
 
     public function store(Request $request)
     {
-       // dd($request);
         $validated = $request->validate([
             'name' => 'required|string|max:100',
             'ordre_affiche' => 'nullable|string',
@@ -91,7 +90,6 @@ class documentController extends  Controller
         $validated['champs_requis'] = ($validated['champs_requis'] ?? null) === 'on' ? 1 : 0;
         $validated['statut'] = ($validated['statut'] ?? null) === 'on' ? 1 : 0;
 
-    // dd($document);
 
         // Récupérer le document existant
         $document = Document::where('id_document', $document)->firstOrFail();

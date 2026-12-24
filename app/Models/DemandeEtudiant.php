@@ -363,7 +363,6 @@ class DemandeEtudiant extends Model
             return self::generate();
         }
 
-        // dd($val);
         return $val;
     }
 

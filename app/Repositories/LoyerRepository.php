@@ -608,8 +608,6 @@ public function getStatistiquesLoyers(?string $annee = null, ?string $mois = nul
                 DB::raw('AVG(montant_total) as loyer_moyen'),
                 DB::raw('COUNT(CASE WHEN statut = "en_retard" THEN 1 END) as nb_en_retard')
             )
-          //  ->where('statut', '!=', 'annule')
-          //  ->where('statut', '!=', 'termine')
             ->groupBy('cite_id')
             ->get();
 

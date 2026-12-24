@@ -21,7 +21,6 @@ class DocumentEtudiantService
     public function uploadDocument(DocumentEtudiantRequest $request): array
     {
         try {
-           // dd('service document creation');
             DB::beginTransaction();
 
             $validatedData = $request->all();
@@ -133,7 +132,6 @@ class DocumentEtudiantService
 
     public function updateDocument(string $id, string $statut,string $message=null): array
     {
-      //  dd("dsgjdfkmx");
         try {
             $result = $this->documentRepository->updateStatut($id, $statut,$message);
 

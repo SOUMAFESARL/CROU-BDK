@@ -381,15 +381,6 @@ class PaiementController extends Controller
                 $message
             );
 
-            // Envoyer SMS
-            // if (in_array($request->mode_envoi, ['sms', 'both']) && $resident->telephone) {
-            //     $this->envoyerSms($resident->telephone, $messagePersonnalise);
-            //     \Log::info('Relance SMS envoyée', [
-            //         'telephone' => $resident->telephone,
-            //         'loyer_id' => $loyer->id_loyer,
-            //         'solde' => $loyer->solde_restant
-            //     ]);
-            // }
 
             // Envoyer Email
             if (in_array($request->mode_envoi, ['email', 'both']) && $resident->email) {
@@ -620,29 +611,6 @@ class PaiementController extends Controller
                     ->map(fn (array $solde) => min(self::MOIS_MAX, (int) ceil($solde['reste'] / $etat['loyer'])))->all(),
             ];
         })->values()->all();
-    }
-
-      /**
-     * Récupère les détails d'arriérés d'un étudiant
-     */
-    public function getArriere($etudiantId)
-    {
-        $arriere = $this->loyerService->calculerArriere($etudiantId);
-        
-        return response()->json($arriere);
-    }
-
-    /**
-     * Récupère tous les étudiants avec leurs arriérés
-     */
-    public function getTousLesArrieres()
-    {
-        $etudiants = Etudiant::whereHas('assignationActive')->get();
-        $etudiantIds = $etudiants->pluck('id_etudiant')->toArray();
-        
-        $arrieres = $this->loyerService->getAllEtudiantsAvecArrieres($etudiantIds);
-        
-        return response()->json($arrieres);
     }
 
     /**

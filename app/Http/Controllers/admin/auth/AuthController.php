@@ -34,12 +34,10 @@ class AuthController extends Controller
 
     public function login(Request $request) : RedirectResponse
     {
-        //dd($request->all());
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required'],
         ]);
-       // dd(Auth::guard('admin')->attempt($credentials + ['statut' => 'active']));
         $loginKey = SystemSecurity::loginKey($request, 'admin');
         if (SystemSecurity::tooManyAttempts($loginKey)) {
             return back()->withErrors(['email' => 'Compte temporairement bloqué. Réessayez dans '.SystemSecurity::remainingSeconds($loginKey).' secondes.'])->onlyInput('email');
@@ -68,11 +66,8 @@ class AuthController extends Controller
                 }
                 return redirect()->route('admin.two-factor.form');
             }
-          //  dd('fdbnfdlnjnfd');
             $request->session()->regenerate();
             SystemSecurity::invalidateOtherSessions($request, (string) Auth::guard('admin')->id());
-            // dd('hjndhjgf');
-            //  dd(Auth::guard('admin')->user(),Auth::guard('admin')->check());
             return redirect()->intended(route('admin.dashboard.index')); // Redirection vers l'admin
         }
         SystemSecurity::hit($loginKey);
@@ -89,9 +84,17 @@ class AuthController extends Controller
     {
         $request->validate(['code' => ['required', 'digits:6']]);
         $pending = $request->session()->get('admin_2fa');
+        // Compteur par compte (et non par session) : un nouveau code ne redonne pas d'essais.
+        $cle = 'admin-2fa|'.($pending['user_id'] ?? $request->ip());
+        if (SystemSecurity::tooManyAttempts($cle)) {
+            $request->session()->forget('admin_2fa');
+            return redirect()->route('admin.login')->withErrors(['email' => 'Trop de codes incorrects. Réessayez dans '.SystemSecurity::remainingSeconds($cle).' secondes.']);
+        }
         if (!$pending || now()->timestamp > ($pending['expires_at'] ?? 0) || !Hash::check($request->code, $pending['code'] ?? '')) {
+            SystemSecurity::hit($cle);
             return back()->withErrors(['code' => 'Code invalide ou expiré.']);
         }
+        SystemSecurity::clear($cle);
         $user = User::findOrFail($pending['user_id']);
         if (!in_array($user->statut, ['active', 'en_attente', null], true)) {
             $request->session()->forget('admin_2fa');

@@ -63,8 +63,6 @@ class Echeancier extends Model
                 $model->created_by = getInfoAdmin()->users->id_user ?? null;
 
             }
-           // $model->numero_paiement = self::genererNumeroPaiement();
-          //  $model->reference_transaction = self::genererId();
             $model->created_at = now();
         });
         static::updating(function ($model) {

@@ -205,9 +205,6 @@ class AppServiceProvider extends ServiceProvider
         });
         //
         Blade::component('components.card-statistics', 'card-statistics');
-        Blade::component('components.card-analytics', 'card-analytics');
-        Blade::component('components.card-table', 'card-table');
-        Blade::component('components.card-user-activity', 'card-user-activity');
         if (! $this->app->runningInConsole()) {
             try {
                 $systemConfig = allConfig();
@@ -220,7 +217,8 @@ class AppServiceProvider extends ServiceProvider
                         'app.locale' => $systemConfig->locale ?: config('app.locale'),
                         'app.timezone' => $systemConfig->timezone ?: config('app.timezone'),
                         'session.lifetime' => $systemConfig->session_lifetime ?: config('session.lifetime'),
-                        'session.secure' => (bool) $systemConfig->force_https,
+                        // Sans HTTPS forcé : cookie « Secure » dès que la requête arrive en HTTPS (valeur null de Laravel).
+                        'session.secure' => $systemConfig->force_https ? true : config('session.secure'),
                         'mail.default' => $systemConfig->mail_driver ?: config('mail.default'),
                         'mail.from.address' => $systemConfig->mail_from_address ?: $systemConfig->email ?: config('mail.from.address'),
                         'mail.from.name' => $systemConfig->mail_from_name ?: $systemConfig->company_name ?: $systemConfig->app_name ?: config('mail.from.name'),

@@ -37,7 +37,6 @@ class Campagne extends Model
         'cloturee_at' => 'datetime',
         'sejours_clotures' => 'integer',
         'admission' => 'boolean',
-        //'old_bachelier' => 'boolean',
         'readmission' => 'boolean',
         'pmr' => 'boolean',
         'internationnaux' => 'boolean',

@@ -97,7 +97,6 @@ class AssignationChambreRepository implements AssignationChambreRepositoryInterf
         return Etudiant::sansChambre($campagneId)
             ->with(['documents', 'demandes.niveauEtudiantActuel'])
             ->whereDoesntHave('assignationsChambre', fn ($q) => $q->mobilisantPlace())
-            //->where('is_validation', true)
             ->whereHas('demandes', function ($q) use ($campagneId) {
                 $q->where('campagne_id', $campagneId)
                     ->where('etat_dossier', 'confirme');
