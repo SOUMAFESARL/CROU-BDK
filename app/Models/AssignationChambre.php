@@ -187,6 +187,22 @@ class AssignationChambre extends Model
     }
 
     /**
+     * Séjours en cours à la fin d'une période (`$date`) ; date actuelle ou future : `scopeActives`. Un séjour clos depuis
+     * est `annulee` ou `expulsion`, comme une proposition jamais acceptée : seule sa demande de sortie clôturée l'en distingue.
+     */
+    public function scopeActivesAu($query, \DateTimeInterface $date)
+    {
+        if (now()->lte($date)) {
+            return $query->actives();
+        }
+
+        return $query->where(fn ($q) => $q->where('statut', 'confirmee')
+            ->orWhereIn('id_assignation', DepartureRequest::query()->select('assignation_id')->where('statut', 'cloturee')->whereNotNull('assignation_id')))
+            ->where('date_assignation', '<=', $date)
+            ->where(fn ($q) => $q->whereNull('date_fin')->orWhere('date_fin', '>', $date));
+    }
+
+    /**
      * Scope: Par campagne
      */
     public function scopeParCampagne($query, $campagneId)

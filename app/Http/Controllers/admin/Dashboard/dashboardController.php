@@ -32,12 +32,14 @@ class dashboardController extends Controller
         [$period, $start, $end, $reference] = $this->resolvePeriod($period, $request->string('repere')->toString());
         $safe = fn (callable $query, mixed $fallback = 0) => $this->safeQuery($query, $fallback);
 
-        // Carte « Demandes enregistrées » : toutes les demandes d'hébergement, hors brouillons.
+        // Toutes les cartes suivent la période : ce qui a été enregistré pendant, ou la situation à sa fin (résidents, occupation).
+        // Carte « Demandes enregistrées » : demandes d'hébergement déposées pendant la période, hors brouillons.
         $students = $dashboardAccess['students'] ? $safe(fn () => DemandeEtudiant::query()
             ->where(fn ($query) => $query->whereNull('etat_dossier')->orWhere('etat_dossier', '!=', 'brouillon'))
+            ->deposeesEntre($start, $end)
             ->count()) : 0;
         $rooms = $dashboardAccess['housing'] ? $safe(fn () => Chambre::query()->whereNotNull('numero_chambre')->get(['id_chambre', 'cite_id', 'capacite_max', 'etat']), collect()) : collect();
-        $activeAssignments = $dashboardAccess['housing'] ? $safe(fn () => AssignationChambre::actives()->get(['id_assignation', 'chambre_id', 'date_assignation']), collect()) : collect();
+        $activeAssignments = $dashboardAccess['housing'] ? $safe(fn () => AssignationChambre::query()->activesAu($end)->get(['id_assignation', 'chambre_id', 'date_assignation']), collect()) : collect();
         $occupiedBeds = $activeAssignments->count();
         $capacity = (int) $rooms->sum(fn ($room) => max(0, (int) $room->capacite_max));
         $availableBeds = max(0, $capacity - $occupiedBeds);
@@ -53,8 +55,7 @@ class dashboardController extends Controller
         $periodRequests = $dashboardAccess['admissions'] ? $safe(fn () => DemandeEtudiant::query()
             ->whereNull('created_by')
             ->where(fn ($query) => $query->whereNull('etat_dossier')->orWhere('etat_dossier', '!=', 'brouillon'))
-            ->where(fn ($query) => $query->whereBetween('date_demande', [$start, $end])
-                ->orWhere(fn ($q) => $q->whereNull('date_demande')->whereBetween('created_at', [$start, $end])))
+            ->deposeesEntre($start, $end)
             ->get(['created_at', 'date_demande']), collect()) : collect();
 
         // Mêmes compteurs que la page Admissions (statut_inscription synchronisé par DossierWorkflow).
@@ -65,7 +66,7 @@ class dashboardController extends Controller
         // Dossiers attendant une décision de l'administration : onglet « Nouvelles demandes ».
         $pendingRequests = $admissionCount('nouvelles_demandes');
 
-        $workOrders = $dashboardAccess['maintenance'] ? $safe(fn () => OrdreTravail::query()->get(['statut', 'priorite', 'titre', 'created_at', 'date_echeance']), collect()) : collect();
+        $workOrders = $dashboardAccess['maintenance'] ? $safe(fn () => OrdreTravail::query()->whereBetween('created_at', [$start, $end])->get(['statut', 'priorite', 'titre', 'created_at', 'date_echeance']), collect()) : collect();
         $openWorkOrders = $workOrders->whereIn('statut', ['en_attente', 'en_cours', 'en_attente_pieces'])->count();
         $urgentWorkOrders = $workOrders->whereIn('statut', ['en_attente', 'en_cours', 'en_attente_pieces'])
             ->whereIn('priorite', ['urgente', 'urgent', 'critique'])->count();
@@ -100,7 +101,8 @@ class dashboardController extends Controller
             'trend' => $trend,
             'residences' => $residences,
             // Récapitulatif de la gestion hébergement : uniquement les modules ouverts au rôle (permission + module actif).
-            'modules' => $recap->forUser($user),
+            // Calculés sur la période choisie.
+            'modules' => $recap->forUser($user, \Illuminate\Support\Carbon::instance($start), \Illuminate\Support\Carbon::instance($end)),
             'links' => [
                 'parc' => $link($dashboardAccess['parc'], 'admin.hebergement.parc-immobilier.index'),
                 'admissions' => $link($dashboardAccess['admissions'], 'admin.hebergement.campagnes_admission.admission'),

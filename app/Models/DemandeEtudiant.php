@@ -398,6 +398,13 @@ class DemandeEtudiant extends Model
     /**
      * Scope: Par campagne
      */
+    public function scopeDeposeesEntre($query, \DateTimeInterface $debut, \DateTimeInterface $fin)
+    {
+        // Date de dépôt : `date_demande`, à défaut la création.
+        return $query->where(fn ($q) => $q->whereBetween('date_demande', [$debut, $fin])
+            ->orWhere(fn ($sans) => $sans->whereNull('date_demande')->whereBetween('created_at', [$debut, $fin])));
+    }
+
     public function scopeParCampagne($query, $campagneId)
     {
         return $query->where('campagne_id', $campagneId);

@@ -110,6 +110,83 @@ class RoleDashboardTest extends TestCase
         $this->assertNotContains('Résultats d’admission', $labels);
     }
 
+    public function test_rent_recovery_follows_the_chosen_period(): void
+    {
+        $this->travelTo('2026-12-21 10:30:00');
+        Schema::create('loyers', function (Blueprint $t) {
+            $t->string('id_loyer')->primary();
+            $t->string('statut');
+            $t->integer('mois_facturation');
+            $t->integer('annee_facturation');
+            $t->decimal('total_paye', 12, 2)->default(0);
+            $t->decimal('solde_restant', 12, 2)->default(0);
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        foreach ([['l1', 'termine', 11, 2025, 5000, 0], ['l2', 'actif', 2, 2026, 0, 3000], ['l3', 'termine', 12, 2026, 9000, 0], ['l4', 'annule', 12, 2026, 0, 7000]] as [$id, $statut, $mois, $annee, $paye, $reste]) {
+            DB::table('loyers')->insert(['id_loyer' => $id, 'statut' => $statut, 'mois_facturation' => $mois, 'annee_facturation' => $annee, 'total_paye' => $paye, 'solde_restant' => $reste]);
+        }
+        // Mois non facturés : la période est transmise au relevé des résidents.
+        $this->mock(\App\Services\EtudiantPaiements::class)->shouldReceive('moisNonFacturesDesResidents')
+            ->andReturnUsing(fn ($campagne, $du, $au) => ['montant' => $du <= '2026-11' && $au >= '2026-11' ? 6000.0 : 0.0, 'nombre' => 0, 'enRetard' => 0]);
+
+        $carte = function (string $type, string $repere = '') {
+            [, $debut, $fin] = app(\App\Support\PeriodeAffichee::class)->resolvePeriod($type, $repere);
+            $chart = app(HousingDashboardRecap::class)->forUser(User::make(['role_id' => 2]), \Illuminate\Support\Carbon::instance($debut), \Illuminate\Support\Carbon::instance($fin))[0]['chart'];
+
+            return [$chart['title'], $chart['items'][0]['value'], $chart['items'][1]['value'], $chart['center']];
+        };
+
+        $this->assertSame(['Recouvrement des loyers (janvier – décembre 2026)', 9000.0, 9000.0, '50 %'], $carte('year'));
+        $this->assertSame(['Recouvrement des loyers (janvier – décembre 2025)', 5000.0, 0.0, '100 %'], $carte('year', '2025'));
+        $this->assertSame(['Recouvrement des loyers (septembre 2025 – août 2026)', 5000.0, 3000.0, '62,5 %'], $carte('campaign', '2025-2026'));
+        $this->assertSame(['Recouvrement des loyers (décembre 2026)', 9000.0, 0.0, '100 %'], $carte('today'));
+        $this->assertSame(['Recouvrement des loyers (mars 2026)', 0.0, 0.0, '—'], $carte('month', '2026-03'));
+    }
+
+    public function test_residents_and_curves_follow_the_chosen_period(): void
+    {
+        $this->travelTo('2026-12-21 10:30:00');
+        Schema::create('assignation_chambres', function (Blueprint $t) {
+            $t->string('id_assignation')->primary();
+            $t->string('statut');
+            $t->dateTime('date_assignation');
+            $t->dateTime('date_fin')->nullable();
+        });
+        Schema::create('departure_requests', function (Blueprint $t) {
+            $t->string('id_demande_sortie')->primary();
+            $t->string('assignation_id')->nullable();
+            $t->string('statut');
+        });
+        foreach ([['en-cours', 'confirmee', '2026-10-05', null], ['parti', 'annulee', '2026-02-01', '2026-11-20'], ['proposition', 'annulee', '2026-02-01', '2026-11-20']] as [$id, $statut, $debut, $fin]) {
+            DB::table('assignation_chambres')->insert(['id_assignation' => $id, 'statut' => $statut, 'date_assignation' => $debut, 'date_fin' => $fin]);
+        }
+        DB::table('departure_requests')->insert(['id_demande_sortie' => 's1', 'assignation_id' => 'parti', 'statut' => 'cloturee']);
+        $sejours = fn (string $date) => \App\Models\AssignationChambre::query()->activesAu(\Carbon\Carbon::parse($date)->endOfDay())->orderBy('id_assignation')->pluck('id_assignation')->all();
+
+        // Le résident parti depuis compte pour les périodes de son séjour ; une proposition expirée, jamais.
+        $this->assertSame(['en-cours'], $sejours('2026-12-21'));
+        $this->assertSame(['en-cours', 'parti'], $sejours('2026-10-31'));
+        $this->assertSame(['parti'], $sejours('2026-06-30'));
+        $this->assertSame([], $sejours('2025-12-31'));
+
+        Schema::create('disciplinary_reports', function (Blueprint $t) {
+            $t->string('id_rapport')->primary();
+            $t->dateTime('date_incident');
+        });
+        DB::table('disciplinary_reports')->insert([['id_rapport' => 'r1', 'date_incident' => '2026-12-03 09:00:00'], ['id_rapport' => 'r2', 'date_incident' => '2026-10-03 09:00:00']]);
+        $courbe = function (string $type) {
+            [, $debut, $fin] = app(\App\Support\PeriodeAffichee::class)->resolvePeriod($type, '');
+            $chart = collect(app(HousingDashboardRecap::class)->forUser(User::make(['role_id' => 1]), \Illuminate\Support\Carbon::instance($debut), \Illuminate\Support\Carbon::instance($fin)))
+                ->firstWhere('key', 'admin.hebergement.vie_residentielle.incidents.index')['chart'];
+
+            return [$chart['center'], count($chart['items'])];
+        };
+        $this->assertSame(['1', 21], $courbe('month'));
+        $this->assertSame(['2', 12], $courbe('year'));
+        $this->assertSame(['0', 24], $courbe('today'));
+    }
+
     public function test_dashboard_period_accepts_today_and_a_chosen_canvas(): void
     {
         \Carbon\Carbon::setTestNow('2026-12-21 10:30:00');

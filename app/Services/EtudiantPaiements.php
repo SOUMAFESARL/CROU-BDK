@@ -126,13 +126,15 @@ class EtudiantPaiements
      * Mois du séjour non payés et sans loyer facturé, tels que « Mes loyers » les affiche. Les loyers mensuels ne sont
      * pas générés d'office : ces mois n'existent pas dans la table `loyers` et s'ajoutent aux soldes des loyers facturés
      * pour obtenir le reste à payer réel (montant du mois = loyer mensuel de la chambre).
-     * Avec `$campagneId`, seul un séjour de cette campagne est pris en compte.
+     * Avec `$campagneId`, seul un séjour de cette campagne est pris en compte ; avec `$du` / `$au` (`aaaa-mm`), seuls les
+     * mois de loyer compris entre ces deux mois.
      *
      * @return array{montant: float, nombre: int, enRetard: int}
      */
-    public function moisNonFactures(string $etudiantId, ?string $campagneId = null): array
+    public function moisNonFactures(string $etudiantId, ?string $campagneId = null, ?string $du = null, ?string $au = null): array
     {
-        $mois = $this->sejourNonFacture($etudiantId, $campagneId)['mois'];
+        $mois = $this->sejourNonFacture($etudiantId, $campagneId)['mois']
+            ->filter(fn (array $m) => ($du === null || $m['cle'] >= $du) && ($au === null || $m['cle'] <= $au));
 
         return [
             'montant' => (float) $mois->sum(fn (array $m) => $m['montant'] ?? 0),
@@ -146,11 +148,11 @@ class EtudiantPaiements
      *
      * @return array{montant: float, nombre: int, enRetard: int}
      */
-    public function moisNonFacturesDesResidents(?string $campagneId = null): array
+    public function moisNonFacturesDesResidents(?string $campagneId = null, ?string $du = null, ?string $au = null): array
     {
         $total = ['montant' => 0.0, 'nombre' => 0, 'enRetard' => 0];
-        $this->residents($campagneId)->each(function ($id) use (&$total, $campagneId) {
-            foreach ($this->moisNonFactures((string) $id, $campagneId) as $cle => $valeur) {
+        $this->residents($campagneId)->each(function ($id) use (&$total, $campagneId, $du, $au) {
+            foreach ($this->moisNonFactures((string) $id, $campagneId, $du, $au) as $cle => $valeur) {
                 $total[$cle] += $valeur;
             }
         });

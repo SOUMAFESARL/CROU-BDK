@@ -99,7 +99,7 @@ type DashboardProps = {
 type ModuleChart = {
     /**
      * `donut` : anneau et légende ; `bars` : barres horizontales par catégorie ;
-     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe des six derniers mois ;
+     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe sur la période choisie ;
      * `pie` : camembert plein, libellé et nombre dans chaque part (shadcn « Pie Chart - Label List ») ;
      * `breakdown` : anneau et tableau (nombre, lien vers l’onglet).
      */
@@ -1804,7 +1804,7 @@ function Headline({ chart }: { chart: ModuleChart }) {
     );
 }
 
-/** Courbe des six derniers mois (modèle « Évolution des nouvelles demandes »). */
+/** Courbe sur la période choisie (modèle « Évolution des nouvelles demandes »). */
 function TrendChart({ chart }: { chart: ModuleChart }) {
     const data = chart.items.map((item) => ({
         label: item.label,

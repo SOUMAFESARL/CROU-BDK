@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Http\Services\AttributionRules;
 use App\Http\Services\DemandeParDerogation;
 use App\Http\Services\Eligibilite\RecevabiliteDemandes;
-use App\Http\Services\LoyerService;
 use App\Models\AbsenceEtudiant;
 use App\Models\AdmissionDerogation;
 use App\Models\AssignationChambre;
@@ -17,10 +16,12 @@ use App\Models\DisciplinaryReport;
 use App\Models\Equipement;
 use App\Models\Etudiant;
 use App\Models\Genre;
+use App\Models\Loyer;
 use App\Models\OrdreTravail;
 use App\Models\Reaffectation;
 use App\Models\User;
 use App\Repositories\EtudiantRepository;
+use App\Support\PeriodeAffichee;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -97,13 +98,18 @@ class HousingDashboardRecap
     public function __construct(private AdminAccess $access) {}
 
     /**
+     * `$debut` / `$fin` : période choisie sur le tableau de bord (à défaut, l'année de campagne en cours). Toutes
+     * les cartes la suivent : demandes, incidents… enregistrés pendant la période, ou situation à sa fin (parc, résidents, stocks).
+     *
      * @return list<array{key: string, label: string, icon: string, href: string, color: ?string, description: ?string,
      *     chart: ?array{kind: string, title: string, center: ?string, caption: ?string,
      *         items: list<array{label: string, value: float, display: string, color: string}>},
      *     attention: ?string, unavailable: bool}>
      */
-    public function forUser(User $user): array
+    public function forUser(User $user, ?Carbon $debut = null, ?Carbon $fin = null): array
     {
+        $debut ??= Carbon::instance(app(PeriodeAffichee::class)->periodStart(PeriodeAffichee::DEFAULT_PERIOD, now()));
+        $fin ??= now();
         $menu = collect(config('admin_menu', []))->firstWhere('route', 'admin.hebergement.index');
         $rang = array_flip(self::ORDRE);
 
@@ -113,9 +119,9 @@ class HousingDashboardRecap
             ->sortBy(fn (array $module, int $index) => [$rang[$module['route']] ?? count(self::ORDRE), $index])
             ->reject(fn (array $module) => in_array($module['route'], self::EXCLUS, true))
             ->filter(fn (array $module) => Route::has($module['route']) && $this->access->allows($user, $module['route']))
-            ->map(function (array $module) use ($user) {
+            ->map(function (array $module) use ($user, $debut, $fin) {
                 $methode = self::INDICATEURS[$module['route']] ?? null;
-                $graphique = $methode ? $this->safe(fn () => $this->$methode($user)) : null;
+                $graphique = $methode ? $this->safe(fn () => $this->$methode($user, $debut, $fin)) : null;
 
                 return [
                     'key' => $module['route'],
@@ -137,7 +143,7 @@ class HousingDashboardRecap
 
     /**
      * Graphique d'un module. `donut` : anneau, total au centre et légende ; `bars` : barres horizontales par catégorie ;
-     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe des six derniers mois ; `pie` : camembert plein,
+     * `columns` : colonnes par catégorie ou par mois ; `area` : courbe sur la période ; `pie` : camembert plein,
      * libellé et nombre dans chaque part (shadcn « Pie Chart - Label List ») ; `breakdown` : anneau et
      * tableau (nombre, lien), complété par l'appelant (`period`).
      *
@@ -177,36 +183,54 @@ class HousingDashboardRecap
         return $query->selectRaw($colonne.', count(*) as total')->groupBy($colonne)->pluck('total', $colonne)->map(fn ($total) => (int) $total);
     }
 
-    /** Six derniers mois (du plus ancien au mois courant) : clé `Y-m` => libellé court. */
-    private function sixMois(): array
-    {
-        return collect(range(5, 0))->mapWithKeys(function (int $recul) {
-            $mois = now()->startOfMonth()->subMonths($recul);
-
-            return [$mois->format('Y-m') => ucfirst($mois->locale('fr')->translatedFormat('M Y'))];
-        })->all();
-    }
-
     /**
-     * Courbe des six derniers mois : nombre de lignes de `$query` par mois de `$colonne`.
+     * Courbe de la période : nombre de lignes de `$query` selon `$colonne`, par heure (un jour), par jour (jusqu'à un mois)
+     * ou par mois, comme les encaissements du tableau de bord.
      *
      * @return list<array{0: string, 1: int, 2: string}>
      */
-    private function parMois($query, string $colonne, string $couleur): array
+    private function courbe($query, string $colonne, string $couleur, Carbon $debut, Carbon $fin): array
     {
-        $debut = now()->startOfMonth()->subMonths(5);
-        $compteurs = (clone $query)->where($colonne, '>=', $debut)->where($colonne, '<=', now())->pluck($colonne)
-            ->filter()->countBy(fn ($date) => Carbon::parse($date)->format('Y-m'));
+        [$format, $libelle, $pas] = match (true) {
+            $debut->isSameDay($fin) => ['Y-m-d H', 'H\h', 'addHour'],
+            $debut->copy()->addMonth()->gt($fin) => ['Y-m-d', 'd M', 'addDay'],
+            default => ['Y-m', 'M Y', 'addMonth'],
+        };
+        $compteurs = (clone $query)->whereBetween($colonne, [$debut, $fin])->pluck($colonne)
+            ->filter()->countBy(fn ($date) => Carbon::parse($date)->format($format));
+        $points = [];
+        for ($date = $debut->copy()->locale('fr'); $date->lte($fin); $date = $date->copy()->{$pas}()) {
+            $points[] = [ucfirst($date->translatedFormat($libelle)), $compteurs[$date->format($format)] ?? 0, $couleur];
+        }
 
-        return collect($this->sixMois())->map(fn ($libelle, $cle) => [$libelle, $compteurs[$cle] ?? 0, $couleur])->values()->all();
+        return $points;
     }
 
-    private function parc(): array
+    /**
+     * Période en cours : état actuel des chambres. Période passée : occupation reconstituée d'après les séjours à la fin de la
+     * période ; l'historique des autres états (maintenance, hors service, fermée) n'est pas conservé : état actuel.
+     */
+    private function parc(User $user, Carbon $debut, Carbon $fin): array
     {
-        $etats = $this->compter(Chambre::query()->whereNotNull('numero_chambre'), 'etat');
-        // Une chambre n'est « occupée » qu'une fois pleine (Chambre::actualiserOccupation) : une chambre qui a des résidents
-        // et encore une place libre reste « disponible ». Elle est comptée à part pour que le graphique reflète les résidents.
-        $partielles = Chambre::query()->whereNotNull('numero_chambre')->where('etat', 'disponible')->where('occupants_actuels', '>', 0)->count();
+        $chambres = Chambre::query()->whereNotNull('numero_chambre');
+        if (now()->lte($fin)) {
+            $etats = $this->compter(clone $chambres, 'etat');
+            // Une chambre n'est « occupée » qu'une fois pleine (Chambre::actualiserOccupation) : une chambre qui a des résidents
+            // et encore une place libre reste « disponible ». Elle est comptée à part pour que le graphique reflète les résidents.
+            $partielles = (clone $chambres)->where('etat', 'disponible')->where('occupants_actuels', '>', 0)->count();
+        } else {
+            $occupants = AssignationChambre::query()->activesAu($fin)->pluck('chambre_id')->countBy();
+            $partielles = 0;
+            $etats = $chambres->toBase()->get(['id_chambre', 'etat', 'capacite_max'])->countBy(function ($chambre) use ($occupants, &$partielles) {
+                $nombre = $occupants[$chambre->id_chambre] ?? 0;
+                if ($nombre > 0 && $nombre >= (int) $chambre->capacite_max) {
+                    return 'occupee';
+                }
+                $partielles += $nombre > 0 ? 1 : 0;
+
+                return $nombre > 0 || in_array($chambre->etat, ['occupee', 'reservee'], true) ? 'disponible' : $chambre->etat;
+            });
+        }
         $couleurs = ['disponible' => self::VERT_CLAIR, 'occupee' => self::VERT, 'reservee' => self::ORANGE, 'maintenance' => self::GRIS, 'hors_service' => self::ROUGE, 'fermee' => self::GRIS_CLAIR];
         $indisponibles = (int) (($etats['maintenance'] ?? 0) + ($etats['hors_service'] ?? 0) + ($etats['fermee'] ?? 0));
         $items = collect(Chambre::ETATS)->flatMap(fn ($libelle, $etat) => $etat === 'disponible'
@@ -219,9 +243,11 @@ class HousingDashboardRecap
             $indisponibles > 0 ? $this->pluriel($indisponibles, 'chambre indisponible', 'chambres indisponibles') : null);
     }
 
-    private function stocks(): array
+    /** Stocks à la fin de la période : matériels déjà enregistrés et mouvements passés à cette date. */
+    private function stocks(User $user, Carbon $debut, Carbon $fin): array
     {
-        $materiels = Equipement::with('mouvements')->get();
+        $materiels = Equipement::with(['mouvements' => fn ($query) => $query->where('created_at', '<=', $fin)])
+            ->where(fn ($query) => $query->whereNull('created_at')->orWhere('created_at', '<=', $fin))->get();
         $rupture = $materiels->filter(fn ($materiel) => $materiel->stock_actuel <= 0)->count();
         $faible = $materiels->filter(fn ($materiel) => $materiel->stock_actuel > 0 && $materiel->stock_actuel <= $materiel->threshold)->count();
         $alertes = $rupture + $faible;
@@ -234,62 +260,64 @@ class HousingDashboardRecap
     }
 
     /**
-     * Mêmes compteurs et mêmes droits que les indicateurs de la page Admissions (CampagnesAdmissionController::pageAdmissions),
-     * sur sa campagne par défaut (la campagne active, sinon la plus récente) : un onglet que le rôle ne peut pas ouvrir
-     * n'est pas affiché.
+     * Demandes déposées pendant la période, toutes campagnes confondues, avec le classement et les droits de la page Admissions
+     * (CampagnesAdmissionController::pageAdmissions) : un onglet que le rôle ne peut pas ouvrir n'est pas affiché. Chaque
+     * campagne est classée en entier (la coupure de la liste élargie en dépend), puis limitée aux demandes de la période.
      */
-    private function campagnes(User $user): array
+    private function campagnes(User $user, Carbon $debut, Carbon $fin): array
     {
         $permissions = app(AdmissionPermissions::class);
         $repository = app(EtudiantRepository::class);
         $recevabilite = app(RecevabiliteDemandes::class);
-        $active = Campagne::query()->where('statut', 'active')->orderByDesc('created_at')->first();
-        $campagne = $active ?? Campagne::query()->orderByDesc('created_at')->first();
-        // Campagne des étudiants admis à loger : la campagne affichée ; pour les listes définitives, la campagne active,
-        // à défaut celle de la demande la plus récente (CampagnesAdmissionController::campagneAdmis).
-        $parDemande = fn () => DemandeEtudiant::query()->whereHas('campagne')->orderByDesc('created_at')->value('campagne_id');
-        $admisOnglets = $campagne ? (string) $campagne->getKey() : $parDemande();
-        $admisDefinitives = $active ? (string) $active->getKey() : $parDemande();
-        $population = $repository->getPopulationDemandes($admisOnglets === null ? null : (string) $admisOnglets);
-        // Onglets de la liste des demandes : demandes en cours déposées pour la campagne affichée.
-        $populationCampagne = $campagne
-            ? $population->filter(fn (Etudiant $etudiant) => (string) $etudiant->derniereDemande?->campagne_id === (string) $campagne->getKey())->values()
-            : $population;
-        $classement = $recevabilite->classer($populationCampagne);
         $voir = fn (string $etat) => $permissions->url($user, $etat) !== null;
-        // Ligne du tableau : lien vers l'onglet de la page Admissions (le rôle peut l'ouvrir, sinon la ligne est absente).
-        $lien = fn (string $etat, array $plus = []) => ['href' => $permissions->url($user, $etat)] + $plus;
+        $definitives = $permissions->sections($user, 'definitives');
 
+        $campagnes = Campagne::query()->whereIn('id_campagne', DemandeEtudiant::query()->select('campagne_id')
+            ->whereNotNull('campagne_id')->deposeesEntre($debut, $fin))->orderByDesc('created_at')->get();
+        $total = ['recevables' => 0, 'definitives' => 0, 'rejetees' => 0, 'refusees' => 0, 'toutes' => 0, 'derogation' => 0];
+        foreach ($campagnes as $campagne) {
+            $id = (string) $campagne->getKey();
+            $demandes = $repository->demandesCampagne($id)->deposeesEntre($debut, $fin)->pluck('etudiant_id', 'id_demande');
+            $population = $repository->getPopulationDemandes($id)
+                ->filter(fn (Etudiant $etudiant) => (string) $etudiant->derniereDemande?->campagne_id === $id)->values();
+            $classement = $recevabilite->classer($population);
+            $retenus = $population->filter(fn (Etudiant $etudiant) => $demandes->has((string) $etudiant->derniereDemande->getKey()))
+                ->keyBy(fn (Etudiant $etudiant) => (string) $etudiant->getKey());
+            $nombre = fn (array $ids) => $retenus->only(array_map('strval', $ids))->count();
+
+            // Historique compris, comme la page « Demandes recevables » : demandes à décider, validées, en file d'attente
+            // et approuvées en liste définitive (`RecevabiliteDemandes::suites`).
+            $total['recevables'] += $nombre(array_keys(RecevabiliteDemandes::suites($classement)));
+            $total['rejetees'] += $nombre($classement['rejetees']);
+            $total['refusees'] += $nombre($classement['refusees']);
+            // Seules les listes définitives (validées, attente) que le rôle peut ouvrir.
+            $total['definitives'] += $retenus->only(array_map('strval', $classement['definitives']))
+                ->filter(fn (Etudiant $etudiant) => isset($definitives[$etudiant->derniereDemande->liste_approbation_commission === 'attente' ? 'attente' : 'validees']))
+                ->count();
+            $total['toutes'] += $demandes->count();
+            $total['derogation'] += $this->demandesParDerogation($demandes->keys()->all());
+        }
+
+        // Ligne du tableau : lien vers l'onglet de la page Admissions, sur la campagne s'il n'y en a qu'une.
+        $unique = $campagnes->count() === 1 ? $campagnes->first() : null;
+        $lien = fn (string $etat, array $plus = []) => ['href' => $permissions->url($user, $etat, $unique && $etat !== 'definitives' ? ['campagne' => $unique->getKey()] : [])] + $plus;
         $items = [];
         $recevables = $voir('recevables');
         if ($recevables) {
-            // Historique compris, comme la page « Demandes recevables » : demandes à décider, validées, en file d'attente
-            // et approuvées en liste définitive (`RecevabiliteDemandes::suites`).
-            $items[] = ['Recevables', count(RecevabiliteDemandes::suites($classement)), self::VERT_CLAIR, null, $lien('recevables')];
+            $items[] = ['Recevables', $total['recevables'], self::VERT_CLAIR, null, $lien('recevables')];
         }
-        if ($voir('rejetees')) {
-            $items[] = ['Non recevables', count($classement['rejetees']), self::GRIS, null, $lien('rejetees')];
-        }
-        if ($voir('refusees')) {
-            $items[] = ['Refusées', count($classement['refusees']), self::ROUGE, null, $lien('refusees')];
-        }
-        $definitives = $permissions->sections($user, 'definitives');
         if ($definitives !== []) {
-            $populationDefinitives = (string) $admisDefinitives === (string) $admisOnglets ? $population
-                : $repository->getPopulationDemandes($admisDefinitives === null ? null : (string) $admisDefinitives);
-            $retenus = $recevabilite->classer($populationDefinitives)['definitives'];
             // Déjà comptées parmi les recevables (historique) : ligne « dont » du tableau, hors de l'anneau, juste sous
             // « Recevables » ; catégorie de l'anneau pour un rôle qui ne voit pas les demandes recevables.
-            $ligneDefinitives = ['Listes définitives', count($definitives) === 2 ? count($retenus) : $populationDefinitives->whereIn('id_etudiant', $retenus)
-                ->filter(fn (Etudiant $etudiant) => isset($definitives[$etudiant->derniereDemande?->liste_approbation_commission === 'attente' ? 'attente' : 'validees']))
-                ->count(), self::VERT, null, $lien('definitives', $recevables ? ['overlap' => true] : [])];
-            if ($recevables) {
-                array_splice($items, 1, 0, [$ligneDefinitives]);
-            } else {
-                $items[] = $ligneDefinitives;
-            }
+            $items[] = ['Listes définitives', $total['definitives'], self::VERT, null, $lien('definitives', $recevables ? ['overlap' => true] : [])];
         }
-        $toutes = $voir('toutes') ? ($campagne ? $repository->demandesCampagne((string) $campagne->getKey())->count() : $populationCampagne->count()) : null;
+        if ($voir('rejetees')) {
+            $items[] = ['Non recevables', $total['rejetees'], self::GRIS, null, $lien('rejetees')];
+        }
+        if ($voir('refusees')) {
+            $items[] = ['Refusées', $total['refusees'], self::ROUGE, null, $lien('refusees')];
+        }
+        $toutes = $voir('toutes') ? $total['toutes'] : null;
         if ($toutes !== null) {
             // L'anneau fait le tour du total : les demandes d'aucune catégorie affichée (à compléter, catégorie que le
             // rôle ne voit pas…) forment « Autres demandes ».
@@ -297,48 +325,35 @@ class HousingDashboardRecap
             if ($autres > 0) {
                 $items[] = ['Autres demandes', $autres, self::GRIS_CLAIR, null, $lien('toutes')];
             }
-            if ($campagne) {
-                // Déjà comptées dans les catégories ci-dessus : ligne « dont » du tableau, hors de l'anneau.
-                $items[] = ['Par dérogation', $this->demandesParDerogation($repository, $campagne), self::ORANGE, null,
-                    $lien('toutes', ['overlap' => true])];
-            }
+            // Déjà comptées dans les catégories ci-dessus : ligne « dont » du tableau, hors de l'anneau.
+            $items[] = ['Par dérogation', $total['derogation'], self::ORANGE, null, $lien('toutes', ['overlap' => true])];
         }
-        return [...$this->chart('breakdown', 'Demandes'.($campagne?->libelle ? ' — '.$campagne->libelle : ''), $items,
+
+        return [...$this->chart('breakdown', 'Demandes'.($unique?->libelle ? ' — '.$unique->libelle : ''), $items,
             $toutes === null ? null : $this->nombre($toutes), $toutes === null ? null : ($toutes > 1 ? 'demandes au total' : 'demande au total')),
-            'period' => $this->periodeCampagne($campagne),
+            'period' => 'Demandes déposées du '.$debut->format('d/m/Y').' au '.$fin->format('d/m/Y'),
         ];
     }
 
-    /** « Campagne du 01/09/2026 au 31/08/2027 », à défaut le libellé de la campagne. */
-    private function periodeCampagne(?Campagne $campagne): ?string
+    /**
+     * Demandes par dérogation (dérogation `integration` approuvée, docs/notes/demande-par-derogation.md).
+     *
+     * @param  list<string>  $demandes
+     */
+    private function demandesParDerogation(array $demandes): int
     {
-        if (! $campagne) {
-            return null;
-        }
-        if ($campagne->periode_debut && $campagne->periode_fin) {
-            return 'Campagne du '.$campagne->periode_debut->format('d/m/Y').' au '.$campagne->periode_fin->format('d/m/Y');
-        }
-
-        return $campagne->libelle ? 'Campagne '.$campagne->libelle : null;
-    }
-
-    /** Demandes par dérogation de la campagne (dérogation `integration` approuvée, docs/notes/demande-par-derogation.md). */
-    private function demandesParDerogation(EtudiantRepository $repository, Campagne $campagne): int
-    {
-        if (! Schema::hasTable('admission_derogations') || ! Schema::hasColumn('admission_derogations', 'type')) {
+        if ($demandes === [] || ! Schema::hasTable('admission_derogations') || ! Schema::hasColumn('admission_derogations', 'type')) {
             return 0;
         }
 
-        return $repository->demandesCampagne((string) $campagne->getKey())
-            ->whereIn('id_demande', AdmissionDerogation::query()->select('demande_id')
-                ->where('type', DemandeParDerogation::TYPE)->where('status', 'approved'))
-            ->pluck('etudiant_id')->unique()->count();
+        return collect($demandes)->chunk(500)->flatMap(fn ($lot) => AdmissionDerogation::query()->whereIn('demande_id', $lot->all())
+            ->where('type', DemandeParDerogation::TYPE)->where('status', 'approved')->pluck('etudiant_id'))->unique()->count();
     }
 
-    /** Étudiants résidents (assignation active) répartis entre hommes et femmes, d'après le genre de l'étudiant. */
-    private function residents(): array
+    /** Étudiants résidents (séjour en cours à la fin de la période) répartis entre hommes et femmes, d'après le genre de l'étudiant. */
+    private function residents(User $user, Carbon $debut, Carbon $fin): array
     {
-        $parGenre = $this->compter(Etudiant::query()->whereIn('id_etudiant', AssignationChambre::actives()->select('etudiant_id')), 'genre_id');
+        $parGenre = $this->compter(Etudiant::query()->whereIn('id_etudiant', AssignationChambre::query()->activesAu($fin)->select('etudiant_id')), 'genre_id');
         $genres = Genre::query()->whereIn('id', $parGenre->keys()->filter())->pluck('name', 'id');
         $regles = app(AttributionRules::class);
         $parSexe = ['m' => 0, 'f' => 0, '' => 0];
@@ -356,9 +371,9 @@ class HousingDashboardRecap
         ])), $this->nombre(array_sum($parSexe)), 'étudiants résidents');
     }
 
-    private function reaffectations(): array
+    private function reaffectations(User $user, Carbon $debut, Carbon $fin): array
     {
-        $compteurs = $this->compter(Reaffectation::query());
+        $compteurs = $this->compter(Reaffectation::query()->whereBetween('created_at', [$debut, $fin]));
         $couleurs = [Reaffectation::ATTENTE_ACCORD => self::VERT_PALE, Reaffectation::EN_ATTENTE => self::ORANGE, Reaffectation::VALIDEE => self::VERT,
             Reaffectation::REJETEE => self::ROUGE, Reaffectation::REFUS_TIERS => self::GRIS, Reaffectation::ANNULEE => self::GRIS_CLAIR];
 
@@ -368,49 +383,73 @@ class HousingDashboardRecap
             $this->nombre($compteurs->sum()), 'demandes');
     }
 
-    private function absences(): array
+    private function absences(User $user, Carbon $debut, Carbon $fin): array
     {
-        $attente = AbsenceEtudiant::query()->where('statut', AbsenceEtudiant::EN_ATTENTE)->count();
+        $demandes = AbsenceEtudiant::query()->whereBetween('created_at', [$debut, $fin]);
+        $attente = (clone $demandes)->where('statut', AbsenceEtudiant::EN_ATTENTE)->count();
+        // Résidents absents à la fin de la période (maintenant, pour une période en cours).
+        $instant = now()->min($fin);
         $absents = AbsenceEtudiant::query()->where('statut', AbsenceEtudiant::ACCORDEE)
-            ->where('date_depart', '<=', now())->where('date_retour', '>=', now())->count();
+            ->where('date_depart', '<=', $instant)->where('date_retour', '>=', $instant)->count();
 
-        return $this->chart('area', 'Demandes des six derniers mois',
-            $this->parMois(AbsenceEtudiant::query(), 'created_at', self::ORANGE),
+        return $this->chart('area', 'Demandes de la période',
+            $this->courbe($demandes, 'created_at', self::ORANGE, $debut, $fin),
             $this->nombre($absents), $absents > 1 ? 'résidents absents' : 'résident absent',
             $attente > 0 ? $this->pluriel($attente, 'demande à traiter', 'demandes à traiter') : null);
     }
 
-    private function paiements(): array
+    /**
+     * Recouvrement des loyers des mois compris dans la période choisie, toutes campagnes confondues : un loyer compte pour
+     * son mois de facturation, quelle que soit la date de son paiement. Pour un jour ou une semaine : loyers du mois.
+     * Mêmes montants que la page Paiements : soldes de la table `loyers` + mois écoulés non facturés des résidents.
+     */
+    private function paiements(User $user, Carbon $debut, Carbon $fin): array
     {
-        // Même calcul que les indicateurs de la page Paiements sur sa campagne par défaut (la campagne active, sinon la plus récente) :
-        // soldes de la table `loyers` + mois écoulés non facturés des résidents.
-        $campagnes = Campagne::query()->orderByDesc('created_at')->get(['id_campagne', 'statut']);
-        $campagneId = ($campagnes->firstWhere('statut', 'active') ?? $campagnes->first())?->id_campagne;
-        $loyers = app(LoyerService::class)->getStatistiquesLoyers(null, null, null, $campagneId);
-        $nonFactures = app(EtudiantPaiements::class)->moisNonFacturesDesResidents($campagneId);
-        $paye = max(0, (float) ($loyers['total_paye'] ?? 0));
-        $impaye = max(0, (float) ($loyers['total_solde_restant'] ?? 0) + (float) ($nonFactures['montant'] ?? 0));
+        $rang = fn (Carbon $date) => $date->year * 12 + $date->month;
+        $loyers = Loyer::query()->where('statut', '!=', 'annule')
+            ->whereRaw('annee_facturation * 12 + mois_facturation BETWEEN ? AND ?', [$rang($debut), $rang($fin)])
+            ->toBase()->get(['total_paye', 'solde_restant']);
+        $nonFactures = app(EtudiantPaiements::class)->moisNonFacturesDesResidents(null, $debut->format('Y-m'), $fin->format('Y-m'));
+        $paye = max(0, (float) $loyers->sum('total_paye'));
+        $impaye = max(0, (float) $loyers->sum('solde_restant') + (float) $nonFactures['montant']);
         $du = $paye + $impaye;
 
-        return $this->chart('donut', 'Recouvrement des loyers (campagne en cours)', [
+        return $this->chart('donut', 'Recouvrement des loyers ('.$this->moisAffiches($debut, $fin).')', [
             ['Payé', $paye, self::VERT, formatSystemAmount($paye)],
             ['Impayés', $impaye, self::ORANGE, formatSystemAmount($impaye)],
         // Sans point d'attention « x loyers en retard » : retiré à la demande de l'utilisateur (2026-12-22).
-        ], ($du > 0 ? str_replace('.', ',', (string) round(100 * $paye / $du, 1)) : '0').' %', 'taux de recouvrement');
+        ], $du > 0 ? str_replace('.', ',', (string) round(100 * $paye / $du, 1)).' %' : '—', $du > 0 ? 'taux de recouvrement' : 'aucun loyer dû');
     }
 
-    private function discipline(): array
+    /** Mois couverts par la période : « décembre 2026 », « janvier – décembre 2026 », « septembre 2025 – août 2026 ». */
+    private function moisAffiches(Carbon $debut, Carbon $fin): string
     {
+        $debut = $debut->copy()->locale('fr');
+        $dernier = $fin->copy()->locale('fr')->translatedFormat('F Y');
+
+        return match (true) {
+            $debut->isSameMonth($fin) => $dernier,
+            $debut->year === $fin->year => $debut->translatedFormat('F').' – '.$dernier,
+            default => $debut->translatedFormat('F Y').' – '.$dernier,
+        };
+    }
+
+    private function discipline(User $user, Carbon $debut, Carbon $fin): array
+    {
+        $rapports = DisciplinaryReport::query()->whereBetween('date_incident', [$debut, $fin]);
+
         // Sans point d'attention « x rapports à traiter » : retiré à la demande de l'utilisateur (2026-12-22).
-        return $this->chart('area', 'Incidents des six derniers mois',
-            $this->parMois(DisciplinaryReport::query(), 'date_incident', self::ROUGE),
-            $this->nombre(DisciplinaryReport::query()->count()), 'rapports au total');
+        return $this->chart('area', 'Incidents de la période',
+            $this->courbe($rapports, 'date_incident', self::ROUGE, $debut, $fin),
+            $this->nombre($rapports->count()), 'rapports sur la période');
     }
 
-    private function maintenance(): array
+    private function maintenance(User $user, Carbon $debut, Carbon $fin): array
     {
-        $compteurs = $this->compter(OrdreTravail::query());
-        $urgents = OrdreTravail::query()->enCours()->whereIn('priorite', ['critique', 'urgente', 'urgent'])->count();
+        // Interventions créées pendant la période, selon leur statut actuel.
+        $interventions = OrdreTravail::query()->whereBetween('created_at', [$debut, $fin]);
+        $compteurs = $this->compter(clone $interventions);
+        $urgents = (clone $interventions)->enCours()->whereIn('priorite', ['critique', 'urgente', 'urgent'])->count();
 
         return $this->chart('bars', 'Interventions par statut', [
             ['En attente', $compteurs['en_attente'] ?? 0, self::ORANGE],
@@ -422,9 +461,9 @@ class HousingDashboardRecap
         ], $this->nombre($compteurs->sum()), 'interventions', $urgents > 0 ? $this->pluriel($urgents, 'urgente', 'urgentes') : null);
     }
 
-    private function departs(): array
+    private function departs(User $user, Carbon $debut, Carbon $fin): array
     {
-        $compteurs = $this->compter(DepartureRequest::query());
+        $compteurs = $this->compter(DepartureRequest::query()->whereBetween('date_demande', [$debut->toDateString(), $fin->toDateString()]));
         $attente = $compteurs['en_attente'] ?? 0;
 
         return $this->chart('columns', 'Demandes de sortie', [
