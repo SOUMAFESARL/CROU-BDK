@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Espace Étudiant — Résidence</title>
+    <title>Espace Étudiant — Cité</title>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono&display=swap" rel="stylesheet"/>
     <!-- Dans votre layout -->
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -126,7 +126,7 @@
         document.getElementById('badge-dem1').textContent = 'Acceptée';
         document.getElementById('actions-dem1').innerHTML = '<span style="font-size:var(--app-font-min, 15px);color:var(--teal-600);font-weight:600;">✓ Vous avez accepté cette offre</span>';
 
-        showToast('Offre acceptée. La résidence va être notifiée.');
+        showToast('Offre acceptée. La cité va être notifiée.');
     }
 
     function rejectDemande() {

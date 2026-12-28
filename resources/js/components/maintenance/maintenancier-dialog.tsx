@@ -126,7 +126,7 @@ export function MaintenancierDialog({ open, onClose, url, specialites, cites }: 
                                             )}
                                         />
                                     </Field>
-                                    <Field id="mt-cite_id" label="Résidence de rattachement" error={errors.cite_id?.message}>
+                                    <Field id="mt-cite_id" label="Cité de rattachement" error={errors.cite_id?.message}>
                                         <Controller
                                             control={control}
                                             name="cite_id"
@@ -135,8 +135,8 @@ export function MaintenancierDialog({ open, onClose, url, specialites, cites }: 
                                                     id="mt-cite_id"
                                                     value={field.value}
                                                     onChange={field.onChange}
-                                                    options={[{ value: '', label: 'Toutes les résidences' }, ...cites.map((c) => ({ value: c.id, label: c.name }))]}
-                                                    placeholder="Toutes les résidences"
+                                                    options={[{ value: '', label: 'Toutes les cités' }, ...cites.map((c) => ({ value: c.id, label: c.name }))]}
+                                                    placeholder="Toutes les cités"
                                                 />
                                             )}
                                         />
@@ -157,7 +157,7 @@ export function MaintenancierDialog({ open, onClose, url, specialites, cites }: 
                                         ['E-mail', v.email],
                                         ['Adresse', v.adresse],
                                         ['Spécialité', v.specialite ? libelleSpecialite(v.specialite) : ''],
-                                        ['Résidence', cites.find((c) => c.id === v.cite_id)?.name ?? 'Toutes les résidences'],
+                                        ['Cité', cites.find((c) => c.id === v.cite_id)?.name ?? 'Toutes les cités'],
                                         ['Notes', v.notes],
                                     ]}
                                 />

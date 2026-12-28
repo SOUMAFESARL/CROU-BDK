@@ -424,7 +424,7 @@ function TablePlaces({
         >
             {places.length === 0 ? (
                 <p className="px-4 py-3 text-sm text-muted">
-                    Aucune résidence n’est ouverte à cette campagne.
+                    Aucune cité n’est ouverte à cette campagne.
                 </p>
             ) : (
                 <div className="overflow-x-auto">

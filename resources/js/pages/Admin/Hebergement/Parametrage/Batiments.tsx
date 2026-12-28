@@ -42,7 +42,7 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
                             )}
                             {urls.editCampagne && (
                                 <a href={urls.editCampagne} className={cn(buttonVariants({ size: 'sm' }), 'h-10')}>
-                                    <Pencil className="size-4" aria-hidden /> Modifier les résidences
+                                    <Pencil className="size-4" aria-hidden /> Modifier les cités
                                 </a>
                             )}
                         </>
@@ -51,20 +51,20 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
             />
 
             {campagnes.length === 0 || batiments === null ? (
-                <Vide icone={<Building />}>Aucune campagne n’est enregistrée : les résidences se choisissent à la création d’une campagne.</Vide>
+                <Vide icone={<Building />}>Aucune campagne n’est enregistrée : les cités se choisissent à la création d’une campagne.</Vide>
             ) : (
                 <>
                     <ChoixCampagne campagnes={campagnes} valeur={campagneId} url={urls.index} />
 
                     <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                        <StatCard tone="green" label="Résidences ouvertes" value={nombre(residences.length)} />
+                        <StatCard tone="green" label="Cités ouvertes" value={nombre(residences.length)} />
                         <StatCard tone="blue" label="Bâtiments" value={nombre(residences.reduce((t, r) => t + r.batiments.length, 0))} extra={`${nombre(somme('chambres'))} chambres`} />
                         <StatCard tone="amber" label="Places" value={nombre(somme('places'))} extra={`${nombre(somme('pmr'))} chambre(s) PMR`} />
                         <StatCard tone="plum" label="Places libres" value={nombre(somme('libres'))} highlight={somme('places') > 0 && somme('libres') === 0} />
                     </div>
 
                     {residences.length === 0 ? (
-                        <Vide icone={<Hotel />}>Aucune résidence n’est associée à cette campagne.</Vide>
+                        <Vide icone={<Hotel />}>Aucune cité n’est associée à cette campagne.</Vide>
                     ) : (
                         <div className="space-y-4">
                             {residences.map((r) => (
@@ -85,7 +85,7 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
                                     }
                                 >
                                     {r.batiments.length === 0 ? (
-                                        <p className="px-4 py-4 text-sm text-muted">Aucun bâtiment dans cette résidence.</p>
+                                        <p className="px-4 py-4 text-sm text-muted">Aucun bâtiment dans cette cité.</p>
                                     ) : (
                                         <div className="overflow-x-auto">
                                             <table className="w-full text-sm">
@@ -132,7 +132,7 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
                     <div className="mt-4">
                         <Note icone={<Info />}>
                             <p>
-                                Seules les chambres actives et disponibles comptent dans les places libres. Une résidence ou un bâtiment désactivé n’est pas proposé à
+                                Seules les chambres actives et disponibles comptent dans les places libres. Une cité ou un bâtiment désactivé n’est pas proposé à
                                 l’attribution, même s’il est ouvert à la campagne.
                             </p>
                         </Note>

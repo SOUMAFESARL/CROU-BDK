@@ -25,7 +25,7 @@ export type ListeVieCiteProps = {
     choix: { cle: string; label: string; tous: string; options: OptionFiltre[] }[];
     /** Période et cité du rapport, conservées quand la liste est filtrée. */
     base: Record<string, string>;
-    exports: ExportsListe;
+    exports: ExportsListe | null;
 };
 
 function AfficheCellule({ valeur }: { valeur: Cellule }) {

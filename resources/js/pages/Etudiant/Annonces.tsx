@@ -191,7 +191,7 @@ export default function Annonces({
                 </div>
 
                 <Panneau
-                    surtitre="Vie de la résidence"
+                    surtitre="Vie de la cité"
                     titre="Fil d’actualité"
                     badge={`${pagination.total} annonce${pagination.total > 1 ? "s" : ""}`}
                 >

@@ -43,6 +43,8 @@ class ParametrageReferentielsPagesTest extends TestCase
             (require database_path('migrations/'.$migration))->up();
         }
 
+        // Lue par le sélecteur de cité partagé à toutes les pages admin (AccesCitesAdministrateur::selecteur).
+        Schema::create('cite', function (Blueprint $t) { $t->string('id_cite')->primary(); $t->string('name')->nullable(); $t->timestamps(); $t->softDeletes(); });
         Schema::create('departement', function (Blueprint $t) {
             $t->increments('id_departement'); $t->string('code_departement'); $t->string('name'); $t->string('abreviation')->nullable(); $t->text('description')->nullable();
             $t->string('created_by')->nullable(); $t->string('updated_by')->nullable(); $t->timestamps();

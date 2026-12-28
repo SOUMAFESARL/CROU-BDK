@@ -1,12 +1,11 @@
-import { Link, router } from '@inertiajs/react';
-import { Map as MapIcon, MapPin } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { MapPin } from 'lucide-react';
 import { useMemo } from 'react';
 import { ICON } from '@/components/layout/app-sidebar';
+import { OngletsRegionsVilles } from '@/components/parametrage-hebergement/onglets-regions-villes';
 import { ReferentielPage, type ChampReferentiel, type ElementReferentiel } from '@/components/parametrage-hebergement/referentiel-page';
 import { Utilisation } from '@/components/parametrage-hebergement/utilisation';
-import { buttonVariants } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Ville = ElementReferentiel & { region_id: string; region: string | null; etudiants: number; autres: number };
@@ -22,7 +21,7 @@ type Props = {
 
 const TOUTES = 'toutes';
 
-/** Villes (remplace `parametrage/villes/index.blade.php`) ; actions `store`, `update`, `delete` inchangées. */
+/** Onglet « Villes » du menu « Régions & villes » (remplace `parametrage/villes/index.blade.php`) ; actions `store`, `update`, `delete` inchangées. */
 export default function Villes({ elements, regions, stats, filters, urls }: Props) {
     const champs = useMemo<ChampReferentiel[]>(
         () => [
@@ -49,7 +48,7 @@ export default function Villes({ elements, regions, stats, filters, urls }: Prop
 
     return (
         <ReferentielPage
-            titre="Villes"
+            titre="Régions & villes"
             singulier="ville"
             un="une ville"
             feminin
@@ -63,13 +62,7 @@ export default function Villes({ elements, regions, stats, filters, urls }: Prop
             icone={<MapPin {...ICON} />}
             usage={(v) => ({ total: v.etudiants + v.autres, libelle: 'étudiant(s), campus ou compte(s)' })}
             conseilSuppression="Modifiez la ville de ces éléments avant de la supprimer."
-            actions={
-                urls.regions && (
-                    <Link href={urls.regions} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10')}>
-                        <MapIcon className="size-4" aria-hidden /> Régions
-                    </Link>
-                )
-            }
+            onglets={<OngletsRegionsVilles actif="villes" urls={{ regions: urls.regions, villes: urls.index }} />}
             filtres={
                 <div className="w-full sm:w-64">
                     <Select value={filters.region || TOUTES} onValueChange={filtrer}>

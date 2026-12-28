@@ -134,7 +134,7 @@ export default function Demande(props: DemandeProps) {
                         <p className="mt-1 text-sm text-muted">
                             {props.campagne
                                 ? `Campagne ${props.campagne.annee}${props.campagne.dateLimite ? ` · dépôt jusqu’au ${props.campagne.dateLimite}` : ''}`
-                                : 'Première demande de logement en résidence universitaire.'}
+                                : 'Première demande de logement en cité universitaire.'}
                         </p>
                     </div>
                     {contenu}

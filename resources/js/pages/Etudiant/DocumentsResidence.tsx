@@ -33,16 +33,16 @@ export default function DocumentsResidence({ documents }: { documents: DocumentR
     }, [documents, recherche]);
 
     return (
-        <EtudiantLayout title="Documents de la résidence">
+        <EtudiantLayout title="Documents de la cité">
             <div className="entete-page mb-5 flex flex-col gap-5">
                 <header>
-                    <h1 className="page-title text-xl font-medium text-gray-900">Documents de la résidence</h1>
+                    <h1 className="page-title text-xl font-medium text-gray-900">Documents de la cité</h1>
                 </header>
                 <Separator />
             </div>
 
             <div className="flex w-full flex-col gap-5">
-                <Panneau surtitre="Résidence" titre="Documents publiés" badge={documents.length}>
+                <Panneau surtitre="Cité" titre="Documents publiés" badge={documents.length}>
                     {documents.length > 3 && (
                         <div className="mb-3">
                             <Input

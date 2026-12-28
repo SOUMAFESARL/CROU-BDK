@@ -146,9 +146,9 @@ export default function DocumentsLegauxIndex({ documents, types, kpis, filters, 
     ];
 
     return (
-        <AdminLayout title="Documents de la résidence">
+        <AdminLayout title="Documents de la cité">
             <PageHeader
-                title="Documents de la résidence"
+                title="Documents de la cité"
             />
 
             <KpiFilters

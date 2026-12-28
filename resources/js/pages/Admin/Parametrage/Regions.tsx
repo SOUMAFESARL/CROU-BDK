@@ -1,11 +1,9 @@
-import { Link } from '@inertiajs/react';
-import { Map as MapIcon, MapPin } from 'lucide-react';
+import { Map as MapIcon } from 'lucide-react';
 import { ICON } from '@/components/layout/app-sidebar';
+import { OngletsRegionsVilles } from '@/components/parametrage-hebergement/onglets-regions-villes';
 import { ReferentielPage, type ChampReferentiel, type ElementReferentiel } from '@/components/parametrage-hebergement/referentiel-page';
 import { Utilisation } from '@/components/parametrage-hebergement/utilisation';
-import { buttonVariants } from '@/components/ui/button';
 import { nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Region = ElementReferentiel & { villes: number; etudiants: number; autres: number };
@@ -19,11 +17,11 @@ type Props = {
 
 const CHAMPS: ChampReferentiel[] = [{ cle: 'name', label: 'Nom', max: 150, requis: 'Renseignez le nom de la région.', placeholder: 'Ex. Région du Gontougo' }];
 
-/** Régions (remplace `parametrage/regions/index.blade.php`) ; actions `store`, `update`, `delete` inchangées. */
+/** Onglet « Régions » du menu « Régions & villes » (remplace `parametrage/regions/index.blade.php`) ; actions `store`, `update`, `delete` inchangées. */
 export default function Regions({ elements, stats, filters, urls }: Props) {
     return (
         <ReferentielPage
-            titre="Régions"
+            titre="Régions & villes"
             singulier="région"
             un="une région"
             feminin
@@ -37,13 +35,7 @@ export default function Regions({ elements, stats, filters, urls }: Props) {
             icone={<MapIcon {...ICON} />}
             usage={(r) => ({ total: r.villes + r.etudiants + r.autres, libelle: 'ville(s), étudiant(s), campus ou compte(s)' })}
             conseilSuppression="Rattachez ces éléments à une autre région avant de la supprimer."
-            actions={
-                urls.villes && (
-                    <Link href={urls.villes} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10')}>
-                        <MapPin className="size-4" aria-hidden /> Villes
-                    </Link>
-                )
-            }
+            onglets={<OngletsRegionsVilles actif="regions" urls={{ regions: urls.index, villes: urls.villes }} />}
             colonnes={[
                 {
                     key: 'villes',

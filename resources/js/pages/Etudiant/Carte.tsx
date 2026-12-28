@@ -196,7 +196,7 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
             const chezMoi = residence?.cite_id === cite.id;
             g.cites.addLayer(
                 L.marker(cite.position, { icon: icone('cite', { choisi, chezMoi }), zIndexOffset: choisi || chezMoi ? 1000 : 500, riseOnHover: true })
-                    .bindTooltip(infobulle(cite.name, chezMoi ? 'Ma résidence' : cite.type), { direction: 'top', className: 'carte-infobulle' })
+                    .bindTooltip(infobulle(cite.name, chezMoi ? 'Ma cité' : cite.type), { direction: 'top', className: 'carte-infobulle' })
                     .on('click', () => setSelection({ type: 'cite', id: cite.id })),
             );
         });
@@ -320,12 +320,12 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
                 </div>
 
                 {residence && (maCite || monBatiment) && (
-                    <section aria-label="Ma résidence" className="flex flex-col gap-3 rounded-brand border border-secondary/60 bg-soft p-4 sm:flex-row sm:items-center">
+                    <section aria-label="Ma cité" className="flex flex-col gap-3 rounded-brand border border-secondary/60 bg-soft p-4 sm:flex-row sm:items-center">
                         <span className="flex size-10 shrink-0 items-center justify-center rounded-brand bg-primary text-white" aria-hidden>
                             <Home {...ICON} />
                         </span>
                         <div className="min-w-0 flex-1">
-                            <p className="text-xs font-medium tracking-wide text-primary uppercase">Ma résidence</p>
+                            <p className="text-xs font-medium tracking-wide text-primary uppercase">Ma cité</p>
                             <p className="truncate text-sm text-gray-900">
                                 {[maCite?.name, monBatiment && `Bâtiment ${monBatiment.name}`, residence.chambre && `Chambre ${residence.chambre}`].filter(Boolean).join(' · ')}
                             </p>
@@ -352,7 +352,7 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
                                     </a>
                                 </>
                             ) : (
-                                <span className="text-xs text-muted">Votre résidence n'est pas encore positionnée sur la carte.</span>
+                                <span className="text-xs text-muted">Votre cité n'est pas encore positionnée sur la carte.</span>
                             )}
                         </div>
                     </section>
@@ -382,7 +382,7 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
                                 ))}
                             </div>
                             <div className="pointer-events-auto flex gap-2">
-                                {residencePosition && <BoutonCarte label="Ma résidence" icon={Home} onClick={voirMaResidence} />}
+                                {residencePosition && <BoutonCarte label="Ma cité" icon={Home} onClick={voirMaResidence} />}
                                 <BoutonCarte label="Tout afficher" icon={Maximize2} onClick={() => recadrer()} />
                                 <BoutonCarte label="Ma position" icon={LocateFixed} onClick={maPosition} occupe={localisation} />
                             </div>
@@ -469,7 +469,7 @@ export default function Carte({ cites, batiments, campus, residence }: CarteProp
                                                 <span className="min-w-0 flex-1">
                                                     <span className="flex items-center gap-1.5">
                                                         <span className={cn('truncate text-sm font-medium', ouverte ? 'text-primary' : 'text-gray-900')}>{cite.name}</span>
-                                                        {chezMoi && <span className="shrink-0 rounded-sm bg-[#FAAB04]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#a86f00]">Ma résidence</span>}
+                                                        {chezMoi && <span className="shrink-0 rounded-sm bg-[#FAAB04]/15 px-1.5 py-0.5 text-[11px] font-medium text-[#a86f00]">Ma cité</span>}
                                                     </span>
                                                     <span className="block truncate text-xs text-muted">
                                                         {[cite.type, `${enfants.length} bâtiment${enfants.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
@@ -557,7 +557,7 @@ function Legende({ avecResidence }: { avecResidence: boolean }) {
         { label: 'Cité', classe: 'rounded-full bg-primary text-white', icon: Building2 },
         { label: 'Bâtiment', classe: 'rounded-[5px] border border-primary bg-white text-primary', icon: Building },
         { label: 'Campus', classe: 'rounded-full bg-accent text-gray-900', icon: GraduationCap },
-        ...(avecResidence ? [{ label: 'Ma résidence', classe: 'rounded-full bg-primary text-white ring-2 ring-[#FAAB04]', icon: Home }] : []),
+        ...(avecResidence ? [{ label: 'Ma cité', classe: 'rounded-full bg-primary text-white ring-2 ring-[#FAAB04]', icon: Home }] : []),
     ];
 
     return (
@@ -629,7 +629,7 @@ function Fiche({ cite, batiment, campus, residence, onClose, onCentrer }: FicheP
             {chezMoi && (
                 <p className="mx-4 mb-1 inline-flex items-center gap-1.5 rounded-sm bg-[#FAAB04]/15 px-2 py-1 text-xs font-medium text-[#a86f00]">
                     <Home size={14} strokeWidth={1.5} aria-hidden />
-                    {batiment ? 'Votre bâtiment' : 'Votre résidence'}
+                    {batiment ? 'Votre bâtiment' : 'Votre cité'}
                     {batiment && residence?.chambre && ` · chambre ${residence.chambre}`}
                 </p>
             )}

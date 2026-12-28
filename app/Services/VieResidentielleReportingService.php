@@ -124,7 +124,7 @@ class VieResidentielleReportingService
             'filtres' => $filtres,
             'choix' => $choix,
             'base' => $base + $autres,
-            'exports' => collect(['excel', 'pdf'])->mapWithKeys(fn ($format) => [
+            'exports' => ! $user->hasPermission('hebergement.reporting.export') ? null : collect(['excel', 'pdf'])->mapWithKeys(fn ($format) => [
                 $format => route('admin.hebergement.reporting.vie-cite.export', ['onglet' => $onglet, 'format' => $format] + $parametres),
             ])->all(),
         ];

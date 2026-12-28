@@ -359,11 +359,11 @@ function Editeur({ document, versions, urls }: Props) {
                                         {...register('institution')}
                                     />
                                 </Field>
-                                <Field id="scope_label" label="Résidence ou périmètre concerné" error={errors.scope_label?.message} hint="Facultatif.">
+                                <Field id="scope_label" label="Cité ou périmètre concerné" error={errors.scope_label?.message} hint="Facultatif.">
                                     <Input
                                         id="scope_label"
                                         maxLength={150}
-                                        placeholder="Ex. Ensemble des résidences"
+                                        placeholder="Ex. Ensemble des cités"
                                         invalid={!!errors.scope_label}
                                         {...register('scope_label')}
                                     />
@@ -496,7 +496,7 @@ function Editeur({ document, versions, urls }: Props) {
                                 <div className="min-w-0">
                                     <h2 className="text-base font-medium text-gray-900">Valider le document enregistré</h2>
                                     <p className="text-sm text-muted">
-                                        La validation conserve le fichier dans l’historique et le met à disposition dans les documents de la résidence.
+                                        La validation conserve le fichier dans l’historique et le met à disposition dans les documents de la cité.
                                     </p>
                                 </div>
                             </div>

@@ -157,7 +157,7 @@ export function AssignerDialog({ open, onClose, url, maintenanciers }: { open: b
                                             ['Spécialité', libelleSpecialite(technicien.specialite)],
                                             ['Téléphone', technicien.tel ?? ''],
                                             ['E-mail', technicien.email ?? ''],
-                                            ['Résidence', technicien.cite ?? 'Toutes'],
+                                            ['Cité', technicien.cite ?? 'Toutes'],
                                         ]}
                                     />
                                 )}

@@ -35,4 +35,11 @@ export const periodeReclamationSchema = z
         message: 'La date de fin doit être postérieure ou égale à la date de début.',
     });
 
+/** Fermeture anticipée d'une période : motif obligatoire. */
+export const fermeturePeriodeSchema = z.object({
+    motif: z.string().trim().min(1, 'Indiquez le motif de la fermeture.').min(5, 'Le motif doit contenir au moins 5 caractères.').max(1000, 'Le motif ne doit pas dépasser 1 000 caractères.'),
+});
+
+export type FermeturePeriode = z.infer<typeof fermeturePeriodeSchema>;
+
 export type PeriodeReclamation = z.infer<typeof periodeReclamationSchema>;

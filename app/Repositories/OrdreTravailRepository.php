@@ -38,7 +38,10 @@ class OrdreTravailRepository implements OrdreTravailRepositoryInterface
         $query = $this->model->withDefaultRelations()->newQuery();
 
         if (array_key_exists('completed', $filters)) {
-            $query->where('statut', $filters['completed'] ? '=' : '!=', 'termine');
+            // null : tous les ordres, du plus récent au plus ancien.
+            if ($filters['completed'] !== null) {
+                $query->where('statut', $filters['completed'] ? '=' : '!=', 'termine');
+            }
             $query->orderByDesc($filters['completed'] ? 'date_resolution' : 'created_at')
                 ->orderByDesc('id_ordres_travail');
         }

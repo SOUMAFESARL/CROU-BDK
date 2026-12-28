@@ -225,12 +225,12 @@ export default function Criteres({
                             />
                         </Bloc>
                         <Bloc
-                            titre="Résidences ouvertes"
+                            titre="Cités ouvertes"
                             icone={<Hotel {...ICON} />}
                         >
                             <Liste
                                 elements={contexte.residences}
-                                vide="Aucune résidence associée."
+                                vide="Aucune cité associée."
                             />
                         </Bloc>
                     </div>

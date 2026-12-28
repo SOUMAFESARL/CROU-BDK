@@ -23,7 +23,7 @@ class RolePermissionController extends Controller
         'hebergement' => 'Hébergement',
         'parametrage' => 'Paramètres',
         'activity' => 'Journal d’activité',
-        'parametrage.legal-documents' => 'Documents de la résidence',
+        'parametrage.legal-documents' => 'Documents de la cité',
         'parametrage.payment-providers' => 'API de paiement',
     ];
 

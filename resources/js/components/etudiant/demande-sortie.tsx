@@ -117,7 +117,7 @@ export function DemandeSortie({ formulaire, dansModale = false, onEnvoyee }: { f
                             <Info libelle="Nom complet" valeur={formulaire.nom} />
                             <Info libelle="Matricule étudiant" valeur={formulaire.matricule} />
                             <Info libelle="Chambre actuelle" valeur={formulaire.chambre ? `Chambre ${formulaire.chambre}` : null} />
-                            <Info libelle="Résidence" valeur={formulaire.residence} />
+                            <Info libelle="Cité" valeur={formulaire.residence} />
                         </dl>
                         <div className="flex flex-col gap-4">
                             <Field

@@ -49,6 +49,7 @@ type ActivityLogsIndexProps = {
     profils: Record<string, string>;
     actions: Record<Action, string>;
     canViewAll: boolean;
+    canExport: boolean;
     /** Au-delà, l'impression est refusée : affiner les filtres. */
     limiteImpression: number;
 };
@@ -75,7 +76,7 @@ const initiales = (name: string) =>
         .join('')
         .toUpperCase() || 'A';
 
-export default function ActivityLogsIndex({ logs, filters, profils, actions, canViewAll, limiteImpression }: ActivityLogsIndexProps) {
+export default function ActivityLogsIndex({ logs, filters, profils, actions, canViewAll, canExport, limiteImpression }: ActivityLogsIndexProps) {
     const { errors } = usePage<SharedProps>().props;
     const filtered = Object.values(filters).some((value) => value !== '');
     const [recherche, setRecherche] = useState(filters.q);
@@ -165,35 +166,37 @@ export default function ActivityLogsIndex({ logs, filters, profils, actions, can
             <div className="entete-page mb-6 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="page-title text-xl font-medium text-gray-900">{canViewAll ? 'Activités de tous les utilisateurs' : 'Mes activités'}</h1>
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="secondary" size="sm" className="h-10 px-4" disabled={logs.total === 0}>
-                                <Download {...ICON} aria-hidden />
-                                Exporter
-                                <ChevronDown {...ICON} aria-hidden />
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
-                            {logs.total <= limiteImpression ? (
+                    {canExport && (
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="secondary" size="sm" className="h-10 px-4" disabled={logs.total === 0}>
+                                    <Download {...ICON} aria-hidden />
+                                    Exporter
+                                    <ChevronDown {...ICON} aria-hidden />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                                {logs.total <= limiteImpression ? (
+                                    <DropdownMenuItem asChild className="cursor-pointer">
+                                        <LienPdf href={exportUrl('impression')} titre="Journal d'activité">
+                                            <Printer aria-hidden />
+                                            Imprimer (PDF)
+                                        </LienPdf>
+                                    </DropdownMenuItem>
+                                ) : (
+                                    <DropdownMenuItem disabled>
+                                        <Printer aria-hidden /> PDF : {limiteImpression} activités au plus
+                                    </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem asChild className="cursor-pointer">
-                                    <LienPdf href={exportUrl('impression')} titre="Journal d'activité">
-                                        <Printer aria-hidden />
-                                        Imprimer (PDF)
-                                    </LienPdf>
+                                    <a href={exportUrl('export')} download>
+                                        <FileSpreadsheet aria-hidden />
+                                        Excel (.xlsx)
+                                    </a>
                                 </DropdownMenuItem>
-                            ) : (
-                                <DropdownMenuItem disabled>
-                                    <Printer aria-hidden /> PDF : {limiteImpression} activités au plus
-                                </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem asChild className="cursor-pointer">
-                                <a href={exportUrl('export')} download>
-                                    <FileSpreadsheet aria-hidden />
-                                    Excel (.xlsx)
-                                </a>
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    )}
                 </div>
                 <Separator />
             </div>

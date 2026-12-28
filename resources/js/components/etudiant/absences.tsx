@@ -450,7 +450,7 @@ function FormulaireDemande({ formulaire, onEnvoyee }: { formulaire: FormulaireAb
                         <Info libelle="Nom complet" valeur={formulaire.nom} />
                         <Info libelle={formulaire.numero_table ? 'N° de table au bac' : 'Matricule étudiant'} valeur={formulaire.numero_table ?? formulaire.matricule} />
                         <Info libelle="Chambre" valeur={formulaire.chambre} />
-                        <Info libelle="Résidence" valeur={formulaire.residence} />
+                        <Info libelle="Cité" valeur={formulaire.residence} />
                         <Info libelle="Type d’absence" valeur={type && formulaire.types[type]} />
                         <Info libelle="Départ" valeur={dateHeure(valeurs.date_depart)} />
                         <Info libelle="Retour" valeur={dateHeure(valeurs.date_retour)} />

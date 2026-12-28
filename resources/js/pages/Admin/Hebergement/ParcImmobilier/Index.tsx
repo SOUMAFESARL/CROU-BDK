@@ -20,7 +20,7 @@ import { DataTablePagination } from '@/components/data-table/data-table-paginati
 import { MenuExport } from '@/components/data-table/menu-export';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
-import { ItemActions, type ParcActions } from '@/components/parc-immobilier/actions';
+import { ItemActionsMenu, type ParcActions } from '@/components/parc-immobilier/actions';
 import { ChambreDialog } from '@/components/parc-immobilier/chambre-dialog';
 import { DetailsSheet } from '@/components/parc-immobilier/details-sheet';
 import { EntityCard } from '@/components/parc-immobilier/entity-card';
@@ -795,14 +795,11 @@ function NomCellule({ item, sousTitre, onClick }: { item: ParcItem; sousTitre: R
 
 function CelluleOccupation({ item }: { item: CiteItem | BatimentItem }) {
     return (
-        <div className="w-36 space-y-1.5">
-            <div className="flex justify-between text-xs">
-                <span className="text-muted">
-                    {nombre.format(item.resume.occupants)}/{nombre.format(item.resume.places)} places
-                </span>
-                <span className="font-medium text-gray-900">{tauxOccupation(item.resume)} %</span>
-            </div>
-            <OccupationBar resume={item.resume} />
+        <div className="whitespace-nowrap">
+            <span className="font-medium text-gray-900">{tauxOccupation(item.resume)} %</span>
+            <span className="block text-xs text-muted">
+                {nombre.format(item.resume.occupants)}/{nombre.format(item.resume.places)} places
+            </span>
         </div>
     );
 }
@@ -814,7 +811,7 @@ function colonnes(niveau: Niveau, actions: ParcActions): DataTableColumn<ParcIte
         header: <span className="sr-only">Actions</span>,
         headClassName: 'w-px text-right',
         className: 'text-right',
-        cell: (item) => <ItemActions item={item} actions={actions} />,
+        cell: (item) => <ItemActionsMenu item={item} actions={actions} />,
     };
 
     if (niveau === 'chambre') {

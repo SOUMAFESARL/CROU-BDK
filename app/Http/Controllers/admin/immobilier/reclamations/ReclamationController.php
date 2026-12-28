@@ -119,9 +119,16 @@ class ReclamationController extends Controller
                 'date_debut' => $periode->date_debut->toDateString(),
                 'date_fin' => $periode->date_fin->toDateString(),
                 'etat' => $periode->etat(),
+                'fermeture' => $periode->ferme_at ? [
+                    'motif' => $periode->motif_fermeture,
+                    'par' => $periode->ferme_par_nom,
+                    'date' => $periode->ferme_at->format('Y-m-d H:i'),
+                    'date_fin_initiale' => $periode->date_fin_initiale?->toDateString(),
+                ] : null,
                 'reclamations' => (int) $periode->reclamations_count,
                 'urls' => [
                     'update' => route(self::ROUTE.'periodes.update', ['periode' => $periode->getKey()]),
+                    'fermer' => $periode->etat() === 'ouverte' ? route(self::ROUTE.'periodes.fermer', ['periode' => $periode->getKey()]) : null,
                     'destroy' => $periode->reclamations_count ? null : route(self::ROUTE.'periodes.destroy', ['periode' => $periode->getKey()]),
                 ],
             ]),
@@ -144,6 +151,21 @@ class ReclamationController extends Controller
         $this->reclamations->enregistrerPeriode($this->validerPeriode($request, $periode), $periode, $request->user('admin'));
 
         return back()->with('success', 'Période de réclamation modifiée.');
+    }
+
+    /** Fermeture anticipée d'une période ouverte, avec motif obligatoire. */
+    public function fermerPeriode(Request $request, ReclamationPeriode $periode): RedirectResponse
+    {
+        $donnees = $request->validate([
+            'motif' => ['required', 'string', 'min:5', 'max:1000'],
+        ], [
+            'motif.required' => 'Indiquez le motif de la fermeture.',
+            'motif.min' => 'Le motif doit contenir au moins 5 caractères.',
+            'motif.max' => 'Le motif ne doit pas dépasser 1 000 caractères.',
+        ]);
+        $this->reclamations->fermerPeriode($periode, $donnees['motif'], $request->user('admin'));
+
+        return back()->with('success', 'Période de réclamation fermée.');
     }
 
     public function destroyPeriode(ReclamationPeriode $periode): RedirectResponse

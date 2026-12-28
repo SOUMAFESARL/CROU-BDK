@@ -70,7 +70,7 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
 
             <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
                 <div className="grid grid-cols-3 gap-2">
-                    <Chiffre icon={<Houses />} valeur={campagne.residences.length} libelle="Résidence(s)" />
+                    <Chiffre icon={<Houses />} valeur={campagne.residences.length} libelle="Cité(s)" />
                     <Chiffre icon={<BedDouble />} valeur={places} libelle="Place(s) libre(s)" />
                     <Chiffre icon={<FileText />} valeur={campagne.documents.length} libelle="Document(s)" />
                 </div>
@@ -154,9 +154,9 @@ function Contenu({ campagne }: { campagne: CampagneItem }) {
                     </ul>
                 </Section>
 
-                <Section titre="Résidences concernées" icon={<Building2 />}>
+                <Section titre="Cités concernées" icon={<Building2 />}>
                     {campagne.residences.length === 0 ? (
-                        <Vide>Aucune résidence associée.</Vide>
+                        <Vide>Aucune cité associée.</Vide>
                     ) : (
                         <ul className="space-y-2">
                             {campagne.residences.map((residence, index) => (

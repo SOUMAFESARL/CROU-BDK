@@ -217,7 +217,7 @@
                     <li class="{{ $subMenu === 'legal-documents' ? 'text-yellow-600 font-semibold bg-gray-100 rounded' : 'text-gray-600' }}">
                         @adminroute('admin.parametrage.legal-documents.index')
                         <a href="{{ route('admin.parametrage.legal-documents.index') }}" class="flex items-center gap-2 px-2 py-2 rounded hover:bg-gray-50">
-                            <i class="fa-solid fa-file-signature"></i> Documents de la résidence
+                            <i class="fa-solid fa-file-signature"></i> Documents de la cité
                         </a>
                         @endadminroute
                     </li>

@@ -51,7 +51,7 @@ class MaintenancierRequest extends FormRequest
             'email.unique' => 'Cet email est déjà utilisé par un autre maintenancier',
             'specialite.required' => 'La spécialité est obligatoire',
             'specialite.in' => 'La spécialité sélectionnée n\'est pas valide',
-            'cite_id.exists' => 'La résidence sélectionnée n\'existe pas',
+            'cite_id.exists' => 'La cité sélectionnée n\'existe pas',
         ];
     }
 

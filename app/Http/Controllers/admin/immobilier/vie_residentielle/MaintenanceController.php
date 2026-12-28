@@ -17,6 +17,8 @@ use App\Models\User;
 use App\Repositories\Interfaces\MaintenancierRepositoryInterface;
 use App\Repositories\Interfaces\OrdreTravailServiceInterface;
 use App\Services\AdminAccess;
+use App\Support\SimpleXlsx;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
@@ -46,6 +48,16 @@ class MaintenanceController extends Controller
 
     /** Statuts d'un ordre de travail encore ouvert. */
     private const OUVERTS = ['en_attente', 'en_cours', 'en_attente_pieces', 'reporte'];
+
+    /** Valeurs du filtre d'état (vide : tous les ordres). */
+    private const ETATS = ['ouverts' => 'Non terminés', 'termines' => 'Terminés'];
+
+    /** Nombre maximal d'ordres exportés, pour protéger le serveur. */
+    private const LIMITE_EXCEL = 10000;
+
+    private const LIMITE_PDF = 1000;
+
+    private const MEMOIRE_PDF = '512M';
 
     /**
      * URL d'une route admin, ou null si l'administrateur connecté n'y a pas accès (remplace `@adminroute`).
@@ -129,7 +141,12 @@ class MaintenanceController extends Controller
         ])->values()->all();
     }
 
-    public function index(Request $request)
+    /**
+     * Filtres de la liste et des exports ; une valeur inconnue est ignorée.
+     *
+     * @return array{0: array<string, string>, 1: string, 2: ?bool} filtres du service, état choisi, `completed` (null : tous)
+     */
+    private function filtres(Request $request): array
     {
         $filters = array_filter($request->only(['statut', 'priorite', 'categorie', 'cite_id', 'search']), fn ($valeur) => filled($valeur));
         $filters = array_intersect_key($filters, array_flip(['priorite', 'categorie', 'cite_id', 'search']));
@@ -139,41 +156,24 @@ class MaintenanceController extends Controller
         if (isset($filters['categorie']) && ! array_key_exists($filters['categorie'], OrdreTravail::CATEGORIES_INTERVENTIONS)) {
             unset($filters['categorie']);
         }
+        $etat = is_string($request->query('etat')) && isset(self::ETATS[$request->query('etat')]) ? $request->query('etat') : '';
 
+        return [$filters, $etat, $etat === '' ? null : $etat === 'termines'];
+    }
+
+    public function index(Request $request)
+    {
+        // Les indicateurs ne suivent pas le filtre d'état.
+        [$filters, $etat, $completed] = $this->filtres($request);
         $url = $this->urlSiAutorise($request);
-        $ordres = $this->service->getPaginated(array_merge($filters, ['completed' => false]), 10)->withQueryString()
-            ->through(fn (OrdreTravail $ordre) => $this->ligne($ordre, $url));
-        $ordresTermines = $this->service->getPaginated(array_merge($filters, ['completed' => true, 'page_name' => 'termines_page']), 10)->withQueryString()
+        $ordres = $this->service->getPaginated(array_merge($filters, ['completed' => $completed]), 10)->withQueryString()
             ->through(fn (OrdreTravail $ordre) => $this->ligne($ordre, $url));
         $stats = $this->service->getStats($filters);
-        $cites = $this->citeService->getCites();
-
-        // Synthèse par cité (mêmes calculs que l'ancien écran).
-        $statsParCite = $cites->map(function ($cite) use ($filters) {
-            $citeFilters = array_merge($filters, ['cite_id' => $cite->id_cite]);
-            $citeStats = $this->service->getStats($citeFilters);
-            $topCause = $this->service->getAll($citeFilters)->filter(fn ($ordre) => ! empty($ordre->cause))
-                ->groupBy('cause')
-                ->sortByDesc(fn ($group) => $group->count())
-                ->keys()
-                ->first();
-
-            return [
-                'id' => $cite->id_cite,
-                'name' => $cite->name,
-                'total' => (int) $citeStats['total'],
-                'termine' => (int) $citeStats['termine'],
-                'urgent' => (int) $citeStats['urgent'],
-                'cout_total' => (float) $citeStats['cout_total'],
-                'temps_moyen' => round((float) $citeStats['temps_moyen_resolution'], 1),
-                'taux_resolution' => $citeStats['total'] > 0 ? (int) round(($citeStats['termine'] / $citeStats['total']) * 100) : 0,
-                'principale_cause' => $topCause ? ucfirst(str_replace('_', ' ', $topCause)) : null,
-            ];
-        })->values()->all();
+        $parametres = array_filter([...$filters, 'etat' => $etat]);
+        $excel = $url('admin.hebergement.maintenance.export', ['format' => 'excel', ...$parametres]);
 
         return Inertia::render('Admin/Hebergement/Maintenance/Index', [
             'ordres' => $ordres,
-            'ordresTermines' => $ordresTermines,
             'stats' => [
                 'total' => (int) $stats['total'],
                 'en_attente' => (int) $stats['en_attente'],
@@ -183,16 +183,19 @@ class MaintenanceController extends Controller
                 'urgent' => (int) $stats['urgent'],
                 'cout_total' => (float) $stats['cout_total'],
                 'temps_moyen' => round((float) $stats['temps_moyen_resolution'], 1),
-                'satisfaction' => (int) ($stats['taux_satisfaction'] ?? 0),
-                'satisfaction_count' => (int) ($stats['satisfaction_count'] ?? 0),
             ],
-            'statsParCite' => $statsParCite,
             'filters' => [
                 'search' => $filters['search'] ?? '',
                 'cite_id' => $filters['cite_id'] ?? '',
                 'priorite' => $filters['priorite'] ?? '',
                 'categorie' => $filters['categorie'] ?? '',
+                'etat' => $etat,
             ],
+            // null sans le droit d'exporter ; PDF absent au-delà de sa limite.
+            'exports' => $excel ? array_filter([
+                'excel' => $excel,
+                'pdf' => $ordres->total() <= self::LIMITE_PDF ? $url('admin.hebergement.maintenance.export', ['format' => 'pdf', ...$parametres]) : null,
+            ]) : null,
             'categories' => $this->categories(),
             'specialites' => Maintenancier::SPECIALITE,
             'maintenanciers' => $this->maintenanciers(),
@@ -201,9 +204,65 @@ class MaintenanceController extends Controller
                 'index' => route('admin.hebergement.maintenance.index'),
                 'store' => $url('admin.hebergement.maintenance.store_ot'),
                 'storeMaintenancier' => $url('admin.hebergement.maintenance.store_maintenancier'),
-                'rapport' => $url('admin.hebergement.reporting.module', ['module' => 'vie-cite']),
             ],
         ]);
+    }
+
+    /** Ordres de travail (toutes les pages, filtres de l'écran appliqués) : classeur Excel, ou PDF à imprimer. */
+    public function export(Request $request, string $format)
+    {
+        [$filters, $etat, $completed] = $this->filtres($request);
+        $limite = $format === 'pdf' ? self::LIMITE_PDF : self::LIMITE_EXCEL;
+        $ordres = $this->service->getPaginated(array_merge($filters, ['completed' => $completed, 'page_name' => 'page_export']), $limite);
+        if ($ordres->total() === 0 || $ordres->total() > $limite) {
+            return redirect()->route('admin.hebergement.maintenance.index', array_filter([...$filters, 'etat' => $etat]))
+                ->with('error', $ordres->total() === 0
+                    ? 'Aucun ordre de travail à exporter pour ces critères.'
+                    : "Trop d’ordres de travail ({$ordres->total()}) : affinez les filtres ({$limite} au plus).");
+        }
+
+        $entetes = ['N°', 'Ordre', 'Titre', 'Emplacement', 'Nom', 'Prénoms', 'Téléphone', 'Type', 'Priorité', 'Statut', 'Créé le', 'Terminé le'];
+        $lignes = $ordres->getCollection()->values()->map(function (OrdreTravail $ordre, int $index) {
+            $o = $this->ligne($ordre, fn () => null);
+
+            return [
+                $index + 1, (string) $o['numero'], (string) $o['titre'],
+                implode(' · ', array_filter([$o['residence'] ?? 'Toute la cité', $o['batiment'], $o['chambre'] ? 'Ch. '.$o['chambre'] : null])),
+                $o['demandeur'] ? (string) $o['nom'] : 'Administration', (string) $o['prenoms'], (string) $o['telephone'],
+                $o['categorie_label'], (string) $o['priorite_label'], (string) $o['statut_label'],
+                (string) $ordre->created_at?->format('d/m/Y'), (string) $ordre->date_resolution?->format('d/m/Y'),
+            ];
+        })->all();
+
+        $fichier = 'ordres-de-travail-'.now()->format('Ymd');
+        if ($format === 'excel') {
+            return SimpleXlsx::download($fichier.'.xlsx', 'Ordres de travail', $entetes, $lignes);
+        }
+
+        $memoire = ini_parse_quantity((string) ini_get('memory_limit'));
+        if ($memoire > 0 && $memoire < ini_parse_quantity(self::MEMOIRE_PDF)) {
+            ini_set('memory_limit', self::MEMOIRE_PDF);
+        }
+
+        $cite = isset($filters['cite_id']) ? $this->citeService->getCites()->firstWhere('id_cite', $filters['cite_id']) : null;
+
+        return Pdf::loadView('pdf.liste-provisoire', [
+            'titre' => 'Maintenance — ordres de travail',
+            'precisions' => implode(' · ', array_filter([
+                $etat !== '' ? 'État : '.self::ETATS[$etat] : null,
+                isset($filters['cite_id']) ? 'Cité : '.($cite?->name ?? '—') : null,
+                isset($filters['priorite']) ? 'Priorité : '.(new OrdreTravail)->forceFill(['priorite' => $filters['priorite']])->priorite_label : null,
+                isset($filters['categorie']) ? 'Type : '.$this->libelleCategorie($filters['categorie']) : null,
+                isset($filters['search']) ? 'Recherche « '.$filters['search'].' »' : null,
+            ])),
+            'entetes' => $entetes,
+            'lignes' => $lignes,
+            'par_page' => 20,
+            'largeurs' => [4, 8, 12, 13, 8, 10, 8, 10, 6, 7, 7, 7],
+            'resume' => 'ordre(s) de travail',
+            'vide' => 'Aucun ordre de travail.',
+            'pied' => 'Document à usage interne.',
+        ])->setPaper('a4', 'landscape')->stream($fichier.'.pdf')->header('Cache-Control', 'private, no-store');
     }
 
     public function storeMaintenancier(MaintenancierRequest $request)

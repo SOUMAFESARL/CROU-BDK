@@ -39,7 +39,7 @@ export type TypeCampagne = (typeof TYPES_CAMPAGNE)[number]['value'];
 export const CONDITIONS = [
     { name: 'redoublement', label: 'Redoublants autorisés', description: 'Les étudiants redoublants peuvent postuler' },
     { name: 'pmr', label: 'Étudiants PMR', description: 'Accepter les étudiants à mobilité réduite' },
-    { name: 'is_participate', label: 'Vie en résidence', description: 'Participer aux activités organisées par le CROU Bondoukou' },
+    { name: 'is_participate', label: 'Vie en cité', description: 'Participer aux activités organisées par le CROU Bondoukou' },
     { name: 'is_discipline', label: 'Étudiant discipliné', description: 'N’avoir causé aucun trouble à l’ordre ou à la discipline' },
 ] as const;
 

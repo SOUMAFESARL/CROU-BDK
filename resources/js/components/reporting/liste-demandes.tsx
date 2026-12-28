@@ -70,7 +70,7 @@ export type DemandesProps = {
     };
     /** « Toutes les campagnes » : la colonne Campagne s’affiche. */
     toutes: boolean;
-    exports: ExportsListe;
+    exports: ExportsListe | null;
 };
 
 /** Teinte de l’état réel d’un dossier soumis. */

@@ -114,8 +114,8 @@ class AdminPermissionsTest extends TestCase
 
         $parametres = collect($menu->forUser(new User(['role_id' => 1]), $request))->firstWhere('label', 'Paramètres');
         $this->assertTrue($parametres['active']);
-        $this->assertCount(13, $parametres['children']);
-        $this->assertSame(['Villes'], array_column(array_filter($parametres['children'], fn ($c) => $c['active']), 'label'));
+        $this->assertCount(12, $parametres['children']);
+        $this->assertSame(['Régions & villes'], array_column(array_filter($parametres['children'], fn ($c) => $c['active']), 'label'));
     }
 
     public function test_inactive_module_and_missing_role_are_denied(): void
@@ -167,6 +167,85 @@ class AdminPermissionsTest extends TestCase
         $this->assertSame('hebergement.annonces.update', $rules['admin.hebergement.annonce.update']);
         $this->assertSame('hebergement.parc.create', $rules['admin.hebergement.parc-immobilier.massCreateChambres']);
         $this->assertSame('parametrage.roles.delete', $rules['admin.parametrage.roles-permissions.roles.destroy']);
+    }
+
+    /** Toute écriture et tout export suivent un droit d'action attribuable aux rôles, jamais le seul droit « Consulter ». */
+    public function test_actions_and_exports_never_rely_on_a_view_permission(): void
+    {
+        $rules = config('admin_permissions.routes');
+        // Compte de l'agent connecté : aucune permission à attribuer.
+        $personnelles = ['admin.profile.password', 'admin.profile.photo.update', 'admin.profile.photo.destroy', 'admin.cite-active.update', 'admin.logout'];
+        foreach (app('router')->getRoutes() as $route) {
+            $nom = (string) $route->getName();
+            if (! array_key_exists($nom, $rules) || in_array($nom, $personnelles, true)) {
+                continue;
+            }
+            $export = preg_match('/\.(export|export_pdf|excel|print)$/', $nom) || isset(config('admin_permissions.pages')[$nom]);
+            if (! $export && $route->methods()[0] === 'GET') {
+                continue;
+            }
+            $this->assertNotEmpty($rules[$nom], $nom);
+            foreach ((array) $rules[$nom] as $droit) {
+                $this->assertDoesNotMatchRegularExpression('/\.(view|history|personal|documents)$/', $droit, $nom);
+                $export && $this->assertStringEndsWith('.export', $droit, $nom);
+            }
+        }
+        foreach (config('admin_permissions.pages') as $export => $page) {
+            $this->assertArrayHasKey($export, $rules);
+            $this->assertArrayHasKey($page, $rules);
+        }
+    }
+
+    private function donner(string ...$slugs): User
+    {
+        DB::table('role_permission')->where('role_id', 2)->delete();
+        foreach ($slugs as $slug) {
+            $id = DB::table('permissions')->where('slug', $slug)->value('id')
+                ?? DB::table('permissions')->insertGetId(['slug' => $slug, 'module_id' => 1]);
+            DB::table('role_permission')->insert(['role_id' => 2, 'permission_id' => $id]);
+        }
+
+        return new User(['role_id' => 2]);
+    }
+
+    public function test_an_export_needs_its_own_permission_and_the_exported_page(): void
+    {
+        $access = app(AdminAccess::class);
+        foreach ([
+            'admin.users.export' => ['utilisateurs.view', 'utilisateurs.export'],
+            'admin.activity-logs.print' => ['activity.view', 'activity.export'],
+            'admin.hebergement.parc-immobilier.cites.excel' => ['hebergement.parc.view', 'hebergement.parc.export'],
+            'admin.hebergement.equipements.pdf' => ['hebergement.equipements.view', 'hebergement.equipements.export'],
+            'admin.hebergement.residents_contrat.export' => ['hebergement.residents.view', 'hebergement.residents.export'],
+            'admin.hebergement.vie_residentielle.etudiants.pdf' => ['hebergement.admissions.history', 'hebergement.vie-residentielle.export'],
+            'admin.hebergement.paiements.remboursements.export' => ['hebergement.paiements.remboursements.view', 'hebergement.paiements.remboursements.export'],
+            'admin.hebergement.maintenance.export' => ['hebergement.maintenance.view', 'hebergement.maintenance.export'],
+            'admin.hebergement.reporting.paiements.excel' => ['hebergement.reporting.view', 'hebergement.reporting.export'],
+        ] as $route => [$consulter, $exporter]) {
+            $this->assertFalse($access->allows($this->donner($consulter), $route), $route);
+            $this->assertFalse($access->allows($this->donner($exporter), $route), $route);
+            $this->assertTrue($access->allows($this->donner($consulter, $exporter), $route), $route);
+        }
+    }
+
+    public function test_each_referentiel_has_its_own_permissions(): void
+    {
+        $access = app(AdminAccess::class);
+        $agent = $this->donner('parametrage.ville.view', 'parametrage.ville.delete');
+        $this->assertTrue($access->allows($agent, 'admin.parametrage.ville.index'));
+        $this->assertTrue($access->allows($agent, 'admin.parametrage.ville.delete'));
+        foreach (['ville.update', 'region.index', 'region.delete', 'filiere.index'] as $route) {
+            $this->assertFalse($access->allows($agent, 'admin.parametrage.'.$route), $route);
+        }
+        // Sans droit sur les régions, l'entrée « Régions & villes » du menu ouvre les villes.
+        $menu = collect(app(\App\Services\AdminMenu::class)->forUser($agent, Request::create('/admin')))->firstWhere('label', 'Paramètres');
+        $this->assertSame([route('admin.parametrage.ville.index')], array_column($menu['children'], 'href'));
+
+        // « Référentiels généraux » ouvre toujours l'ensemble des référentiels.
+        $agent = $this->donner('parametrage.referentiels.delete');
+        foreach (['countrie', 'region', 'ville', 'niveau-etude', 'filiere', 'departement', 'type-utilisateur'] as $referentiel) {
+            $this->assertTrue($access->allows($agent, "admin.parametrage.$referentiel.delete"), $referentiel);
+        }
     }
 
     public function test_user_creation_requires_separate_role_assignment_permission(): void
@@ -327,6 +406,26 @@ class AdminPermissionsTest extends TestCase
             ->where('role_id', 1)->where('permissions.slug', 'like', 'hebergement.paiements.remboursements.%')->count());
         $this->assertSame(DB::table('modules')->where('slug', 'hebergement.paiements')->value('id'),
             DB::table('modules')->where('slug', 'hebergement.paiements.remboursements')->value('parent_id'));
+        // Exports : repris du droit « Consulter » ; un droit retiré ensuite n'est pas rendu par un second passage.
+        $exports = require database_path('migrations/2026_12_28_000001_add_export_et_referentiels_permissions.php');
+        $exports->up();
+        $lireRole2 = fn () => DB::table('role_permission')->join('permissions', 'permissions.id', '=', 'role_permission.permission_id')
+            ->where('role_id', 2)->pluck('permissions.slug')->sort()->values()->all();
+        $this->assertSame(['hebergement.paiements.remboursements.export', 'hebergement.paiements.remboursements.view', 'hebergement.paiements.view'], $lireRole2());
+        DB::table('role_permission')->where('role_id', 2)
+            ->where('permission_id', DB::table('permissions')->where('slug', 'hebergement.paiements.remboursements.export')->value('id'))->delete();
+        $total = DB::table('permissions')->count();
+        $exports->up();
+        $this->assertSame($total, DB::table('permissions')->count());
+        $this->assertSame(['hebergement.paiements.remboursements.view', 'hebergement.paiements.view'], $lireRole2());
+        // Export de la maintenance : rôle 1 seulement.
+        (require database_path('migrations/2026_12_28_000003_add_maintenance_export_permission.php'))->up();
+        $this->assertSame(['hebergement.paiements.remboursements.view', 'hebergement.paiements.view'], $lireRole2());
+        // Libellés courts : ni nom ni infobulle à rallonge sur les droits spécifiques.
+        (require database_path('migrations/2026_12_28_000002_raccourcir_libelles_permissions.php'))->up();
+        $this->assertSame('Traiter (plus de 2 semaines)', DB::table('permissions')->where('slug', 'hebergement.absences.traiter_longue')->value('name'));
+        $this->assertContains('export', json_decode(DB::table('modules')->where('slug', 'utilisateurs')->value('actions'), true));
+        $this->assertSame(DB::table('modules')->where('slug', 'parametrage')->value('id'), DB::table('modules')->where('slug', 'parametrage.ville')->value('parent_id'));
         foreach (config('admin_permissions.routes') as $rule) {
             foreach ((array) $rule as $slug) {
                 $this->assertTrue(DB::table('permissions')->where('slug', $slug)->exists(), $slug);

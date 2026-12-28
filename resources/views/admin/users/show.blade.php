@@ -35,7 +35,7 @@
                     <a href="{{ route('admin.users.index') }}" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i> Retour à la liste</a>
                     @endadminroute
                     @adminroute('admin.users.edit')
-                    <a href="{{ route('admin.users.edit', $user->id_user) }}" class="btn btn-primary"><i class="fas fa-edit me-1" aria-hidden="true"></i> Modifier</a>
+                    <a href="{{ route('admin.users.edit', $user->id_user) }}" class="btn btn-primary"><i class="fas fa-pencil-alt me-1" aria-hidden="true"></i> Modifier</a>
                     @endadminroute
                 </div>
             </div>

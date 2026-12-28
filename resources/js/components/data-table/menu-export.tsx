@@ -7,8 +7,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 /** Liens d'export de la liste affichée (filtres en cours) ; une option absente n'est pas proposée. */
 export type ExportsListe = { excel?: string; pdf?: string };
 
-/** Bouton « Exporter » de la barre de filtres : classeur Excel téléchargé, ou PDF affiché dans une fenêtre pour l'imprimer. */
-export function MenuExport({ exports, vide }: { exports: ExportsListe; vide: boolean }) {
+/** Bouton « Exporter » de la barre de filtres : classeur Excel téléchargé, ou PDF affiché dans une fenêtre pour l'imprimer. Absent sans le droit d'exporter (`exports` null). */
+export function MenuExport({ exports, vide }: { exports: ExportsListe | null; vide: boolean }) {
+    if (!exports) {
+        return null;
+    }
+
     return (
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>

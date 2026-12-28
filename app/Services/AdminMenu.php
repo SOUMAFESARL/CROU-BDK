@@ -26,7 +26,7 @@ class AdminMenu
         $items = [];
 
         foreach (config('admin_menu', []) as $item) {
-            if (! $this->allows($user, $item)) {
+            if (! $item = $this->accessible($user, $item)) {
                 continue;
             }
 
@@ -71,12 +71,19 @@ class AdminMenu
 
     private function allowedChildren(User $user, array $item): array
     {
-        return array_values(array_filter($item['children'] ?? [], fn (array $child) => $this->allows($user, $child)));
+        return array_values(array_filter(array_map(fn (array $child) => $this->accessible($user, $child), $item['children'] ?? [])));
     }
 
-    private function allows(User $user, array $item): bool
+    /** Entrée ouverte sur sa route ou, si l'utilisateur n'y a pas droit, sur sa route de repli (`repli`) ; null si aucune n'est permise. */
+    private function accessible(User $user, array $item): ?array
     {
-        return Route::has($item['route']) && $this->access->allows($user, $item['route']);
+        foreach (array_filter([$item['route'], $item['repli'] ?? null]) as $route) {
+            if (Route::has($route) && $this->access->allows($user, $route)) {
+                return ['route' => $route] + $item;
+            }
+        }
+
+        return null;
     }
 
     /**

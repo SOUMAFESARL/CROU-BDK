@@ -49,15 +49,17 @@ class ReportingHebergementController extends Controller
             : collect();
         $campagne = $parCampagne ? $this->campagneChoisie((string) $request->query('campagne', ''), $campagnes) : null;
 
+        $peutExporter = (bool) $user?->hasPermission('hebergement.reporting.export');
+
         return Inertia::render('Admin/Hebergement/Reporting/Index', [
             // The entry page lets users choose a module without loading every report.
             'reports' => fn () => $module === 'synthese' ? [] : array_values($service->reports($module, $debut, $fin, $citeId, $user, $campagne)),
-            'exportsEquipements' => $module === 'equipements' ? collect(['excel', 'pdf'])->mapWithKeys(fn ($format) => [
+            'exportsEquipements' => $peutExporter && $module === 'equipements' ? collect(['excel', 'pdf'])->mapWithKeys(fn ($format) => [
                 $format => route('admin.hebergement.reporting.equipements.export', [
                     'format' => $format, 'debut' => $debut->toDateString(), 'fin' => $fin->toDateString(), 'cite' => $citeId,
                 ]),
             ]) : null,
-            'chambres' => function () use ($parc, $user, $request) {
+            'chambres' => function () use ($parc, $user, $request, $peutExporter) {
                 if (!$parc) {
                     return null;
                 }
@@ -68,14 +70,14 @@ class ReportingHebergementController extends Controller
                     'liste' => $parc->listeChambres($user, $filtres),
                     'filtres' => $filtres,
                     'options' => $options,
-                    'exports' => [
+                    'exports' => ! $peutExporter ? null : [
                         'excel' => route('admin.hebergement.reporting.chambres.excel', array_filter($filtres)),
                         'pdf' => route('admin.hebergement.reporting.chambres.pdf', array_filter($filtres)),
                     ],
                 ];
             },
             // Onglet « Détail des demandes » des campagnes : liste paginée et filtrée, rechargée seule (`only`).
-            'demandes' => function () use ($module, $campagne, $user, $request) {
+            'demandes' => function () use ($module, $campagne, $user, $request, $peutExporter) {
                 if ($module !== 'campagnes' || $campagne === null) {
                     return null;
                 }
@@ -88,14 +90,14 @@ class ReportingHebergementController extends Controller
                     'filtres' => $filtres,
                     'options' => $options,
                     'toutes' => $campagne === HousingReportingService::TOUTES_CAMPAGNES,
-                    'exports' => [
+                    'exports' => ! $peutExporter ? null : [
                         'excel' => route('admin.hebergement.reporting.demandes.excel', $parametres),
                         'pdf' => route('admin.hebergement.reporting.demandes.pdf', $parametres),
                     ],
                 ];
             },
             // Onglet « Détail des résidents » : liste paginée et filtrée, rechargée seule (`only`).
-            'residents' => function () use ($module, $campagne, $request) {
+            'residents' => function () use ($module, $campagne, $request, $peutExporter) {
                 if ($module !== 'residents' || $campagne === null) {
                     return null;
                 }
@@ -108,14 +110,14 @@ class ReportingHebergementController extends Controller
                     'filtres' => $filtres,
                     'options' => $options,
                     'toutes' => $campagne === HousingReportingService::TOUTES_CAMPAGNES,
-                    'exports' => [
+                    'exports' => ! $peutExporter ? null : [
                         'excel' => route('admin.hebergement.reporting.residents.excel', $parametres),
                         'pdf' => route('admin.hebergement.reporting.residents.pdf', $parametres),
                     ],
                 ];
             },
             // Onglet « Détail des paiements » des loyers et paiements : liste paginée et filtrée, rechargée seule (`only`).
-            'paiements' => function () use ($module, $campagne, $request) {
+            'paiements' => function () use ($module, $campagne, $request, $peutExporter) {
                 if ($module !== 'finances' || $campagne === null) {
                     return null;
                 }
@@ -127,7 +129,7 @@ class ReportingHebergementController extends Controller
                     'liste' => $service->liste($campagne, $filtres),
                     'filtres' => \Illuminate\Support\Arr::except($filtres, ['date_debut', 'date_fin']),
                     'options' => $options,
-                    'exports' => [
+                    'exports' => ! $peutExporter ? null : [
                         'excel' => route('admin.hebergement.reporting.paiements.excel', $parametres),
                         'pdf' => route('admin.hebergement.reporting.paiements.pdf', $parametres),
                     ],
@@ -140,7 +142,7 @@ class ReportingHebergementController extends Controller
             'encaissements' => fn () => $module === 'finances' && $campagne !== null
                 ? app(FinanceReportingService::class)->encaissementsParJour($campagne) : null,
             // Onglet « Détail des remboursements » des loyers et paiements (agents qui consultent les remboursements de caution).
-            'remboursements' => function () use ($module, $campagne, $request, $user) {
+            'remboursements' => function () use ($module, $campagne, $request, $user, $peutExporter) {
                 $service = app(RemboursementReportingService::class);
                 if ($module !== 'finances' || $campagne === null || !$service->disponible($user)) {
                     return null;
@@ -152,7 +154,7 @@ class ReportingHebergementController extends Controller
                     'liste' => $service->liste($campagne, $filtres),
                     'filtres' => $filtres,
                     'options' => $options,
-                    'exports' => [
+                    'exports' => ! $peutExporter ? null : [
                         'excel' => route('admin.hebergement.reporting.remboursements.excel', $parametres),
                         'pdf' => route('admin.hebergement.reporting.remboursements.pdf', $parametres),
                     ],
@@ -183,7 +185,6 @@ class ReportingHebergementController extends Controller
             ])->values(),
             'cites' => $cites->map(fn ($cite) => ['id' => $cite->id_cite, 'name' => $cite->name])->values(),
             'synthese' => route('admin.hebergement.reporting.index', $query),
-            'canExport' => (bool) $user?->hasPermission('hebergement.reporting.export'),
             'generatedAt' => now()->format('d/m/Y à H:i'),
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');
     }

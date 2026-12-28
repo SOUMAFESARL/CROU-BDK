@@ -82,6 +82,8 @@ type Props<T extends ElementReferentiel> = {
     actions?: ReactNode;
     /** Boutons d'action à l'opposé du titre, au-dessus du séparateur (au lieu d'en dessous). */
     actionsEnTete?: boolean;
+    /** Onglets sous le titre (référentiels regroupés dans un même menu) ; les boutons d'action passent alors sur la ligne du titre. */
+    onglets?: ReactNode;
     note?: ReactNode;
     icone: ReactNode;
 };
@@ -163,11 +165,13 @@ export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
         <AdminLayout title={titre}>
             <PageHeader
                 title={titre}
-                actions={!props.actionsEnTete && boutons}
-                aside={props.actionsEnTete && boutons && <div className="flex flex-wrap items-center gap-2">{boutons}</div>}
+                actions={!props.actionsEnTete && !props.onglets && boutons}
+                aside={(props.actionsEnTete || props.onglets) && boutons && <div className="flex flex-wrap items-center gap-2">{boutons}</div>}
             />
 
             {props.actionsEnTete && <Separator className="-mt-2 mb-4" />}
+
+            {props.onglets}
 
             <KpiFilters
                 label={`Indicateurs : ${titre}`}

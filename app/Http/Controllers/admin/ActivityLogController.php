@@ -84,6 +84,7 @@ class ActivityLogController extends Controller
             'profils' => array_map(fn (array $profil) => $profil[1], self::PROFILS),
             'actions' => self::ACTIONS,
             'canViewAll' => $canViewAll,
+            'canExport' => app(\App\Services\AdminAccess::class)->allows($request->user('admin'), 'admin.activity-logs.export'),
             'limiteImpression' => self::PRINT_LIMIT,
         ]);
     }

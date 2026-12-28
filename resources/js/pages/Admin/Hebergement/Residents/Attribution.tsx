@@ -89,7 +89,7 @@ function estCompatible(etudiant: EtudiantOption, chambre: ChambreOption): boolea
 
 function aucuneChambre(etudiant: EtudiantOption): string {
     const destinataires = etudiant.sexe ? ` pour ${SEXES[etudiant.sexe]}` : '';
-    return `Aucune chambre${destinataires}${etudiant.pmr ? '' : ' (hors PMR)'} disponible dans les résidences de la campagne.`;
+    return `Aucune chambre${destinataires}${etudiant.pmr ? '' : ' (hors PMR)'} disponible dans les cités de la campagne.`;
 }
 
 /** Pré-contrôle affiché à l'écran (mêmes règles que l'ancienne page) ; le serveur refait la vérification complète. */

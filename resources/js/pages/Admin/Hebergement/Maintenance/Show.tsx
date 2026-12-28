@@ -1,11 +1,11 @@
 import { router } from '@inertiajs/react';
-import { ArrowLeft, Ban, Check, ClipboardPlus, Clock, Mail, Pause, Pencil, Phone, Play, RotateCcw, Star, UserCheck, Wrench } from 'lucide-react';
+import { Ban, Check, ClipboardPlus, Clock, Mail, Pause, Pencil, Phone, Play, RotateCcw, Star, UserCheck, Wrench } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { AssignerDialog, ClotureDialog, InterventionDialog, SatisfactionDialog } from '@/components/maintenance/actions-dialogs';
-import { fcfa, libelleSpecialite, PrioriteBadge, RESULTATS, StatutOtBadge, STATUTS_OT, type Maintenancier } from '@/components/maintenance/shared';
+import { fcfa, libelleSpecialite, RESULTATS, STATUTS_OT, type Maintenancier } from '@/components/maintenance/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -118,24 +118,11 @@ export default function MaintenanceShow({ ordre, maintenanciers, transitions, ur
             <PageHeader
                 title={`Ordre de travail ${ordre.numero}`}
                 aside={
-                    <span className="flex flex-wrap items-center gap-2">
-                        <StatutOtBadge statut={ordre.statut} label={ordre.statut_label} />
-                        <PrioriteBadge priorite={ordre.priorite} label={`Priorité ${ordre.priorite_label.toLowerCase()}`} />
-                    </span>
-                }
-                actions={
-                    <>
-                        {urls.index && (
-                            <a href={urls.index} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10 px-4')}>
-                                <ArrowLeft {...ICON} aria-hidden /> Retour à la liste
-                            </a>
-                        )}
-                        {urls.edit && (
-                            <a href={urls.edit} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
-                                <Pencil {...ICON} aria-hidden /> Modifier
-                            </a>
-                        )}
-                    </>
+                    urls.edit && (
+                        <a href={urls.edit} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10 px-4')}>
+                            <Pencil {...ICON} aria-hidden /> Modifier
+                        </a>
+                    )
                 }
             />
 
@@ -161,7 +148,7 @@ export default function MaintenanceShow({ ordre, maintenanciers, transitions, ur
                         <Panneau titre="Emplacement">
                             <Lignes
                                 lignes={[
-                                    ['Résidence', ordre.residence ?? 'Non définie'],
+                                    ['Cité', ordre.residence ?? 'Non définie'],
                                     ['Bâtiment', ordre.batiment ?? 'Tout le site'],
                                     ['Chambre', ordre.chambre ?? 'Parties communes'],
                                     ...(ordre.equipement ? ([['Équipement', ordre.equipement]] as [string, string][]) : []),
@@ -173,6 +160,7 @@ export default function MaintenanceShow({ ordre, maintenanciers, transitions, ur
                             <Lignes
                                 lignes={[
                                     ['Statut', STATUTS_OT[ordre.statut]?.label ?? ordre.statut_label],
+                                    ['Priorité', ordre.priorite_label],
                                     ['Échéance', ordre.date_echeance ? dateFr(ordre.date_echeance) : ''],
                                     ['Coût estimé', ordre.cout_estime !== null ? fcfa(ordre.cout_estime) : ''],
                                     ['Coût réel', ordre.cout_reel !== null ? fcfa(ordre.cout_reel) : ''],

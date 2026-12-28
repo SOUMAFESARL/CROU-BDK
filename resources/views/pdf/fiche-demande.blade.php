@@ -57,7 +57,7 @@
     </table>
     <div class="filet"></div>
 
-    <div class="campagne">Demande d’hébergement en résidence universitaire — {{ $campagne }}</div>
+    <div class="campagne">Demande d’hébergement en cité universitaire — {{ $campagne }}</div>
 
     @foreach ($rubriques as $titre => $lignes)
         <div class="bloc">

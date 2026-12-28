@@ -241,9 +241,9 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <ActiviteRecente activites={ancien.activites} />
 
-                <Panneau surtitre="Résidence" titre="Mon dernier séjour">
+                <Panneau surtitre="Cité" titre="Mon dernier séjour">
                     <Liste>
-                        <Ligne icone={Building2} libelle="Résidence" titre={ancien.residence ?? 'Non renseignée'} />
+                        <Ligne icone={Building2} libelle="Cité" titre={ancien.residence ?? 'Non renseignée'} />
                         {ancien.motif && <Ligne icone={DoorOpen} libelle="Motif de la sortie" titre={ancien.motif} />}
                         {ancien.soldeDebiteur && <Ligne icone={Coins} ton="orange" libelle="Somme due au titre de la sortie" titre={ancien.soldeDebiteur} />}
                         {ancien.nbImpayes > 0 && (
@@ -335,11 +335,11 @@ function VueResident({ resident }: TableauDeBordProps & { resident: Resident }) 
                 <ActiviteRecente activites={resident.activites} />
 
 
-                <Panneau surtitre="Résidence" titre="Informations pratiques">
+                <Panneau surtitre="Cité" titre="Informations pratiques">
                     <Liste>
                         <Ligne
                             icone={Building2}
-                            libelle="Résidence"
+                            libelle="Cité"
                             titre={infos.residence ?? 'Non attribuée'}
                             detail={infos.adresse && <span className="whitespace-normal">{infos.adresse}</span>}
                         />
@@ -468,7 +468,7 @@ function VueDemande({ demande, statut, anneeAcademique }: TableauDeBordProps & {
                         <Ligne icone={GraduationCap} libelle="Année académique" titre={anneeAcademique || 'Non renseignée'} />
                         <Ligne icone={FilePenLine} libelle="Type de demande" titre="Première demande" />
                         {demande.moyenne !== null && demande.moyenne !== '' && <Ligne icone={ChartColumn} libelle="Moyenne" titre={`${demande.moyenne}/20`} />}
-                        <Ligne icone={Building2} libelle="Résidence souhaitée" titre={demande.residenceSouhaitee ?? 'Non spécifiée'} />
+                        <Ligne icone={Building2} libelle="Cité souhaitée" titre={demande.residenceSouhaitee ?? 'Non spécifiée'} />
                     </Liste>
 
                     {demande.enAttenteAttribution && (

@@ -72,7 +72,7 @@ export type ChambresProps = {
         genres: Option[];
         pmr: Option[];
     };
-    exports: ExportsListe;
+    exports: ExportsListe | null;
 };
 
 function EtatChambreBadge({ ligne }: { ligne: LigneChambre }) {

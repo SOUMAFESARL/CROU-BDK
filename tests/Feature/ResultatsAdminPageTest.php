@@ -29,7 +29,7 @@ class ResultatsAdminPageTest extends \Tests\Support\DossierTestCase
                 Schema::table($table, fn (Blueprint $t) => $t->string($colonne)->nullable());
             }
         }
-        foreach (['2026_11_24_000005_create_reclamations_tables.php', '2026_11_25_000002_create_resultats_admission_table.php', '2026_11_25_000003_create_resultats_visibilite_table.php'] as $migration) {
+        foreach (['2026_11_24_000005_create_reclamations_tables.php', '2026_12_28_000005_add_fermeture_to_reclamation_periodes.php', '2026_11_25_000002_create_resultats_admission_table.php', '2026_11_25_000003_create_resultats_visibilite_table.php'] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
         DB::table('campagne')->update(['libelle' => 'Campagne test', 'annee_campagne' => '2026-2027']);

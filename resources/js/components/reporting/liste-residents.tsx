@@ -67,7 +67,7 @@ export type ResidentsProps = {
     };
     /** « Toutes les campagnes » : la colonne Campagne s’affiche. */
     toutes: boolean;
-    exports: ExportsListe;
+    exports: ExportsListe | null;
 };
 
 const colonnes = (toutes: boolean): DataTableColumn<LigneResident>[] => [

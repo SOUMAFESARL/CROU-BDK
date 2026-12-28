@@ -49,7 +49,7 @@ export type RemboursementsProps = {
     liste: Paginated<LigneRemboursement>;
     filtres: Filtres;
     options: { cites: OptionFiltre[]; batiments: OptionFiltre[]; etapes: OptionFiltre[] };
-    exports: ExportsListe;
+    exports: ExportsListe | null;
 };
 
 /** Préfixe des paramètres de la liste (`RemboursementReportingService::PREFIXE`) : la liste des paiements utilise les mêmes noms. */

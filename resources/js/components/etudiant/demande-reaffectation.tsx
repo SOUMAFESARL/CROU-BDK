@@ -139,7 +139,7 @@ export function DemandeReaffectation({ formulaire, dansModale = false, onEnvoyee
                             <Info libelle="Nom complet" valeur={formulaire.nom} />
                             <Info libelle="Matricule étudiant" valeur={formulaire.matricule} />
                             <Info libelle="Chambre actuelle" valeur={formulaire.chambre ? `Chambre ${formulaire.chambre}${formulaire.lit ? ` · lit ${formulaire.lit}` : ''}` : null} />
-                            <Info libelle="Résidence" valeur={formulaire.residence} />
+                            <Info libelle="Cité" valeur={formulaire.residence} />
                         </dl>
                         <ChoixUnique
                             legende="Type de demande"

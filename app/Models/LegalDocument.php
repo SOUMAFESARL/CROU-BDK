@@ -23,7 +23,7 @@ class LegalDocument extends Model
 
     public const OUTLINES = [
         'reglement_interieur' => "Objet et champ d’application\n\nConditions d’occupation\n\nVie collective et respect du voisinage\n\nEntretien des locaux\n\nVisites et accès\n\nSignalements et mesures applicables",
-        'guide_resident' => "Bienvenue à {{etablissement}}\n\nInstallation dans la résidence\n\nServices et contacts utiles\n\nPaiement du loyer\n\nDemandes d’intervention\n\nPréparer son départ",
+        'guide_resident' => "Bienvenue à {{etablissement}}\n\nInstallation dans la cité\n\nServices et contacts utiles\n\nPaiement du loyer\n\nDemandes d’intervention\n\nPréparer son départ",
         'procedures_securite' => "Contacts d’urgence\n\nConsignes d’alerte\n\nÉvacuation et points de rassemblement\n\nAccès aux locaux\n\nSignalement des incidents\n\nResponsabilités des intervenants",
         'calendrier_visites' => "Objet des visites ou interventions\n\nInformation des résidents\n\nModalités d’accès et de présence\n\nContact pour demander un changement de créneau : {{contact}}",
     ];

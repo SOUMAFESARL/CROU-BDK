@@ -13,6 +13,7 @@ import {
     Loader2,
     LogIn,
     LogOut,
+    Pencil,
     PenLine,
     PenTool,
     TrendingDown,
@@ -290,7 +291,7 @@ function DetailConstat({ constat, historique, etudiantId, entreeActuelle, sortie
                         <>
                             {enAttente && (
                                 <Button onClick={modifier} className="font-medium">
-                                    <PenLine {...ICON} />
+                                    <Pencil {...ICON} />
                                     Modifier le constat
                                 </Button>
                             )}

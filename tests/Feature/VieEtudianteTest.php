@@ -128,10 +128,14 @@ class VieEtudianteTest extends TestCase
     public function test_access_requires_residents_or_admission_history(): void
     {
         $access = app(AdminAccess::class);
-        foreach (['index', 'export', 'show', 'pdf'] as $action) {
+        foreach (['index' => [], 'export' => ['hebergement.vie-residentielle.export'], 'show' => [], 'pdf' => ['hebergement.vie-residentielle.export']] as $action => $exporter) {
             $route = 'admin.hebergement.vie_residentielle.etudiants.'.$action;
-            $this->assertTrue($access->allows($this->agent(['hebergement.residents.view']), $route));
-            $this->assertTrue($access->allows($this->agent(['hebergement.admissions.history']), $route));
+            $this->assertTrue($access->allows($this->agent(['hebergement.residents.view', ...$exporter]), $route));
+            $this->assertTrue($access->allows($this->agent(['hebergement.admissions.history', ...$exporter]), $route));
+            if ($exporter) {
+                $this->assertFalse($access->allows($this->agent(['hebergement.residents.view', 'hebergement.admissions.history']), $route));
+                $this->assertFalse($access->allows($this->agent($exporter), $route));
+            }
             $this->assertFalse($access->allows($this->agent(['hebergement.paiements.view', 'hebergement.vie-residentielle.view']), $route));
         }
     }
@@ -167,6 +171,8 @@ class VieEtudianteTest extends TestCase
         }
         $props = $this->page($agent, null, ['statut' => 'irrecevable', 'situation' => 'jamais_loge']);
         $this->assertSame(['' => 1, 'resident' => 0, 'ancien' => 0, 'jamais_loge' => 1], $props['compteurs']);
+        $this->assertNull($props['exports']);
+        $props = $this->page($this->agent(['hebergement.admissions.history', 'hebergement.vie-residentielle.export']), null, ['statut' => 'irrecevable', 'situation' => 'jamais_loge']);
         $this->assertStringContainsString('/export/pdf?situation=jamais_loge&statut=irrecevable', $props['exports']['pdf']);
         $this->assertNull($this->page($agent, null, ['statut' => 'refusee'])['exports']);
 

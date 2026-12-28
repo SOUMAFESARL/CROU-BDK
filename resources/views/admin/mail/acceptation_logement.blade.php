@@ -459,7 +459,7 @@
 
             <li>
                 <span class="step-num">2</span>
-                <span><strong>Consultez votre espace personnel</strong> pour obtenir les détails d'accès à la résidence attribuée.</span>
+                <span><strong>Consultez votre espace personnel</strong> pour obtenir les détails d'accès à la cité attribuée.</span>
             </li>
             <li>
                 <span class="step-num">3</span>

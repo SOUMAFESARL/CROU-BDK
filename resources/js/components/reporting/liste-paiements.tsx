@@ -61,7 +61,7 @@ export type PaiementsProps = {
         /** Canevas du type de période choisi, du plus récent au plus ancien (PeriodeAffichee::periodReferences). */
         reperes: { value: string; label: string }[];
     };
-    exports: ExportsListe;
+    exports: ExportsListe | null;
 };
 
 /** Couleur du type selon sa nature : loyer et avance (vert, une avance est un loyer payé d’avance), caution (orange), autres frais (gris). */

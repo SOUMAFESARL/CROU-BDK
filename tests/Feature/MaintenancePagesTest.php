@@ -105,18 +105,18 @@ class MaintenancePagesTest extends TestCase
     public function test_liste_des_ordres_avec_filtres_et_actions(): void
     {
         $paginateur = fn (array $ordres) => new LengthAwarePaginator(new Collection($ordres), count($ordres), 10, 1, ['path' => '/admin/gestion-hebergement/maintenance']);
-        $this->service->shouldReceive('getPaginated')->withArgs(fn ($filtres) => $filtres['completed'] === false && ! isset($filtres['priorite']))->andReturn($paginateur([$this->ordre()]));
-        $this->service->shouldReceive('getPaginated')->withArgs(fn ($filtres) => $filtres['completed'] === true && $filtres['page_name'] === 'termines_page')->andReturn($paginateur([]));
+        $this->service->shouldReceive('getPaginated')->withArgs(fn ($filtres) => $filtres['completed'] === null && ! isset($filtres['priorite']))->andReturnUsing(fn () => $paginateur([$this->ordre()]));
+        $this->service->shouldReceive('getPaginated')->withArgs(fn ($filtres) => $filtres['completed'] === false)->andReturnUsing(fn () => $paginateur([$this->ordre(['numero_ot' => 'OUVERT'])]));
+        $this->service->shouldReceive('getPaginated')->withArgs(fn ($filtres) => $filtres['completed'] === true)->andReturnUsing(fn () => $paginateur([$this->ordre(['numero_ot' => 'TERMINE', 'statut' => 'termine'])]));
         $this->service->shouldReceive('getStats')->andReturn([
             'total' => 4, 'en_attente' => 1, 'en_cours' => 1, 'en_attente_pieces' => 0, 'termine' => 2, 'urgent' => 1,
             'cout_total' => 15000, 'temps_moyen_resolution' => 2.5, 'satisfaction_count' => 1, 'taux_satisfaction' => 4,
         ]);
-        $this->service->shouldReceive('getAll')->andReturn(new Collection);
 
         $props = $this->page('index', 'Admin/Hebergement/Maintenance/Index', ['priorite' => 'urgente', 'categorie' => 'plomberie']);
 
         // « urgente » n'est pas une priorité d'OT : filtre ignoré.
-        $this->assertSame(['search' => '', 'cite_id' => '', 'priorite' => '', 'categorie' => 'plomberie'], $props['filters']);
+        $this->assertSame(['search' => '', 'cite_id' => '', 'priorite' => '', 'categorie' => 'plomberie', 'etat' => ''], $props['filters']);
         $ligne = $props['ordres']['data'][0];
         $this->assertSame(['OT2026-0001', 'Cité Bondoukou', 'Plomberie', 'Critique', 'En cours'], [$ligne['numero'], $ligne['residence'], $ligne['categorie_label'], $ligne['priorite_label'], $ligne['statut_label']]);
         $this->assertStringEndsWith('/maintenance/ot1', $ligne['urls']['show']);
@@ -125,9 +125,42 @@ class MaintenancePagesTest extends TestCase
         $this->assertEquals(2.5, $props['stats']['temps_moyen']);
         $this->assertSame([['id' => 'b1', 'cite_id' => 'c1', 'name' => 'Bâtiment A']], $props['structure']['batiments']);
         $this->assertSame('Koffi Yao', $props['maintenanciers'][0]['name']);
-        $this->assertSame(50, $props['statsParCite'][0]['taux_resolution']);
+        $this->assertArrayNotHasKey('statsParCite', $props);
         $this->assertNotNull($props['urls']['store']);
         $this->assertNotNull($props['urls']['storeMaintenancier']);
+
+        $this->assertStringContainsString('/maintenance/export/pdf?categorie=plomberie', $props['exports']['pdf']);
+
+        // Filtre d'état (remplace les onglets) ; valeur inconnue ignorée.
+        foreach (['ouverts' => 'OUVERT', 'termines' => 'TERMINE', 'inconnu' => 'OT2026-0001'] as $etat => $numero) {
+            $props = $this->page('index', 'Admin/Hebergement/Maintenance/Index', ['etat' => $etat]);
+            $this->assertSame($numero, $props['ordres']['data'][0]['numero']);
+            $this->assertSame($etat === 'inconnu' ? '' : $etat, $props['filters']['etat']);
+        }
+    }
+
+    public function test_export_excel_et_pdf_avec_les_filtres(): void
+    {
+        $vide = false;
+        $this->service->shouldReceive('getPaginated')->withArgs(fn ($filtres) => $filtres['completed'] === true && $filtres['categorie'] === 'plomberie')
+            ->andReturnUsing(function ($filtres, $limite) use (&$vide) {
+                $ordres = $vide ? [] : [$this->ordre(['statut' => 'termine', 'date_resolution' => '2026-10-12 10:00:00'])];
+
+                return new LengthAwarePaginator(new Collection($ordres), count($ordres), $limite, 1);
+            });
+        $exporter = fn (string $format) => app(MaintenanceController::class)->export(Request::create('/', 'GET', ['etat' => 'termines', 'categorie' => 'plomberie']), $format);
+
+        $zip = new \ZipArchive;
+        $zip->open($exporter('excel')->getFile()->getPathname());
+        $feuille = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        foreach (['OT2026-0001', 'Cité Bondoukou', 'Administration', 'Plomberie', '10/10/2026', '12/10/2026'] as $valeur) {
+            $this->assertStringContainsString($valeur, $feuille);
+        }
+        $this->assertStringStartsWith('%PDF', $exporter('pdf')->getContent());
+
+        $vide = true;
+        $this->assertInstanceOf(RedirectResponse::class, $exporter('pdf'));
     }
 
     public function test_fiche_d_un_ordre_en_cours_et_actions_proposees(): void

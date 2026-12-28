@@ -31,7 +31,7 @@ const schema = z
         date_fin_intervention: z.string(),
     })
     .superRefine((v, ctx) => {
-        if (!v.cite_id) ctx.addIssue({ code: 'custom', path: ['cite_id'], message: 'Choisissez la résidence concernée.' });
+        if (!v.cite_id) ctx.addIssue({ code: 'custom', path: ['cite_id'], message: 'Choisissez la cité concernée.' });
         if (v.assigne_a && !v.date_debut_intervention) ctx.addIssue({ code: 'custom', path: ['date_debut_intervention'], message: 'Indiquez le début prévu de l’intervention.' });
         if (v.date_debut_intervention && v.date_fin_intervention && v.date_fin_intervention < v.date_debut_intervention)
             ctx.addIssue({ code: 'custom', path: ['date_fin_intervention'], message: 'La fin prévue doit être postérieure au début.' });
@@ -46,7 +46,7 @@ const CHAMPS_ETAPES: (keyof Valeurs)[][] = [
     [],
 ];
 const ETAPES = ['Emplacement', 'Problème', 'Assignation', 'Vérification'];
-const LIBELLES = { cite_id: 'Résidence concernée', titre: 'Titre', categorie: 'Type d’intervention', priorite: 'Priorité', description: 'Description du problème', date_debut_intervention: 'Début prévu de l’intervention' };
+const LIBELLES = { cite_id: 'Cité concernée', titre: 'Titre', categorie: 'Type d’intervention', priorite: 'Priorité', description: 'Description du problème', date_debut_intervention: 'Début prévu de l’intervention' };
 
 const initiales = (): Valeurs => ({
     cite_id: '',
@@ -133,7 +133,7 @@ export function OrdreDialog({ open, onClose, url, structure, categories, mainten
 
                         {etape === 0 && (
                             <>
-                                <Field id="ot-cite_id" label="Résidence" required error={errors.cite_id?.message}>
+                                <Field id="ot-cite_id" label="Cité" required error={errors.cite_id?.message}>
                                     <Controller
                                         control={control}
                                         name="cite_id"
@@ -148,7 +148,7 @@ export function OrdreDialog({ open, onClose, url, structure, categories, mainten
                                                 }}
                                                 onBlur={field.onBlur}
                                                 options={structure.cites.map((c) => ({ value: c.id, label: c.name }))}
-                                                placeholder="Sélectionner une résidence"
+                                                placeholder="Sélectionner une cité"
                                                 invalid={!!errors.cite_id}
                                             />
                                         )}
@@ -168,7 +168,7 @@ export function OrdreDialog({ open, onClose, url, structure, categories, mainten
                                                         setValue('chambre_id', '');
                                                     }}
                                                     options={batiments.map((b) => ({ value: b.id, label: b.name }))}
-                                                    placeholder={citeId ? 'Tout le site' : 'Choisissez d’abord la résidence'}
+                                                    placeholder={citeId ? 'Tout le site' : 'Choisissez d’abord la cité'}
                                                     disabled={!citeId}
                                                     invalid={!!errors.batiment_id}
                                                 />
@@ -316,7 +316,6 @@ export function OrdreDialog({ open, onClose, url, structure, categories, mainten
                                         ...(technicien ? ([['Intervention prévue', `${dateHeure(v.date_debut_intervention)}${v.date_fin_intervention ? ` → ${dateHeure(v.date_fin_intervention)}` : ''}`]] as [string, string][]) : []),
                                     ]}
                                 />
-                                <Encadre>{technicien ? 'L’ordre sera créé « en cours » et assigné au maintenancier choisi.' : 'L’ordre sera créé « en attente » d’assignation.'}</Encadre>
                             </>
                         )}
                     </DialogBody>

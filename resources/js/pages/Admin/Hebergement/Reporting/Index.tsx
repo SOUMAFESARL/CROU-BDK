@@ -79,7 +79,6 @@ type ReportingProps = {
     remboursements: RemboursementsProps | null;
     /** Listes détaillées des onglets de « Vie résidentielle », par onglet (null pour les autres modules). */
     listesVieCite: Record<string, ListeVieCiteProps> | null;
-    canExport: boolean;
     exportsEquipements: ExportsListe | null;
     generatedAt: string;
 };

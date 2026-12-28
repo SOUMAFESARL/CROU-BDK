@@ -297,7 +297,7 @@ function VueChambre({
         { icone: Building2, libelle: "Bâtiment", valeur: chambre.batiment },
         {
             icone: MapPin,
-            libelle: "Résidence",
+            libelle: "Cité",
             valeur:
                 [chambre.residence, chambre.campus]
                     .filter(Boolean)
@@ -445,7 +445,7 @@ function VueChambre({
                         {nbEquipements === 0 ? (
                             <Vide icone={Package}>
                                 Aucun équipement enregistré pour cette chambre.
-                                Contactez le responsable de la résidence pour
+                                Contactez le responsable de la cité pour
                                 plus d’informations.
                             </Vide>
                         ) : (

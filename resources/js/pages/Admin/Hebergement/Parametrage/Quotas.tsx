@@ -82,7 +82,7 @@ export default function QuotasCampagne({ campagnes, campagneId, quotas, urls }: 
                     <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                         <Bloc titre="Places par type de chambre" icone={<BedDouble {...ICON} />}>
                             {quotas.types.length === 0 ? (
-                                <p className="px-4 py-4 text-sm text-muted">Aucune chambre dans les résidences de cette campagne.</p>
+                                <p className="px-4 py-4 text-sm text-muted">Aucune chambre dans les cités de cette campagne.</p>
                             ) : (
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-sm">

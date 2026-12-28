@@ -129,7 +129,7 @@ export default function CampagnesIndex({ campagnes, stats, etat, filters, annees
         },
         {
             key: 'residences',
-            header: 'Résidences (places libres)',
+            header: 'Cités (places libres)',
             cell: (campagne) => <Puces valeurs={campagne.residences.map((residence) => `${residence.name} (${residence.places})`)} variant="success" />,
         },
         {

@@ -54,6 +54,7 @@ class ReclamationsTest extends \Tests\Support\DossierTestCase
         (require database_path('migrations/2026_11_24_000005_create_reclamations_tables.php'))->up();
         (require database_path('migrations/2026_11_24_000007_add_num_bac_matricule_to_reclamations.php'))->up();
         (require database_path('migrations/2026_11_24_000008_make_date_naissance_nullable_on_reclamations.php'))->up();
+        (require database_path('migrations/2026_12_28_000005_add_fermeture_to_reclamation_periodes.php'))->up();
 
         DB::table('campagne')->update(['libelle' => 'Campagne test', 'annee_campagne' => '2026-2027', 'admission' => true, 'periode_fin' => today()->subDays(2)->toDateString()]);
         DB::table('etudiants')->where('id_etudiant', 'student')->update(['name' => 'KONÉ Awa Marie', 'date_naissance' => '2003-05-12', 'statut_inscription' => 'demande', 'matricule' => 'M-001']);
@@ -421,6 +422,40 @@ class ReclamationsTest extends \Tests\Support\DossierTestCase
         $this->assertSame(0, ReclamationPeriode::count());
     }
 
+    public function test_fermeture_anticipee_d_une_periode(): void
+    {
+        $this->agent(self::DROITS);
+        $periode = $this->periode();
+        $url = route(self::ROUTE.'periodes.fermer', $periode->getKey());
+
+        foreach (['', '   ', 'abc'] as $motif) {
+            $this->put($url, ['motif' => $motif])->assertSessionHasErrors('motif');
+        }
+        $this->assertSame('ouverte', $periode->refresh()->etat());
+
+        $this->put($url, ['motif' => 'Toutes les réclamations sont reçues.'])->assertSessionHasNoErrors();
+        $periode->refresh();
+        $this->assertSame([today()->toDateString(), today()->addDays(5)->toDateString()], [$periode->date_fin->toDateString(), $periode->date_fin_initiale->toDateString()]);
+        $ligne = $this->page(route(self::ROUTE.'configuration'))['props']['periodes']['data'][0];
+        $this->assertSame(['fermee', 'Toutes les réclamations sont reçues.', null], [$ligne['etat'], $ligne['fermeture']['motif'], $ligne['urls']['fermer']]);
+
+        // Effet immédiat côté étudiant, le jour même ; une seconde fermeture est refusée.
+        $this->assertNull($this->page('/login')['props']['reclamationUrl']);
+        $this->post('/reclamation', $this->saisie());
+        $this->assertSame(0, Reclamation::count());
+        $this->put($url, ['motif' => 'Encore une fois.'])->assertSessionHasErrors('periode');
+
+        // Repousser la date de fin rouvre la période.
+        $this->put(route(self::ROUTE.'periodes.update', $periode->getKey()), ['campagne_id' => 'campaign', 'date_debut' => $periode->date_debut->toDateString(), 'date_fin' => today()->addDay()->toDateString()])->assertSessionHasNoErrors();
+        $this->assertSame(['ouverte', null], [$periode->refresh()->etat(), $periode->motif_fermeture]);
+
+        // Une période fermée libère le jour de sa fermeture ; une période à venir ne se ferme pas.
+        $this->put($url, ['motif' => 'Fermeture définitive.'])->assertSessionHasNoErrors();
+        $this->post(route(self::ROUTE.'periodes.store'), ['campagne_id' => 'campaign', 'date_debut' => today()->toDateString(), 'date_fin' => today()->addDay()->toDateString()])->assertSessionHasNoErrors();
+        $aVenir = $this->periode(10, 12);
+        $this->put(route(self::ROUTE.'periodes.fermer', $aVenir->getKey()), ['motif' => 'Trop tôt pour fermer.'])->assertSessionHasErrors('periode');
+    }
+
     public function test_la_reclamation_commence_apres_la_fin_de_la_campagne(): void
     {
         $this->agent(self::DROITS);
@@ -484,11 +519,11 @@ class ReclamationsTest extends \Tests\Support\DossierTestCase
     public function test_droits_du_module(): void
     {
         $access = app(AdminAccess::class);
-        $routes = ['index', 'liste', 'configuration', 'periodes.store', 'periodes.update', 'periodes.destroy', 'traiter'];
+        $routes = ['index', 'liste', 'configuration', 'periodes.store', 'periodes.update', 'periodes.fermer', 'periodes.destroy', 'traiter'];
         $attendus = [
             'hebergement.reclamations.view' => ['index', 'liste'],
             'hebergement.reclamations.traiter' => ['traiter'],
-            'hebergement.reclamations.configure' => ['index', 'configuration', 'periodes.store', 'periodes.update', 'periodes.destroy'],
+            'hebergement.reclamations.configure' => ['index', 'configuration', 'periodes.store', 'periodes.update', 'periodes.fermer', 'periodes.destroy'],
             'hebergement.admissions.view' => [],
         ];
         foreach ($attendus as $droit => $autorisees) {

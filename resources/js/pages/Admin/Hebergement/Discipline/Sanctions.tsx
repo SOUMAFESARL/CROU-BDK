@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Eye, Gavel, PenLine, Scale, ShieldAlert, X } from 'lucide-react';
+import { Eye, Gavel, Pencil, Scale, ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
@@ -115,7 +115,7 @@ export default function SanctionsIndex({ sanctions, stats, filters, types, types
             cell: (s) => (
                 <RowActions>
                     <RowAction label={`Voir le détail et l’historique (${s.historique.length})`} icon={Eye} tone="view" onClick={() => setDetail(s)} />
-                    {s.url_statut && <RowAction label="Modifier le statut" icon={PenLine} tone="edit" onClick={() => setStatut(s)} />}
+                    {s.url_statut && <RowAction label="Modifier le statut" icon={Pencil} tone="edit" onClick={() => setStatut(s)} />}
                 </RowActions>
             ),
         },

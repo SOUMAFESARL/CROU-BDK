@@ -1294,7 +1294,7 @@ function EtapePlaces({
     if (places.length === 0) {
         return (
             <Note icone={<ShieldCheck />} ton="attention">
-                Aucune résidence n’est ouverte à cette campagne : ajoutez-en une
+                Aucune cité n’est ouverte à cette campagne : ajoutez-en une
                 dans le formulaire de la campagne.
             </Note>
         );

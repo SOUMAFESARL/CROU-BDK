@@ -302,6 +302,7 @@ Route::middleware(['admin'])->group(function () {
             Route::get('/configuration', 'configuration')->name('configuration');
             Route::post('/configuration/periodes', 'storePeriode')->name('periodes.store');
             Route::put('/configuration/periodes/{periode}', 'updatePeriode')->name('periodes.update');
+            Route::put('/configuration/periodes/{periode}/fermeture', 'fermerPeriode')->name('periodes.fermer');
             Route::delete('/configuration/periodes/{periode}', 'destroyPeriode')->name('periodes.destroy');
             Route::put('/{reclamation}/traitement', 'traiter')->name('traiter');
         });
@@ -477,6 +478,7 @@ Route::middleware(['admin'])->group(function () {
         ->group(function () {
 
             Route::get('/', 'index')->name('index');
+            Route::get('/export/{format}', 'export')->whereIn('format', ['excel', 'pdf'])->name('export');
             Route::get('/{id}', 'show')->name('show');
             Route::post('/', 'store')->name('store_ot');
 

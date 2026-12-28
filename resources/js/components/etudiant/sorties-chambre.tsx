@@ -193,7 +193,7 @@ function SuiviDialog({ demande, fermer }: { demande: LigneSortie | null; fermer:
                         </div>
                         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-brand bg-surface p-3 text-sm sm:grid-cols-2">
                             <Info libelle="Chambre" valeur={demande.chambre ? `Chambre ${demande.chambre}` : null} />
-                            <Info libelle="Résidence" valeur={demande.residence} />
+                            <Info libelle="Cité" valeur={demande.residence} />
                             <Info libelle="Sortie souhaitée" valeur={demande.date} />
                             <Info libelle="Motif" valeur={demande.motif} />
                             <Info libelle="Référence" valeur={demande.id} />

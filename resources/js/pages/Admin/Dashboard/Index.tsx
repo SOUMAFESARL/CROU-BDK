@@ -1,6 +1,5 @@
 import { router } from "@inertiajs/react";
 import {
-    AlertTriangle,
     ArrowRight,
     Building2,
     CalendarDays,
@@ -131,8 +130,6 @@ type ModuleRecap = Pick<
 > & {
     key: string;
     chart: ModuleChart | null;
-    /** Point d’attention du module (ex. « 3 dossiers à traiter »). */
-    attention: string | null;
     unavailable: boolean;
 };
 
@@ -1172,15 +1169,6 @@ function ModuleChartPanel({
                 </a>
             }
         >
-            {module.attention && (
-                <p className="-mt-2 mb-3 flex items-center gap-1.5 text-xs font-medium text-[#6B3F00]">
-                    <AlertTriangle
-                        {...ICON}
-                        className="size-4 text-[#FAAB04]"
-                    />
-                    {module.attention}
-                </p>
-            )}
             {!chart ? (
                 <EmptyChart
                     text={

@@ -47,7 +47,7 @@
             @if(isset($actionRoutes['edit']))
                 <a :href="generateRoute(actionRoutes.edit, item)" class="user-list-card-edit"
                    :aria-label="'Modifier ' + (item.name || 'cet utilisateur')">
-                    <i class="fas fa-edit" aria-hidden="true"></i> Modifier
+                    <i class="fas fa-pencil-alt" aria-hidden="true"></i> Modifier
                 </a>
             @endif
         </div>

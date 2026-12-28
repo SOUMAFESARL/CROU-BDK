@@ -148,7 +148,10 @@ class ReclamationService
             ->when($periode, fn ($query) => $query->whereKeyNot($periode->getKey()))
             ->whereHas('campagne')
             ->whereDate('date_debut', '<=', $donnees['date_fin'])
-            ->whereDate('date_fin', '>=', $donnees['date_debut'])
+            // Une période fermée par anticipation libère le jour de sa fermeture.
+            ->where(fn ($query) => $query
+                ->where(fn ($q) => $q->whereNull('ferme_at')->whereDate('date_fin', '>=', $donnees['date_debut']))
+                ->orWhere(fn ($q) => $q->whereNotNull('ferme_at')->whereDate('date_fin', '>', $donnees['date_debut'])))
             ->first();
         if ($occupee) {
             $this->invalide('date_debut', sprintf(
@@ -161,9 +164,36 @@ class ReclamationService
         }
 
         $periode ??= new ReclamationPeriode(['created_by' => $admin?->id_user]);
+        // Repousser la date de fin d'une période fermée la rouvre.
+        if ($periode->ferme_at && $donnees['date_fin'] > $periode->date_fin->toDateString()) {
+            $periode->fill(['date_fin_initiale' => null, 'motif_fermeture' => null, 'ferme_at' => null, 'ferme_par' => null, 'ferme_par_nom' => null]);
+        }
         $periode->fill($donnees + ['updated_by' => $admin?->id_user])->save();
 
         return $periode;
+    }
+
+    /**
+     * Ferme tout de suite une période ouverte : sa date de fin devient celle du jour, la date prévue est conservée dans
+     * `date_fin_initiale`. Les réclamations déjà déposées restent à traiter.
+     */
+    public function fermerPeriode(ReclamationPeriode $periode, string $motif, ?User $admin): void
+    {
+        DB::transaction(function () use ($periode, $motif, $admin) {
+            $periode = ReclamationPeriode::whereKey($periode->getKey())->lockForUpdate()->firstOrFail();
+            if ($periode->etat() !== 'ouverte') {
+                $this->invalide('periode', 'Seule une période ouverte peut être fermée.');
+            }
+            $periode->update([
+                'date_fin_initiale' => $periode->date_fin->toDateString(),
+                'date_fin' => today()->toDateString(),
+                'motif_fermeture' => trim($motif),
+                'ferme_at' => now(),
+                'ferme_par' => $admin?->id_user,
+                'ferme_par_nom' => $admin?->nom_affichage ?? $admin?->name,
+                'updated_by' => $admin?->id_user,
+            ]);
+        });
     }
 
     /** Nouvelle date de fin d'une campagne : elle reste antérieure au début de ses périodes de réclamation. */
@@ -178,7 +208,7 @@ class ReclamationService
     public function supprimerPeriode(ReclamationPeriode $periode): void
     {
         if ($periode->reclamations()->exists()) {
-            $this->invalide('periode', 'Des réclamations ont été déposées pendant cette période : elle ne peut pas être supprimée. Avancez sa date de fin pour la fermer.');
+            $this->invalide('periode', 'Des réclamations ont été déposées pendant cette période : elle ne peut pas être supprimée.');
         }
         $periode->delete();
     }

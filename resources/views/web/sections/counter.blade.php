@@ -43,7 +43,7 @@
                         </div>
                         <div class="media-body align-self-center">
                             <h2><span class="counter">12</span>+</h2>
-                            <p>Résidences étudiantes</p>
+                            <p>Cités universitaires</p>
                         </div>
                     </div>
                 </div>

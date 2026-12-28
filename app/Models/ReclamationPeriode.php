@@ -23,7 +23,7 @@ class ReclamationPeriode extends Model
 
     protected $guarded = [];
 
-    protected $casts = ['date_debut' => 'date', 'date_fin' => 'date'];
+    protected $casts = ['date_debut' => 'date', 'date_fin' => 'date', 'date_fin_initiale' => 'date', 'ferme_at' => 'datetime'];
 
     protected static function boot()
     {
@@ -46,18 +46,20 @@ class ReclamationPeriode extends Model
         return $this->hasMany(Reclamation::class, 'periode_id', 'id_periode');
     }
 
-    /** Périodes ouvertes aujourd'hui (bornes comprises) dont la campagne existe toujours. */
+    /** Périodes ouvertes aujourd'hui (bornes comprises), non fermées par anticipation, dont la campagne existe toujours. */
     public function scopeOuvertes($query)
     {
         return $query->whereDate('date_debut', '<=', today())
             ->whereDate('date_fin', '>=', today())
+            ->whereNull('ferme_at')
             ->whereHas('campagne');
     }
 
-    /** `ouverte`, `a_venir` ou `terminee`, selon la date du jour. */
+    /** `ouverte`, `a_venir` ou `terminee`, selon la date du jour ; `fermee` après une fermeture anticipée. */
     public function etat(): string
     {
         return match (true) {
+            $this->ferme_at !== null => 'fermee',
             today()->lt($this->date_debut) => 'a_venir',
             today()->gt($this->date_fin) => 'terminee',
             default => 'ouverte',

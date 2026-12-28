@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CalendarClock, Loader2, PenLine, Plus, Save, Trash2 } from 'lucide-react';
+import { CalendarClock, Loader2, Lock, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -16,9 +16,10 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Field } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { envoyer } from '@/lib/inertia-form';
 import { dateFr, nombre } from '@/lib/text';
-import { periodeReclamationSchema, type PeriodeReclamation } from '@/schemas/reclamation';
+import { fermeturePeriodeSchema, periodeReclamationSchema, type FermeturePeriode, type PeriodeReclamation } from '@/schemas/reclamation';
 import type { Paginated } from '@/types/global';
 
 /** `fin` : date de fin de la campagne ; la réclamation commence après. */
@@ -37,9 +38,11 @@ type Periode = {
     campagne: Campagne | null;
     date_debut: string;
     date_fin: string;
-    etat: 'ouverte' | 'a_venir' | 'terminee';
+    etat: 'ouverte' | 'a_venir' | 'terminee' | 'fermee';
+    /** Fermeture anticipée ; `date_fin` est alors le jour de la fermeture. */
+    fermeture: { motif: string; par: string | null; date: string; date_fin_initiale: string | null } | null;
     reclamations: number;
-    urls: { update: string; destroy: string | null };
+    urls: { update: string; fermer: string | null; destroy: string | null };
 };
 
 type Props = {
@@ -52,12 +55,14 @@ const ETATS = {
     ouverte: { label: 'Ouverte', variante: 'success' },
     a_venir: { label: 'À venir', variante: 'info' },
     terminee: { label: 'Terminée', variante: 'neutral' },
+    fermee: { label: 'Fermée', variante: 'danger' },
 } as const;
 
 /** Configuration des réclamations : dates d'ouverture et campagne à laquelle chaque période s'applique. */
 export default function ReclamationsConfiguration({ periodes, campagnes, urls }: Props) {
     /** Période modifiée, `nouvelle` pour un ajout, null quand la fenêtre est fermée. */
     const [saisie, setSaisie] = useState<Periode | 'nouvelle' | null>(null);
+    const [fermeture, setFermeture] = useState<Periode | null>(null);
     const [suppression, setSuppression] = useState<Periode | null>(null);
     const [enCours, setEnCours] = useState(false);
 
@@ -81,8 +86,34 @@ export default function ReclamationsConfiguration({ periodes, campagnes, urls }:
             cell: (p) => <p className="min-w-44 font-medium text-gray-900">{p.campagne?.libelle ?? 'Campagne supprimée'}</p>,
         },
         { key: 'debut', header: 'Date de début', className: 'whitespace-nowrap', cell: (p) => dateFr(p.date_debut) },
-        { key: 'fin', header: 'Date de fin', className: 'whitespace-nowrap', cell: (p) => dateFr(p.date_fin) },
-        { key: 'etat', header: 'État', cell: (p) => <Badge variant={ETATS[p.etat].variante}>{ETATS[p.etat].label}</Badge> },
+        {
+            key: 'fin',
+            header: 'Date de fin',
+            className: 'whitespace-nowrap',
+            cell: (p) => (
+                <>
+                    {dateFr(p.date_fin)}
+                    {p.fermeture?.date_fin_initiale && p.fermeture.date_fin_initiale !== p.date_fin && (
+                        <p className="text-xs text-muted">Prévue le {dateFr(p.fermeture.date_fin_initiale)}</p>
+                    )}
+                </>
+            ),
+        },
+        {
+            key: 'etat',
+            header: 'État',
+            cell: (p) => (
+                <>
+                    <Badge variant={ETATS[p.etat].variante}>{ETATS[p.etat].label}</Badge>
+                    {p.fermeture && (
+                        <p className="mt-1 max-w-72 text-xs break-words whitespace-pre-line text-muted">
+                            Motif : {p.fermeture.motif}
+                            {p.fermeture.par && ` (${p.fermeture.par})`}
+                        </p>
+                    )}
+                </>
+            ),
+        },
         { key: 'reclamations', header: 'Réclamations', className: 'tabular-nums', cell: (p) => nombre(p.reclamations) },
         {
             key: 'actions',
@@ -90,7 +121,8 @@ export default function ReclamationsConfiguration({ periodes, campagnes, urls }:
             className: 'text-right',
             cell: (p) => (
                 <RowActions>
-                    <RowAction label="Modifier la période" icon={PenLine} tone="edit" onClick={() => setSaisie(p)} />
+                    <RowAction label="Modifier la période" icon={Pencil} tone="edit" onClick={() => setSaisie(p)} />
+                    {p.urls.fermer && <RowAction label="Fermer la période" icon={Lock} tone="danger" onClick={() => setFermeture(p)} />}
                     {p.urls.destroy && <RowAction label="Supprimer la période" icon={Trash2} tone="danger" onClick={() => setSuppression(p)} />}
                 </RowActions>
             ),
@@ -122,6 +154,8 @@ export default function ReclamationsConfiguration({ periodes, campagnes, urls }:
 
             <PeriodeDialog saisie={saisie} campagnes={campagnes} urlStore={urls.store} onClose={() => setSaisie(null)} />
 
+            <FermerPeriodeDialog periode={fermeture} onClose={() => setFermeture(null)} />
+
             <ConfirmDialog
                 open={suppression !== null}
                 onOpenChange={(ouvert) => !ouvert && setSuppression(null)}
@@ -134,6 +168,55 @@ export default function ReclamationsConfiguration({ periodes, campagnes, urls }:
                 onConfirm={supprimer}
             />
         </AdminLayout>
+    );
+}
+
+/** Fermeture immédiate d'une période ouverte : la date de fin devient celle du jour, le motif est obligatoire. */
+function FermerPeriodeDialog({ periode, onClose }: { periode: Periode | null; onClose: () => void }) {
+    const {
+        register,
+        handleSubmit,
+        reset,
+        setError,
+        formState: { errors, isSubmitting },
+    } = useForm<FermeturePeriode>({ resolver: zodResolver(fermeturePeriodeSchema), mode: 'onTouched', defaultValues: { motif: '' } });
+
+    useEffect(() => {
+        if (periode) reset({ motif: '' });
+    }, [periode, reset]);
+
+    const onSubmit = async (valeurs: FermeturePeriode) => {
+        if (periode?.urls.fermer) await envoyer<FermeturePeriode>(periode.urls.fermer, valeurs, { method: 'put', setError, champs: ['motif'], onSuccess: onClose });
+    };
+
+    return (
+        <Dialog open={periode !== null} onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}>
+            <DialogContent className="max-w-lg">
+                <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex min-h-0 flex-col">
+                    <DialogHeader>
+                        <DialogTitle>Fermer la période de réclamation</DialogTitle>
+                        <DialogDescription>
+                            {periode?.campagne?.libelle && `${periode.campagne.libelle}. `}
+                            La date de fin, prévue le {dateFr(periode?.date_fin)}, sera remplacée par celle d’aujourd’hui. Les étudiants ne pourront plus déposer de réclamation.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogBody>
+                        <Field id="fermeture-motif" label="Motif de la fermeture" required error={errors.motif?.message}>
+                            <Textarea id="fermeture-motif" rows={4} invalid={!!errors.motif} {...register('motif')} />
+                        </Field>
+                    </DialogBody>
+                    <DialogFooter>
+                        <Button variant="outline" size="sm" className="h-10" onClick={onClose} disabled={isSubmitting}>
+                            Annuler
+                        </Button>
+                        <Button type="submit" size="sm" className="h-10" disabled={isSubmitting}>
+                            {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Lock className="size-4" aria-hidden />}
+                            Fermer la période
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
     );
 }
 
@@ -183,7 +266,10 @@ function PeriodeDialog({ saisie, campagnes, urlStore, onClose }: { saisie: Perio
                 <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex min-h-0 flex-col">
                     <DialogHeader>
                         <DialogTitle>{periode ? 'Modifier la période' : 'Ajouter une période'}</DialogTitle>
-                        <DialogDescription>Le premier et le dernier jour sont compris.</DialogDescription>
+                        <DialogDescription>
+                            Le premier et le dernier jour sont compris.
+                            {periode?.fermeture && ' Repousser la date de fin rouvre la période.'}
+                        </DialogDescription>
                     </DialogHeader>
                     <DialogBody className="space-y-4">
                         <Field

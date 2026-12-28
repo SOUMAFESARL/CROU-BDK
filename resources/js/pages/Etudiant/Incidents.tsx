@@ -224,11 +224,11 @@ export default function Incidents({
                                 <div>
                                     <strong className="block font-medium">Danger immédiat ?</strong>
                                     <p className="mt-1">
-                                        Éloignez-vous de la zone et contactez sans délai le poste de sécurité de votre résidence.
+                                        Éloignez-vous de la zone et contactez sans délai le poste de sécurité de votre cité.
                                     </p>
                                 </div>
                             </div>
-                            <Panneau surtitre="Résidence associée" titre={residence?.cite ?? "Non disponible"}>
+                            <Panneau surtitre="Cité associée" titre={residence?.cite ?? "Non disponible"}>
                                 <p className="flex items-center gap-2 text-sm text-muted">
                                     <MapPin {...ICON} className="shrink-0" />
                                     {residence
@@ -352,7 +352,7 @@ function ModalIncident({ ouverte, fermer, residence, natures, url }: ModalIncide
                     <DialogBody>
                         <Vide icone={Building2}>
                             Aucune chambre active n’est associée à votre compte : la déclaration en ligne n’est pas
-                            possible. Contactez l’administration de la résidence.
+                            possible. Contactez l’administration de la cité.
                         </Vide>
                     </DialogBody>
                     <DialogFooter>

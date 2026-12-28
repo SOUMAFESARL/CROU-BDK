@@ -66,7 +66,7 @@ const construireSchema = (echeanceInitiale: string) =>
 
 const ETAPES: WizardStep[] = [
     { label: 'Informations', description: 'Problème, type et priorité', icon: ClipboardList },
-    { label: 'Emplacement', description: 'Résidence, bâtiment, chambre', icon: MapPin },
+    { label: 'Emplacement', description: 'Cité, bâtiment, chambre', icon: MapPin },
     { label: 'Coûts et analyse', description: 'Cause, coûts et temps passé', icon: Wallet },
     { label: 'Vérification', description: 'Relire avant d’enregistrer', icon: ClipboardCheck },
 ];
@@ -201,7 +201,7 @@ export default function MaintenanceEdit({ ordre, categories, structure, equipeme
 
                 {wizard.current === 1 && (
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                        <Field id="ed-cite_id" label="Résidence" error={errors.cite_id?.message}>
+                        <Field id="ed-cite_id" label="Cité" error={errors.cite_id?.message}>
                             <Controller
                                 control={control}
                                 name="cite_id"

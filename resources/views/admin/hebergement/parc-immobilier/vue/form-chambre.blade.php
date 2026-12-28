@@ -900,7 +900,7 @@
                                     <div class="chambre-type">${chambre.type || 'Standard'}</div>
                                 </div>
                                 <button type="button" class="btn-sm btn-primary" onclick="NiveauChambresManager.openInfoModal('${encodeURIComponent(JSON.stringify(chambre))}')">
-                                    <i class="fas fa-edit"></i> Modifier
+                                    <i class="fas fa-pencil-alt"></i> Modifier
                                 </button>
                             </div>
                         </div>`;

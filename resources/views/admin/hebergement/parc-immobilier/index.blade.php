@@ -563,7 +563,7 @@
                                                     @click="item.type === 'chambre' ? openChambreEditModal(item) : window.location.href = getEditUrl(item); openActionMenu = null"
                                                     class="flex items-center space-x-2 px-3 py-2 text-sm hover:bg-green-50 rounded text-green-600"
                                             >
-                                                <i class="fas fa-edit w-4"></i>
+                                                <i class="fas fa-pencil-alt w-4"></i>
                                                 <span>Modifier</span>
                                             </button>
 @endadminroute
@@ -836,7 +836,7 @@
                                             class="text-green-600 hover:text-green-900 p-1 rounded-full hover:bg-green-50"
                                             title="Modifier"
                                     >
-                                        <i class="fas fa-edit"></i>
+                                        <i class="fas fa-pencil-alt"></i>
                                     </button>
 @endadminroute
 

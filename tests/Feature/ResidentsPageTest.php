@@ -247,7 +247,7 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
         $payer = fn (string $type, int $montant) => DB::table('paiements')->insert(['id_paiement' => $type, 'resident_id' => 'other',
             'type_paiement' => $type, 'statut_paiement' => 'valide', 'montant' => $montant, 'created_at' => now()->addMinute()]);
         $this->agent(['hebergement.residents.view', 'hebergement.residents.update', 'hebergement.residents.attribuer',
-            'hebergement.paiements.view']);
+            'hebergement.residents.export', 'hebergement.paiements.view']);
         $ligne = fn () => $this->page('admis_a_loger')['props']['residents']['data'][0];
 
         // Nouvelle admission : 3 mois de caution et 2 mois d'avance.
@@ -338,7 +338,12 @@ class ResidentsPageTest extends \Tests\Support\DossierTestCase
 
     public function test_export_de_la_liste_filtree(): void
     {
+        // Consulter la liste ne suffit pas pour l'exporter.
         $this->agent(['hebergement.residents.view']);
+        $this->assertNull($this->page('residents', ['campagne' => 'toutes'])['props']['exports']);
+        $this->get(route('admin.hebergement.residents_contrat.export', ['etat' => 'residents', 'format' => 'excel']))->assertForbidden();
+
+        $this->agent(['hebergement.residents.view', 'hebergement.residents.export']);
         DB::table('etudiants')->where('id_etudiant', 'other')->update(['name' => 'Yao Jean', 'genre_id' => 2]);
         DB::table('etudiants')->update(['telephone1' => '0700000001']);
         $feuille = function (string $url): string {

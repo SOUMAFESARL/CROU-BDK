@@ -1,5 +1,5 @@
 @php
-    $nodeLabels = ['dashboard' => 'Tableau de bord', 'utilisateurs' => 'Utilisateurs', 'hebergement' => 'Hébergement', 'parametrage' => 'Paramètres', 'activity' => 'Journal d’activité', 'parametrage.legal-documents' => 'Documents de la résidence', 'parametrage.payment-providers' => 'API de paiement'];
+    $nodeLabels = ['dashboard' => 'Tableau de bord', 'utilisateurs' => 'Utilisateurs', 'hebergement' => 'Hébergement', 'parametrage' => 'Paramètres', 'activity' => 'Journal d’activité', 'parametrage.legal-documents' => 'Documents de la cité', 'parametrage.payment-providers' => 'API de paiement'];
     $nodeName = $nodeLabels[$node->slug] ?? $node->name;
     $nodePermissions = $node->permissions->reject(fn ($permission) => $permission->slug === 'parametrage.legal-documents.signatures');
 @endphp

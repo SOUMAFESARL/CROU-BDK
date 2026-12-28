@@ -80,7 +80,7 @@ class LegalDocumentController extends Controller
         return $this->editor(new LegalDocument([
             'type' => $type, 'title' => LegalDocument::TYPES[$type], 'version_label' => '1.0',
             'institution' => systemConfig('app_name', config('app.name')),
-            'scope_label' => 'Ensemble des résidences',
+            'scope_label' => 'Ensemble des cités',
             'body' => '',
             'signatory_roles' => [],
             'schedule' => [], 'lock_version' => 1, 'status' => 'draft',

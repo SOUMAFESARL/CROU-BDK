@@ -24,7 +24,7 @@ class ParametrageHebergement
             'titre' => 'Parc immobilier',
             'description' => 'Référentiels utilisés par les cités, les bâtiments, les chambres et les paiements.',
             'modules' => [
-                ['label' => 'Types de cité', 'icon' => 'city', 'route' => 'admin.hebergement.parametrage-herb.type-cite.index', 'description' => 'Catégories de résidences'],
+                ['label' => 'Types de cité', 'icon' => 'city', 'route' => 'admin.hebergement.parametrage-herb.type-cite.index', 'description' => 'Catégories de cités'],
                 // Types d'équipements : onglet de « Gestion de stocks » (EquipementController, `?onglet=types`).
                 ['label' => 'Types de chambre', 'icon' => 'bed', 'route' => 'admin.hebergement.parametrage-herb.type-chambre.index', 'description' => 'Tarifs et équipements par type'],
                 ['label' => 'Types de paiement', 'icon' => 'wallet', 'route' => 'admin.hebergement.parametrage-herb.type-paiement.index', 'description' => 'Choix du formulaire « Nouveau paiement »'],
@@ -32,10 +32,10 @@ class ParametrageHebergement
         ],
         [
             'titre' => 'Campagnes & admissions',
-            'description' => 'Capacités, résidences ouvertes, barème des sanctions et critères d’admission et de réadmission des campagnes.',
+            'description' => 'Capacités, cités ouvertes, barème des sanctions et critères d’admission et de réadmission des campagnes.',
             'modules' => [
                 ['label' => 'Capacités et quotas', 'icon' => 'pie', 'route' => 'admin.hebergement.parametrage-herb.quotas-campagne.index', 'description' => 'Places et demandes par campagne'],
-                ['label' => 'Bâtiments par campagne', 'icon' => 'building', 'route' => 'admin.hebergement.parametrage-herb.batiments-campagne.index', 'description' => 'Résidences ouvertes'],
+                ['label' => 'Bâtiments par campagne', 'icon' => 'building', 'route' => 'admin.hebergement.parametrage-herb.batiments-campagne.index', 'description' => 'Cités ouvertes'],
                 // Avant les critères : la note de conduite minimale de la réadmission s'appuie sur ce barème.
                 ['label' => 'Paramétrage des sanctions', 'icon' => 'gavel', 'route' => 'admin.hebergement.parametrage-herb.sanctions.index', 'description' => 'Note de conduite et points retirés'],
                 ['label' => 'Critères de la campagne', 'icon' => 'check', 'route' => 'admin.hebergement.parametrage-herb.criteres-campagne.index', 'description' => 'Admission et réadmission : places, conditions et classement'],

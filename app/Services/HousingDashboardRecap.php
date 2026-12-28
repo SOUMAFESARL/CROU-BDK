@@ -22,7 +22,6 @@ use App\Models\Reaffectation;
 use App\Models\User;
 use App\Repositories\EtudiantRepository;
 use App\Support\PeriodeAffichee;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
@@ -104,7 +103,7 @@ class HousingDashboardRecap
      * @return list<array{key: string, label: string, icon: string, href: string, color: ?string, description: ?string,
      *     chart: ?array{kind: string, title: string, center: ?string, caption: ?string,
      *         items: list<array{label: string, value: float, display: string, color: string}>},
-     *     attention: ?string, unavailable: bool}>
+     *     unavailable: bool}>
      */
     public function forUser(User $user, ?Carbon $debut = null, ?Carbon $fin = null): array
     {
@@ -130,9 +129,7 @@ class HousingDashboardRecap
                     'href' => route($module['route'], $module['params'] ?? []),
                     'color' => $module['color'] ?? null,
                     'description' => $module['description'] ?? null,
-                    'chart' => $graphique ? Arr::except($graphique, 'attention') : null,
-                    // Point d'attention du module (ex. « 3 à traiter »), affiché dans l'en-tête du graphique.
-                    'attention' => $graphique['attention'] ?? null,
+                    'chart' => $graphique,
                     // Données momentanément illisibles (table absente, erreur SQL) : le panneau reste, sans graphique.
                     'unavailable' => $methode !== null && $graphique === null,
                 ];
@@ -149,7 +146,7 @@ class HousingDashboardRecap
      *
      * @param  list<array{0: string, 1: int|float, 2: ?string, 3?: ?string, 4?: array<string, mixed>}>  $items  [libellé, valeur, couleur, affichage, clés en plus]
      */
-    private function chart(string $kind, string $title, array $items, ?string $center = null, ?string $caption = null, ?string $attention = null): array
+    private function chart(string $kind, string $title, array $items, ?string $center = null, ?string $caption = null): array
     {
         return [
             'kind' => $kind,
@@ -163,18 +160,12 @@ class HousingDashboardRecap
                 'display' => $item[3] ?? $this->nombre($item[1]),
                 'color' => $item[2],
             ] + ($item[4] ?? []), $items),
-            'attention' => $attention,
         ];
     }
 
     private function nombre(int|float $valeur): string
     {
         return number_format($valeur, 0, ',', ' ');
-    }
-
-    private function pluriel(int $nombre, string $singulier, string $pluriel): string
-    {
-        return $this->nombre($nombre).' '.($nombre > 1 ? $pluriel : $singulier);
     }
 
     /** @return \Illuminate\Support\Collection<string, int> nombre de lignes par valeur de `$colonne` */
@@ -232,15 +223,13 @@ class HousingDashboardRecap
             });
         }
         $couleurs = ['disponible' => self::VERT_CLAIR, 'occupee' => self::VERT, 'reservee' => self::ORANGE, 'maintenance' => self::GRIS, 'hors_service' => self::ROUGE, 'fermee' => self::GRIS_CLAIR];
-        $indisponibles = (int) (($etats['maintenance'] ?? 0) + ($etats['hors_service'] ?? 0) + ($etats['fermee'] ?? 0));
         $items = collect(Chambre::ETATS)->flatMap(fn ($libelle, $etat) => $etat === 'disponible'
             ? [[$libelle, max(0, ($etats[$etat] ?? 0) - $partielles), $couleurs[$etat]], ['Partiellement occupée', $partielles, self::VERT_PALE]]
             : [[$libelle, $etats[$etat] ?? 0, $couleurs[$etat] ?? self::GRIS]]);
 
         return $this->chart('donut', 'Chambres par état',
             $items->values()->all(),
-            $this->nombre($etats->sum()), 'chambres',
-            $indisponibles > 0 ? $this->pluriel($indisponibles, 'chambre indisponible', 'chambres indisponibles') : null);
+            $this->nombre($etats->sum()), 'chambres');
     }
 
     /** Stocks à la fin de la période : matériels déjà enregistrés et mouvements passés à cette date. */
@@ -250,13 +239,12 @@ class HousingDashboardRecap
             ->where(fn ($query) => $query->whereNull('created_at')->orWhere('created_at', '<=', $fin))->get();
         $rupture = $materiels->filter(fn ($materiel) => $materiel->stock_actuel <= 0)->count();
         $faible = $materiels->filter(fn ($materiel) => $materiel->stock_actuel > 0 && $materiel->stock_actuel <= $materiel->threshold)->count();
-        $alertes = $rupture + $faible;
 
         return $this->chart('donut', 'État des stocks', [
-            ['Disponible', $materiels->count() - $alertes, self::VERT],
+            ['Disponible', $materiels->count() - $rupture - $faible, self::VERT],
             ['Stock faible', $faible, self::ORANGE],
             ['En rupture', $rupture, self::ROUGE],
-        ], $this->nombre($materiels->count()), 'références', $alertes > 0 ? $this->pluriel($alertes, 'référence à réapprovisionner', 'références à réapprovisionner') : null);
+        ], $this->nombre($materiels->count()), 'références');
     }
 
     /**
@@ -377,7 +365,6 @@ class HousingDashboardRecap
         $couleurs = [Reaffectation::ATTENTE_ACCORD => self::VERT_PALE, Reaffectation::EN_ATTENTE => self::ORANGE, Reaffectation::VALIDEE => self::VERT,
             Reaffectation::REJETEE => self::ROUGE, Reaffectation::REFUS_TIERS => self::GRIS, Reaffectation::ANNULEE => self::GRIS_CLAIR];
 
-        // Pas de point d'attention « x demandes en cours » : retiré à la demande de l'utilisateur (2026-12-22).
         return $this->chart('bars', 'Demandes par statut',
             collect(Reaffectation::STATUTS)->map(fn ($libelle, $statut) => [$libelle, $compteurs[$statut] ?? 0, $couleurs[$statut] ?? self::GRIS])->values()->all(),
             $this->nombre($compteurs->sum()), 'demandes');
@@ -386,7 +373,6 @@ class HousingDashboardRecap
     private function absences(User $user, Carbon $debut, Carbon $fin): array
     {
         $demandes = AbsenceEtudiant::query()->whereBetween('created_at', [$debut, $fin]);
-        $attente = (clone $demandes)->where('statut', AbsenceEtudiant::EN_ATTENTE)->count();
         // Résidents absents à la fin de la période (maintenant, pour une période en cours).
         $instant = now()->min($fin);
         $absents = AbsenceEtudiant::query()->where('statut', AbsenceEtudiant::ACCORDEE)
@@ -394,8 +380,7 @@ class HousingDashboardRecap
 
         return $this->chart('area', 'Demandes de la période',
             $this->courbe($demandes, 'created_at', self::ORANGE, $debut, $fin),
-            $this->nombre($absents), $absents > 1 ? 'résidents absents' : 'résident absent',
-            $attente > 0 ? $this->pluriel($attente, 'demande à traiter', 'demandes à traiter') : null);
+            $this->nombre($absents), $absents > 1 ? 'résidents absents' : 'résident absent');
     }
 
     /**
@@ -417,7 +402,6 @@ class HousingDashboardRecap
         return $this->chart('donut', 'Recouvrement des loyers ('.$this->moisAffiches($debut, $fin).')', [
             ['Payé', $paye, self::VERT, formatSystemAmount($paye)],
             ['Impayés', $impaye, self::ORANGE, formatSystemAmount($impaye)],
-        // Sans point d'attention « x loyers en retard » : retiré à la demande de l'utilisateur (2026-12-22).
         ], $du > 0 ? str_replace('.', ',', (string) round(100 * $paye / $du, 1)).' %' : '—', $du > 0 ? 'taux de recouvrement' : 'aucun loyer dû');
     }
 
@@ -438,7 +422,6 @@ class HousingDashboardRecap
     {
         $rapports = DisciplinaryReport::query()->whereBetween('date_incident', [$debut, $fin]);
 
-        // Sans point d'attention « x rapports à traiter » : retiré à la demande de l'utilisateur (2026-12-22).
         return $this->chart('area', 'Incidents de la période',
             $this->courbe($rapports, 'date_incident', self::ROUGE, $debut, $fin),
             $this->nombre($rapports->count()), 'rapports sur la période');
@@ -447,9 +430,7 @@ class HousingDashboardRecap
     private function maintenance(User $user, Carbon $debut, Carbon $fin): array
     {
         // Interventions créées pendant la période, selon leur statut actuel.
-        $interventions = OrdreTravail::query()->whereBetween('created_at', [$debut, $fin]);
-        $compteurs = $this->compter(clone $interventions);
-        $urgents = (clone $interventions)->enCours()->whereIn('priorite', ['critique', 'urgente', 'urgent'])->count();
+        $compteurs = $this->compter(OrdreTravail::query()->whereBetween('created_at', [$debut, $fin]));
 
         return $this->chart('bars', 'Interventions par statut', [
             ['En attente', $compteurs['en_attente'] ?? 0, self::ORANGE],
@@ -458,21 +439,20 @@ class HousingDashboardRecap
             ['Terminées', $compteurs['termine'] ?? 0, self::VERT],
             ['Reportées', $compteurs['reporte'] ?? 0, self::GRIS],
             ['Annulées', $compteurs['annule'] ?? 0, self::GRIS_CLAIR],
-        ], $this->nombre($compteurs->sum()), 'interventions', $urgents > 0 ? $this->pluriel($urgents, 'urgente', 'urgentes') : null);
+        ], $this->nombre($compteurs->sum()), 'interventions');
     }
 
     private function departs(User $user, Carbon $debut, Carbon $fin): array
     {
         $compteurs = $this->compter(DepartureRequest::query()->whereBetween('date_demande', [$debut->toDateString(), $fin->toDateString()]));
-        $attente = $compteurs['en_attente'] ?? 0;
 
         return $this->chart('columns', 'Demandes de sortie', [
-            ['En attente', $attente, self::ORANGE],
+            ['En attente', $compteurs['en_attente'] ?? 0, self::ORANGE],
             ['Approuvées', $compteurs['approuvee'] ?? 0, self::VERT_CLAIR],
             ['Clôturées', $compteurs['cloturee'] ?? 0, self::VERT],
             ['Refusées', $compteurs['refusee'] ?? 0, self::ROUGE],
             ['Annulées', ($compteurs['annulee'] ?? 0) + ($compteurs['archivee'] ?? 0), self::GRIS_CLAIR],
-        ], $this->nombre($compteurs->sum()), 'demandes', $attente > 0 ? $this->pluriel($attente, 'demande à traiter', 'demandes à traiter') : null);
+        ], $this->nombre($compteurs->sum()), 'demandes');
     }
 
     /** Une erreur de lecture ne casse pas le tableau de bord : le panneau s'affiche sans graphique. */

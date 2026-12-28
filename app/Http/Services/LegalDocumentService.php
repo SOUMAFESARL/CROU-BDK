@@ -11,7 +11,7 @@ class LegalDocumentService
 {
     public const VARIABLES = [
         '{{etablissement}}' => 'Établissement',
-        '{{residence}}' => 'Résidence ou périmètre',
+        '{{residence}}' => 'Cité ou périmètre',
         '{{annee_universitaire}}' => 'Année universitaire',
         '{{date_application}}' => 'Date d’application',
         '{{lieu}}' => 'Lieu',

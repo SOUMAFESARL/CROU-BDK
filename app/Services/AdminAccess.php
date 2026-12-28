@@ -63,6 +63,12 @@ class AdminAccess
             return false;
         }
 
+        // Un export ne donne pas plus que la page dont il reprend la liste.
+        $page = config('admin_permissions.pages', [])[$routeName] ?? null;
+        if ($page !== null && !$this->allows($user, $page)) {
+            return false;
+        }
+
         if ($rules[$routeName] === []) {
             return true;
         }
