@@ -51,6 +51,7 @@ return Application::configure(basePath: dirname(__DIR__))
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
          //   \App\Http\Middleware\LanguageMiddleware::class,
             \App\Http\Middleware\EnforceSystemSecurity::class,
+            \App\Http\Middleware\EnregistrerVisite::class,
             \App\Http\Middleware\LogUserActivity::class,
             \App\Http\Middleware\HandleInertiaRequests::class,
         ]);

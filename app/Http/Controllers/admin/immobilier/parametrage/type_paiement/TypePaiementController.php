@@ -48,7 +48,6 @@ class TypePaiementController extends Controller
             'urls' => [
                 'index' => route(self::ROUTE.'index'),
                 'store' => $url(self::ROUTE.'store'),
-                'paiements' => $url('admin.hebergement.paiements.index'),
             ],
         ]);
     }

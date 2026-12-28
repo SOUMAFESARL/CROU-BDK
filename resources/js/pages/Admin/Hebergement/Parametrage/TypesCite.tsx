@@ -25,6 +25,7 @@ export default function TypesCite({ types, stats, filters, urls }: Props) {
             stats={stats}
             filters={filters}
             urls={urls}
+            actionsEnTete
             icone={<Hotel {...ICON} />}
             usage={(t) => ({ total: t.cites + t.batiments, libelle: 'cité(s) ou bâtiment(s)' })}
             colonnes={[

@@ -1,14 +1,11 @@
-import { Building, Hotel, Info, Pencil } from 'lucide-react';
+import { Building, Hotel } from 'lucide-react';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
-import { Bloc, ChoixCampagne, Note, taux, Vide, type CampagneOption, type Capacite } from '@/components/parametrage-hebergement/shared';
+import { Bloc, ChoixCampagne, taux, Vide, type CampagneOption, type Capacite } from '@/components/parametrage-hebergement/shared';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
-import { Progress } from '@/components/ui/progress';
 import { StatCard } from '@/components/ui/stat-card';
 import { nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 
 type BatimentLigne = Capacite & { id: string; name: string; actif: boolean; type_occupation: string | null };
 type Residence = Capacite & { id: string; name: string; type: string | null; actif: boolean; batiments: BatimentLigne[] };
@@ -17,7 +14,7 @@ type Props = {
     campagnes: CampagneOption[];
     campagneId: string | null;
     batiments: Residence[] | null;
-    urls: { index: string; editCampagne: string | null; parc: string | null };
+    urls: { index: string };
 };
 
 /**
@@ -30,25 +27,7 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
 
     return (
         <AdminLayout title="Bâtiments par campagne">
-            <PageHeader
-                title="Bâtiments par campagne"
-                actions={
-                    (urls.parc || urls.editCampagne) && (
-                        <>
-                            {urls.parc && (
-                                <a href={urls.parc} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10')}>
-                                    <Building className="size-4" aria-hidden /> Parc immobilier
-                                </a>
-                            )}
-                            {urls.editCampagne && (
-                                <a href={urls.editCampagne} className={cn(buttonVariants({ size: 'sm' }), 'h-10')}>
-                                    <Pencil className="size-4" aria-hidden /> Modifier les cités
-                                </a>
-                            )}
-                        </>
-                    )
-                }
-            />
+            <PageHeader title="Bâtiments par campagne" />
 
             {campagnes.length === 0 || batiments === null ? (
                 <Vide icone={<Building />}>Aucune campagne n’est enregistrée : les cités se choisissent à la création d’une campagne.</Vide>
@@ -111,12 +90,7 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
                                                             </td>
                                                             <td className="px-4 py-3 tabular-nums">{nombre(b.places)}</td>
                                                             <td className="px-4 py-3 font-medium tabular-nums">{nombre(b.libres)}</td>
-                                                            <td className="px-4 py-3">
-                                                                <div className="flex w-36 items-center gap-2">
-                                                                    <Progress value={taux(b)} label={`${taux(b)} % des places occupées`} />
-                                                                    <span className="w-10 text-right text-xs tabular-nums text-muted">{taux(b)} %</span>
-                                                                </div>
-                                                            </td>
+                                                            <td className="px-4 py-3 tabular-nums">{taux(b)} %</td>
                                                             <td className="px-4 py-3">{b.actif ? <Badge variant="success">Actif</Badge> : <Badge variant="danger">Désactivé</Badge>}</td>
                                                         </tr>
                                                     ))}
@@ -128,15 +102,6 @@ export default function BatimentsCampagne({ campagnes, campagneId, batiments, ur
                             ))}
                         </div>
                     )}
-
-                    <div className="mt-4">
-                        <Note icone={<Info />}>
-                            <p>
-                                Seules les chambres actives et disponibles comptent dans les places libres. Une cité ou un bâtiment désactivé n’est pas proposé à
-                                l’attribution, même s’il est ouvert à la campagne.
-                            </p>
-                        </Note>
-                    </div>
                 </>
             )}
         </AdminLayout>

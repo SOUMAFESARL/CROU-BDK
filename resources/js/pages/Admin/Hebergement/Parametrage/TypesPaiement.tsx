@@ -1,10 +1,8 @@
-import { HandCoins, Wallet } from 'lucide-react';
+import { Wallet } from 'lucide-react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ReferentielPage, type ChampReferentiel, type ElementReferentiel } from '@/components/parametrage-hebergement/referentiel-page';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
 import { nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type TypePaiement = ElementReferentiel & { statut: 'actif' | 'inactif'; systeme: boolean; paiements: number };
@@ -13,7 +11,7 @@ type Props = {
     types: Paginated<TypePaiement>;
     stats: { total: number; utilises: number; inutilises: number };
     filters: { q: string };
-    urls: { index: string; store: string | null; paiements: string | null };
+    urls: { index: string; store: string | null };
 };
 
 const CHAMPS: ChampReferentiel[] = [
@@ -50,19 +48,13 @@ export default function TypesPaiement({ types, stats, filters, urls }: Props) {
             kpis={{ total: 'Types enregistrés', utilises: 'Proposés à la saisie', inutilises: 'Désactivés' }}
             filters={filters}
             urls={urls}
+            actionsEnTete
             icone={<Wallet {...ICON} />}
             usage={(t) => ({ total: t.paiements, libelle: 'paiement(s)' })}
             conseilSuppression={(t) =>
                 t.systeme
                     ? 'Il ne peut être supprimé que s’il n’est utilisé par aucun paiement.'
                     : 'Désactivez-le plutôt : il ne sera plus proposé à la saisie et l’historique restera lisible.'
-            }
-            actions={
-                urls.paiements && (
-                    <a href={urls.paiements} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10')}>
-                        <HandCoins className="size-4" aria-hidden /> Paiements
-                    </a>
-                )
             }
             colonnes={[
                 {

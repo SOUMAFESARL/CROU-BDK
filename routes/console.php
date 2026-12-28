@@ -34,3 +34,8 @@ Artisan::command('admissions:appliquer-publications', function (\App\Http\Servic
 \Illuminate\Support\Facades\Schedule::command('hebergement:entrees')->everyMinute()->withoutOverlapping();
 
 \Illuminate\Support\Facades\Schedule::command('dossiers:validation-auto')->everyMinute()->withoutOverlapping();
+
+// Fréquentation (journal d'activité) : visites au-delà de la durée de conservation.
+\Illuminate\Support\Facades\Schedule::call(fn () => \Illuminate\Support\Facades\DB::table('visites')
+    ->where('heure', '<', now()->subDays(\App\Services\Frequentation::JOURS_CONSERVES))->delete())
+    ->daily()->name('visites:purger')->withoutOverlapping();

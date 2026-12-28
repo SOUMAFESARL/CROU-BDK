@@ -13,7 +13,6 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
-import { Separator } from '@/components/ui/separator';
 import { Stepper } from '@/components/ui/stepper';
 import { Textarea } from '@/components/ui/textarea';
 import { champsManquants } from '@/lib/champs-manquants';
@@ -168,8 +167,6 @@ export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
                 actions={!props.actionsEnTete && !props.onglets && boutons}
                 aside={(props.actionsEnTete || props.onglets) && boutons && <div className="flex flex-wrap items-center gap-2">{boutons}</div>}
             />
-
-            {props.actionsEnTete && <Separator className="-mt-2 mb-4" />}
 
             {props.onglets}
 

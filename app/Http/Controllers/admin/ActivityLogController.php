@@ -86,6 +86,8 @@ class ActivityLogController extends Controller
             'canViewAll' => $canViewAll,
             'canExport' => app(\App\Services\AdminAccess::class)->allows($request->user('admin'), 'admin.activity-logs.export'),
             'limiteImpression' => self::PRINT_LIMIT,
+            // Personnes venues sur la plateforme et connectées à l'instant : réservé à la vue globale.
+            'frequentation' => fn () => $canViewAll ? app(\App\Services\Frequentation::class)->resume() : null,
         ]);
     }
 

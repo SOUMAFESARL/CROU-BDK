@@ -3,6 +3,7 @@ import { ChevronDown, Download, FileSpreadsheet, Printer, Search, X } from 'luci
 import { useEffect, useRef, useState } from 'react';
 import type { VariantProps } from 'class-variance-authority';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
+import { FrequentationChart, type Frequentation } from '@/components/reporting/frequentation-chart';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { LienPdf } from '@/components/pdf/lien-pdf';
@@ -52,6 +53,8 @@ type ActivityLogsIndexProps = {
     canExport: boolean;
     /** Au-delà, l'impression est refusée : affiner les filtres. */
     limiteImpression: number;
+    /** Absent sans droit de consultation globale. */
+    frequentation: Frequentation | null;
 };
 
 type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>['variant']>;
@@ -76,7 +79,7 @@ const initiales = (name: string) =>
         .join('')
         .toUpperCase() || 'A';
 
-export default function ActivityLogsIndex({ logs, filters, profils, actions, canViewAll, canExport, limiteImpression }: ActivityLogsIndexProps) {
+export default function ActivityLogsIndex({ logs, filters, profils, actions, canViewAll, canExport, limiteImpression, frequentation }: ActivityLogsIndexProps) {
     const { errors } = usePage<SharedProps>().props;
     const filtered = Object.values(filters).some((value) => value !== '');
     const [recherche, setRecherche] = useState(filters.q);
@@ -200,6 +203,12 @@ export default function ActivityLogsIndex({ logs, filters, profils, actions, can
                 </div>
                 <Separator />
             </div>
+
+            {frequentation && (
+                <div className="mb-6 flex">
+                    <FrequentationChart donnees={frequentation} />
+                </div>
+            )}
 
             <DataTable
                 columns={columns}

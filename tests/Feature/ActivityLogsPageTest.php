@@ -25,6 +25,7 @@ class ActivityLogsPageTest extends TestCase
         DB::table('roles')->insert(['id' => 1, 'name' => 'Administrateur']);
         (require base_path('database/migrations/2026_08_18_000001_create_activity_logs_table.php'))->up();
         (require base_path('database/migrations/2026_12_17_000004_add_description_and_success_to_activity_logs.php'))->up();
+        (require base_path('database/migrations/2026_12_28_000006_create_visites_table.php'))->up();
         $this->actingAs(new User(['id_user' => 'actor', 'role_id' => 1, 'name' => 'Admin']), 'admin');
     }
 

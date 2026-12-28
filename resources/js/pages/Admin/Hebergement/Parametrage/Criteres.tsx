@@ -94,7 +94,7 @@ export default function Criteres({
         <AdminLayout title="Critères de la campagne">
             <PageHeader
                 title="Critères de la campagne"
-                actions={
+                aside={
                     urls.editCampagne && (
                         <a
                             href={urls.editCampagne}

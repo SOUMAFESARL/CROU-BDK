@@ -1,13 +1,11 @@
-import { BedDouble, Building, ChartPie, Info, Pencil, Users } from 'lucide-react';
+import { BedDouble, ChartPie, Users } from 'lucide-react';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
-import { Bloc, ChoixCampagne, Note, taux, Vide, type CampagneOption, type Capacite } from '@/components/parametrage-hebergement/shared';
-import { buttonVariants } from '@/components/ui/button';
+import { Bloc, ChoixCampagne, taux, Vide, type CampagneOption, type Capacite } from '@/components/parametrage-hebergement/shared';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { StatCard } from '@/components/ui/stat-card';
 import { nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 
 type Quotas = {
     capacite: Capacite;
@@ -19,7 +17,7 @@ type Props = {
     campagnes: CampagneOption[];
     campagneId: string | null;
     quotas: Quotas | null;
-    urls: { index: string; editCampagne: string | null; batiments: string | null };
+    urls: { index: string };
 };
 
 const part = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
@@ -31,40 +29,13 @@ const part = (n: number, total: number) => (total > 0 ? Math.round((n / total) *
 export default function QuotasCampagne({ campagnes, campagneId, quotas, urls }: Props) {
     return (
         <AdminLayout title="Capacités et quotas">
-            <PageHeader
-                title="Capacités et quotas"
-                actions={
-                    (urls.batiments || urls.editCampagne) && (
-                        <>
-                            {urls.batiments && campagneId && (
-                                <a href={`${urls.batiments}?campagne_id=${encodeURIComponent(campagneId)}`} className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'h-10')}>
-                                    <Building className="size-4" aria-hidden /> Détail par bâtiment
-                                </a>
-                            )}
-                            {urls.editCampagne && (
-                                <a href={urls.editCampagne} className={cn(buttonVariants({ size: 'sm' }), 'h-10')}>
-                                    <Pencil className="size-4" aria-hidden /> Modifier la campagne
-                                </a>
-                            )}
-                        </>
-                    )
-                }
-            />
+            <PageHeader title="Capacités et quotas" />
 
             {campagnes.length === 0 || !quotas ? (
                 <Vide icone={<ChartPie />}>Aucune campagne n’est enregistrée.</Vide>
             ) : (
                 <>
                     <ChoixCampagne campagnes={campagnes} valeur={campagneId} url={urls.index} />
-
-                    <div className="mb-4">
-                        <Note icone={<Info />} ton="attention">
-                            <p>
-                                Les quotas (boursiers, PMR, filles / garçons…) ne sont pas encore enregistrés ni appliqués par l’attribution. Le classement suit le barème
-                                de scoring de la campagne, dans la limite des places libres ci-dessous.
-                            </p>
-                        </Note>
-                    </div>
 
                     <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         <StatCard tone="green" label="Places offertes" value={nombre(quotas.capacite.places)} extra={`${nombre(quotas.capacite.chambres)} chambres`} />
@@ -92,7 +63,6 @@ export default function QuotasCampagne({ campagnes, campagneId, quotas, urls }: 
                                                 <th className="px-4 py-2.5 font-medium">Chambres</th>
                                                 <th className="px-4 py-2.5 font-medium">Places</th>
                                                 <th className="px-4 py-2.5 font-medium">Libres</th>
-                                                <th className="px-4 py-2.5 font-medium">Part de l’offre</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y">
@@ -105,9 +75,6 @@ export default function QuotasCampagne({ campagnes, campagneId, quotas, urls }: 
                                                     </td>
                                                     <td className="px-4 py-3 tabular-nums">{nombre(t.places)}</td>
                                                     <td className="px-4 py-3 font-medium tabular-nums">{nombre(t.libres)}</td>
-                                                    <td className="px-4 py-3">
-                                                        <Repartition valeur={part(t.places, quotas.capacite.places)} />
-                                                    </td>
                                                 </tr>
                                             ))}
                                         </tbody>
