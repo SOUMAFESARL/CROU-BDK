@@ -299,10 +299,10 @@ export function EquipementsBase({ equipements, categories, urlAjout, urlAjoutCat
 }
 
 const ETAPES = ['Informations', 'Vérification'];
-const CHAMPS_EQUIPEMENT: Path<EquipementBaseValeurs>[][] = [['libelle', 'categorie_id'], []];
+const CHAMPS_EQUIPEMENT: Path<EquipementBaseValeurs>[][] = [['categorie_id', 'libelle'], []];
 const SANS_CATEGORIE = '__aucune__';
 
-/** Ajout / modification d'un équipement de base en 2 étapes : libellé et catégorie (facultative), puis vérification. */
+/** Ajout / modification d'un équipement de base en 2 étapes : catégorie (facultative) et libellé, puis vérification. */
 function FormulaireEquipement({
     equipement,
     url,
@@ -371,9 +371,6 @@ function FormulaireEquipement({
                         <p className="text-xs text-muted">
                             Les champs marqués <span className="text-red-600">*</span> sont obligatoires.
                         </p>
-                        <Field id="eb-libelle" label="Libellé de l’équipement" required error={errors.libelle?.message}>
-                            <Input id="eb-libelle" maxLength={100} placeholder="Ex. : Lit superposé" invalid={!!errors.libelle} autoFocus {...register('libelle')} />
-                        </Field>
                         {categories && (
                             <Field
                                 id="eb-categorie"
@@ -390,7 +387,7 @@ function FormulaireEquipement({
                                     name="categorie_id"
                                     render={({ field }) => (
                                         <Select value={field.value || SANS_CATEGORIE} onValueChange={(valeur) => field.onChange(valeur === SANS_CATEGORIE ? '' : valeur)}>
-                                            <SelectTrigger id="eb-categorie" className="h-10" invalid={!!errors.categorie_id}>
+                                            <SelectTrigger id="eb-categorie" autoFocus className="h-10" invalid={!!errors.categorie_id}>
                                                 <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -406,12 +403,15 @@ function FormulaireEquipement({
                                 />
                             </Field>
                         )}
+                        <Field id="eb-libelle" label="Libellé de l’équipement" required error={errors.libelle?.message}>
+                            <Input id="eb-libelle" maxLength={100} placeholder="Ex. : Lit superposé" invalid={!!errors.libelle} autoFocus={!categories} {...register('libelle')} />
+                        </Field>
                     </>
                 ) : (
                     <Recap
                         lignes={[
-                            { label: 'Libellé', valeur: libelle ? <span className="font-medium">{libelle}</span> : <span className="text-muted">—</span> },
                             ...(categories ? [{ label: 'Catégorie', valeur: nomCategorie ?? <span className="text-muted">Sans catégorie</span> }] : []),
+                            { label: 'Libellé', valeur: libelle ? <span className="font-medium">{libelle}</span> : <span className="text-muted">—</span> },
                             ...(renomme ? [{ label: 'Types de chambre mis à jour', valeur: typesTexte(equipement.types) }] : []),
                         ]}
                     />
