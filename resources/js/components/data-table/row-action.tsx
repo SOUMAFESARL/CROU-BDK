@@ -12,7 +12,7 @@ type RowActionProps = {
     icon: LucideIcon;
     /** Lien classique (écrans Blade non migrés : rechargement complet). */
     href?: string;
-    /** Le lien est un PDF : ouvert dans la fenêtre d'aperçu, sous ce titre. */
+    /** Le lien est un PDF : ouvert dans le volet d'aperçu, sous ce titre. */
     apercuPdf?: string;
     onClick?: () => void;
     tone?: Tone;
@@ -87,7 +87,7 @@ export function RowActions({ children, nom }: { children: ReactNode; nom?: strin
     const enMenu = actions.length > MAX_ACTIONS_DIRECTES;
 
     return (
-        <div className="flex items-center justify-end gap-1">
+        <div data-slot="actions-ligne" className="flex items-center justify-end gap-1">
             {enMenu ? enfants.filter((enfant) => !estAction(enfant)) : children}
             {enMenu && <MenuActions actions={actions.map((action) => action.props)} nom={nom} />}
         </div>

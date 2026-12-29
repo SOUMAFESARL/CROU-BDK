@@ -47,7 +47,7 @@ type Loyer = {
     quittance: DocumentPdf | null;
 };
 
-/** Document PDF à voir (fenêtre d'aperçu) ou télécharger. */
+/** Document PDF à voir (volet d'aperçu) ou télécharger. */
 type DocumentPdf = { voir: string; telecharger: string };
 
 type Paiement = {
@@ -400,7 +400,7 @@ export default function MesPaiements({
 const classeIcone =
     "grid size-9 shrink-0 place-items-center rounded-brand text-muted hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none";
 
-/** Voir (fenêtre d'aperçu) et télécharger un document : quittance d'un mois payé ou reçu d'un paiement. */
+/** Voir (volet d'aperçu) et télécharger un document : quittance d'un mois payé ou reçu d'un paiement. */
 function ActionsDocument({ pdf, libelle }: { pdf: DocumentPdf | null; libelle: string }) {
     if (!pdf) return <span className="inline-block size-9 shrink-0" aria-hidden />;
 

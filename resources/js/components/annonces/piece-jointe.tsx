@@ -40,7 +40,7 @@ const NomFichier = ({ nom }: { nom: string }) => (
     </>
 );
 
-/** Image affichée sur place (clic : taille réelle dans un nouvel onglet), lien si elle est illisible ; PDF : fenêtre d'aperçu ; autre fichier : nouvel onglet. */
+/** Image affichée sur place (clic : taille réelle dans un nouvel onglet), lien si elle est illisible ; PDF : volet d'aperçu ; autre fichier : nouvel onglet. */
 function Piece({ piece, numero }: { piece: PieceJointe; numero: number }) {
     const [illisible, setIllisible] = useState(false);
     const image = !illisible;

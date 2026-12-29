@@ -68,7 +68,7 @@ export function TableauBloc<T extends { id: string }>({ colonnes, lignes, vide }
 
 export const BadgeStatut = ({ statut }: { statut: Statut }) => <Badge variant={statut.ton}>{statut.libelle}</Badge>;
 
-/** PDF ouvert dans la fenêtre d'aperçu (reçu, fiche, décompte…) ; rien si l'agent n'y a pas accès. */
+/** PDF ouvert dans le volet d'aperçu (reçu, fiche, décompte…) ; rien si l'agent n'y a pas accès. */
 export function LienDocument({ href, titre, fichierDepose, children }: { href: string | null; titre: string; fichierDepose?: boolean; children: ReactNode }) {
     if (!href) return null;
     return (

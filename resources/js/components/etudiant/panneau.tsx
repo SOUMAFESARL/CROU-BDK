@@ -74,7 +74,7 @@ type LigneProps = {
     complement?: ReactNode;
     /** Ligne entièrement cliquable. */
     href?: string;
-    /** Le lien est un PDF : ouvert dans la fenêtre d'aperçu, sous ce titre. */
+    /** Le lien est un PDF : ouvert dans le volet d'aperçu, sous ce titre. */
     apercuPdf?: string;
     /** Ligne entièrement cliquable qui déclenche une action (aperçu…) au lieu d'un lien. */
     onClick?: () => void;
@@ -138,7 +138,7 @@ export type Filtre = { cle: string; libelle: string; href: string; compte?: numb
 /** Puces de filtre d'une liste (liens Inertia : la page garde son défilement). */
 export function Filtres({ filtres, actif, libelle }: { filtres: Filtre[]; actif: string; libelle: string }) {
     return (
-        <nav aria-label={libelle} className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1">
+        <nav aria-label={libelle} className="-mx-1 mb-3 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]! [&::-webkit-scrollbar]:hidden!">
             {filtres.map((filtre) => (
                 <Link
                     key={filtre.cle}

@@ -32,7 +32,6 @@ import {
     nomComplet,
 } from "@/components/etudiant/colonnes-nom";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
-import { ApercuPdfDialog } from "@/components/pdf/apercu-pdf-dialog";
 import { LienPdf } from "@/components/pdf/lien-pdf";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { ICON } from "@/components/layout/app-sidebar";
@@ -983,8 +982,6 @@ function DetailRemboursement({
     ) => void;
 }) {
     const c = dossier?.calcul;
-    const [apercu, setApercu] = useState<string | null>(null);
-    useEffect(() => setApercu(null), [dossier]);
 
     return (
         <Sheet
@@ -1225,17 +1222,21 @@ function DetailRemboursement({
                                 </LienPdf>
                             )}
                             {dossier.urls.decompte && (
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-10"
-                                    onClick={() =>
-                                        setApercu(dossier.urls.decompte)
-                                    }
+                                <LienPdf
+                                    href={dossier.urls.decompte}
+                                    titre="Décompte de sortie"
+                                    description={`Dossier ${dossier.reference} · ${nomComplet(dossier, dossier.etudiant ?? "Étudiant supprimé")}`}
+                                    className={cn(
+                                        buttonVariants({
+                                            variant: "outline",
+                                            size: "sm",
+                                        }),
+                                        "h-10",
+                                    )}
                                 >
                                     <FileText {...ICON} aria-hidden /> Voir le
                                     décompte de sortie
-                                </Button>
+                                </LienPdf>
                             )}
                             {dossier.urls.rejeter && (
                                 <Button
@@ -1251,17 +1252,6 @@ function DetailRemboursement({
                     </>
                 )}
             </SheetContent>
-            <ApercuPdfDialog
-                url={apercu}
-                titre="Décompte de sortie"
-                description={
-                    dossier
-                        ? `Dossier ${dossier.reference} · ${nomComplet(dossier, dossier.etudiant ?? "Étudiant supprimé")}`
-                        : undefined
-                }
-                chargement="Préparation du décompte…"
-                onClose={() => setApercu(null)}
-            />
         </Sheet>
     );
 }

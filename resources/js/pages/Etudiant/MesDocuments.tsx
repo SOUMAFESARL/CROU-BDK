@@ -198,7 +198,7 @@ export default function MesDocuments({
                 {/* Accès rapide aux rubriques : barre défilante, collée sous le titre de la page (lui-même collé sous la barre du haut). */}
                 <nav
                     aria-label="Rubriques"
-                    className="sticky top-[8.75rem] z-[5] -mx-4 overflow-x-auto bg-surface px-4 py-2 md:-mx-6 md:px-6"
+                    className="sticky top-[8.75rem] z-[5] -mx-4 overflow-x-auto bg-surface px-4 py-2 [scrollbar-width:none]! [&::-webkit-scrollbar]:hidden! md:-mx-6 md:px-6"
                 >
                     <ul className="flex gap-2">
                         {RUBRIQUES.map(([ancre, libelle]) => (
@@ -432,7 +432,7 @@ type LigneProps = {
     titre: string;
     detail: string;
     ton?: "vert";
-    /** Le lien est un PDF : ouvert dans la fenêtre d'aperçu, sous ce titre. */
+    /** Le lien est un PDF : ouvert dans le volet d'aperçu, sous ce titre. */
     apercuPdf?: string;
     complement?: ReactNode;
     fin?: LucideIcon;

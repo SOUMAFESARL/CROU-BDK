@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { fcfa, StatutDemandeBadge, type Demande, type Option } from '@/components/departs/shared';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
-import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
+import { ouvrirPdf } from '@/components/pdf/lien-pdf';
 import { ICON } from '@/components/layout/app-sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -562,8 +562,6 @@ export function RestitutionDialog({ demande, onClose }: { demande: Demande | nul
 /** Fiche d'une demande : informations, décision et décompte final. */
 export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | null; onClose: () => void }) {
     const d = demande?.decompte;
-    const [apercu, setApercu] = useState(false);
-    useEffect(() => setApercu(false), [demande]);
 
     return (
         <Dialog open={!!demande} onOpenChange={(ouvert) => !ouvert && onClose()}>
@@ -625,7 +623,7 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                         </DialogBody>
                         <DialogFooter>
                             {demande.urls.pdf && (
-                                <Button variant="outline" size="sm" className="h-10" onClick={() => setApercu(true)}>
+                                <Button variant="outline" size="sm" className="h-10" onClick={() => ouvrirDecompteSortie(demande)}>
                                     <FileDown {...ICON} aria-hidden /> Voir le décompte
                                 </Button>
                             )}
@@ -636,20 +634,17 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                     </>
                 )}
             </DialogContent>
-            <DecompteSortieDialog demande={apercu ? demande : null} onClose={() => setApercu(false)} />
         </Dialog>
     );
 }
 
 /** Aperçu du décompte final de sortie (PDF) avant son téléchargement ou son impression. */
-export function DecompteSortieDialog({ demande, onClose }: { demande: Demande | null; onClose: () => void }) {
-    return (
-        <ApercuPdfDialog
-            url={demande?.urls.pdf ?? null}
-            titre="Décompte de sortie"
-            description={demande ? [demande.etudiant, demande.chambre && `Chambre ${demande.chambre}`].filter(Boolean).join(' · ') : undefined}
-            chargement="Préparation du décompte…"
-            onClose={onClose}
-        />
-    );
+export function ouvrirDecompteSortie({ urls, etudiant, chambre }: Demande) {
+    if (!urls.pdf) return;
+    ouvrirPdf({
+        url: urls.pdf,
+        titre: 'Décompte de sortie',
+        description: [etudiant, chambre && `Chambre ${chambre}`].filter(Boolean).join(' · '),
+        chargement: 'Préparation du décompte…',
+    });
 }

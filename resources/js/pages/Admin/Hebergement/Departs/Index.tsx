@@ -1,7 +1,7 @@
 import { CalendarDays, Check, ClipboardCheck, Coins, Eye, FileDown, History, Inbox, ListChecks, LogOut, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { CalendrierSorties } from '@/components/departs/calendrier-sorties';
-import { ApprobationDialog, DecompteSortieDialog, DetailDemandeDialog, NouvelleDemandeDialog, RefusDialog, RestitutionDialog, type ResidentSortie } from '@/components/departs/demande-dialogs';
+import { ApprobationDialog, DetailDemandeDialog, NouvelleDemandeDialog, ouvrirDecompteSortie, RefusDialog, RestitutionDialog, type ResidentSortie } from '@/components/departs/demande-dialogs';
 import { EtatsDesLieuxPanel, type DonneesEtatsDesLieux } from '@/components/departs/etats-des-lieux-panel';
 import { EtatsDesLieuxRealises, type Inspection } from '@/components/departs/etats-des-lieux-realises';
 import {
@@ -60,7 +60,6 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
     const [approbation, setApprobation] = useState<Demande | null>(null);
     const [refus, setRefus] = useState<Demande | null>(null);
     const [restitution, setRestitution] = useState<Demande | null>(null);
-    const [apercu, setApercu] = useState<Demande | null>(null);
     const filtrer = (suivants: Partial<Filtres>) => setFiltres((f) => ({ ...f, ...suivants }));
     const filtreActif = Object.values(filtres).some(Boolean);
 
@@ -200,7 +199,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
             cell: (d) => (
                 <RowActions>
                     <RowAction label="Voir le détail" icon={Eye} tone="view" onClick={() => setDetail(d)} />
-                    {d.urls.pdf && <RowAction label="Voir le décompte de sortie" icon={FileDown} onClick={() => setApercu(d)} />}
+                    {d.urls.pdf && <RowAction label="Voir le décompte de sortie" icon={FileDown} onClick={() => ouvrirDecompteSortie(d)} />}
                     {d.urls.restitution && <RowAction label="Restituer la caution" icon={Coins} tone="edit" onClick={() => setRestitution(d)} />}
                 </RowActions>
             ),
@@ -364,7 +363,6 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
 
             {urls.store && <NouvelleDemandeDialog open={nouvelle} onClose={() => setNouvelle(false)} url={urls.store} residents={residents} motifs={motifs} />}
             <DetailDemandeDialog demande={detail} onClose={() => setDetail(null)} />
-            <DecompteSortieDialog demande={apercu} onClose={() => setApercu(null)} />
             <ApprobationDialog demande={approbation} onClose={() => setApprobation(null)} />
             <RefusDialog demande={refus} onClose={() => setRefus(null)} />
             <RestitutionDialog demande={restitution} onClose={() => setRestitution(null)} />

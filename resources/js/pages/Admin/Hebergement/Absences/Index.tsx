@@ -8,8 +8,7 @@ import { DataTable, type DataTableColumn } from '@/components/data-table/data-ta
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
-import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
-import { LienPdf } from '@/components/pdf/lien-pdf';
+import { LienPdf, ouvrirPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -52,7 +51,6 @@ const INDICATEURS = [
 export default function AbsencesIndex({ absences, compteurs, filters, types, decideurs, cites, urls }: Props) {
     const [aTraiter, setATraiter] = useState<AbsenceLigne | null>(null);
     const [detail, setDetail] = useState<AbsenceLigne | null>(null);
-    const [apercu, setApercu] = useState<AbsenceLigne | null>(null);
     const [aSupprimer, setASupprimer] = useState<AbsenceLigne | null>(null);
     const [recherche, setRecherche] = useState(filters.q);
     const premierRendu = useRef(true);
@@ -141,7 +139,11 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
             cell: (a) => (
                 <RowActions>
                     <RowAction label="Voir les détails" icon={Eye} tone="view" onClick={() => setDetail(a)} />
-                    <RowAction label="Voir la fiche PDF" icon={FileText} onClick={() => setApercu(a)} />
+                    <RowAction
+                        label="Voir la fiche PDF"
+                        icon={FileText}
+                        onClick={() => ouvrirPdf({ url: a.urls.fiche, titre: `Demande d’absence ${a.numero}`, description: a.etudiant ?? undefined, chargement: 'Préparation de la fiche…' })}
+                    />
                     {a.urls.traiter && <RowAction label="Accorder ou rejeter" icon={HourglassCog} tone="edit" onClick={() => setATraiter(a)} />}
                     {a.urls.supprimer && <RowAction label="Supprimer la demande" icon={Trash2} tone="danger" onClick={() => setASupprimer(a)} />}
                 </RowActions>
@@ -243,13 +245,6 @@ export default function AbsencesIndex({ absences, compteurs, filters, types, dec
 
             <TraiterAbsenceDialog ligne={aTraiter} decideurs={decideurs} onClose={() => setATraiter(null)} />
             <AbsenceDetailsSheet ligne={detail} types={types} onClose={() => setDetail(null)} />
-            <ApercuPdfDialog
-                url={apercu?.urls.fiche ?? null}
-                titre={`Demande d’absence ${apercu?.numero ?? ''}`}
-                description={apercu?.etudiant ?? undefined}
-                chargement="Préparation de la fiche…"
-                onClose={() => setApercu(null)}
-            />
             <SupprimerAbsenceDialog ligne={aSupprimer} onClose={() => setASupprimer(null)} />
         </AdminLayout>
     );

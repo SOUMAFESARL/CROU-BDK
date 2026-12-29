@@ -5,7 +5,6 @@ import { Controller, useForm } from 'react-hook-form';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { Notice, Vide } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
-import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
 import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -276,7 +275,6 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
 }
 
 function SuiviRemboursement({ dossier }: { dossier: DossierRemboursement }) {
-    const [apercu, setApercu] = useState<string | null>(null);
     const { calcul, versement } = dossier;
 
     return (
@@ -365,20 +363,13 @@ function SuiviRemboursement({ dossier }: { dossier: DossierRemboursement }) {
                         </LienPdf>
                     )}
                     {dossier.urls.decompte && (
-                        <Button variant="secondary" className="font-medium" onClick={() => setApercu(dossier.urls.decompte)}>
+                        <LienPdf href={dossier.urls.decompte} titre="Décompte de sortie" description={`Dossier ${dossier.reference}`} className={cn(buttonVariants({ variant: 'secondary' }), 'font-medium')}>
                             <FileText {...ICON} />
                             Voir le décompte de sortie
-                        </Button>
+                        </LienPdf>
                     )}
                 </div>
             )}
-            <ApercuPdfDialog
-                url={apercu}
-                titre="Décompte de sortie"
-                description={`Dossier ${dossier.reference}`}
-                chargement="Préparation du décompte…"
-                onClose={() => setApercu(null)}
-            />
         </div>
     );
 }

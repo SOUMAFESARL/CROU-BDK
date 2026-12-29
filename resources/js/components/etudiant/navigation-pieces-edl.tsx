@@ -24,7 +24,7 @@ export function NavigationPieces({
             <p className="text-xs text-muted">
                 Catégorie <span className="font-medium text-gray-900 tabular-nums">{courante + 1}</span> sur <span className="tabular-nums">{pieces.length}</span>
             </p>
-            <nav aria-label="Catégories de l’état des lieux" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            <nav aria-label="Catégories de l’état des lieux" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]! [&::-webkit-scrollbar]:hidden!">
                 {pieces.map((piece, index) => {
                     const complete = piece.elements.length > 0 && piece.elements.every((e) => !!e.etat);
                     const enErreur = !!erreurs?.[index];

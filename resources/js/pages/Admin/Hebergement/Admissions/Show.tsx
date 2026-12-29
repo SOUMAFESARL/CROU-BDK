@@ -23,14 +23,13 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { ETATS_SANS_BADGE, EtatDossierBadge } from '@/components/dossier/etat-dossier-badge';
-import { FicheDemandeDialog } from '@/components/dossier/fiche-demande-dialog';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
 import { StatutReclamationBadge, TraiterReclamationDialog, type Reclamation } from '@/components/reclamations/shared';
 import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
@@ -152,7 +151,6 @@ export default function AdmissionShow(props: Props) {
     const retour = urls.reclamations ?? urls.resultats ?? urls.admissions;
     const libelleRetour = urls.reclamations ? 'Retour aux réclamations' : urls.resultats ? 'Retour aux résultats d’admission' : 'Retour aux admissions';
     const [aDeroger, setADeroger] = useState(false);
-    const [ficheOuverte, setFicheOuverte] = useState(false);
 
     return (
         <AdminLayout title="Traiter la demande">
@@ -171,9 +169,15 @@ export default function AdmissionShow(props: Props) {
                                 </Link>
                             )}
                             {urls.fiche && (
-                                <Button variant="secondary" className="h-10 px-4 font-medium" onClick={() => setFicheOuverte(true)} title="Voir la fiche de demande avant de l’imprimer">
+                                <LienPdf
+                                    href={urls.fiche}
+                                    titre="Fiche de demande"
+                                    description={[demande?.numero && `N° ${demande.numero}`, etudiant.name].filter(Boolean).join(' · ')}
+                                    title="Voir la fiche de demande avant de l’imprimer"
+                                    className={cn(buttonVariants({ variant: 'secondary' }), 'h-10 px-4 font-medium')}
+                                >
                                     <Printer {...ICON} aria-hidden /> Imprimer la fiche
-                                </Button>
+                                </LienPdf>
                             )}
                             {urls.deroger && (
                                 <Button className="h-10 px-4" onClick={() => setADeroger(true)} title="Rendre la demande recevable par dérogation">
@@ -210,14 +214,6 @@ export default function AdmissionShow(props: Props) {
                 </aside>
             </div>
 
-            {urls.fiche && (
-                <FicheDemandeDialog
-                    url={urls.fiche}
-                    description={[demande?.numero && `N° ${demande.numero}`, etudiant.name].filter(Boolean).join(' · ')}
-                    open={ficheOuverte}
-                    onOpenChange={setFicheOuverte}
-                />
-            )}
             {urls.deroger && <DialogueDerogation url={urls.deroger} nom={etudiant.name} destination={urls.derogerDestination ?? null} open={aDeroger} onOpenChange={setADeroger} />}
         </AdminLayout>
     );

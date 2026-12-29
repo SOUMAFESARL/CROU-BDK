@@ -19,15 +19,23 @@ type TabsListProps = React.ComponentProps<typeof TabsPrimitive.List> & {
 
 function TabsList({ className, indicator = true, mobileGrid = false, children, ...props }: TabsListProps) {
     const listRef = React.useRef<HTMLDivElement>(null);
-    const [position, setPosition] = React.useState<{ left: number; width: number } | null>(null);
+    const [position, setPosition] = React.useState<{ left: number; top: number; width: number } | null>(null);
 
     React.useLayoutEffect(() => {
         const list = listRef.current;
         if (!indicator || !list) return;
 
+        let dernierActif: HTMLElement | null = null;
         const update = () => {
             const active = list.querySelector<HTMLElement>('[data-slot="tabs-trigger"][data-state="active"]');
-            setPosition(active ? { left: active.offsetLeft, width: active.offsetWidth } : null);
+            // Nouvel onglet actif en partie masqué : la rangée défile pour l'afficher en entier (la page ne bouge pas).
+            if (active && active !== dernierActif) {
+                const fin = active.offsetLeft + active.offsetWidth;
+                if (active.offsetLeft < list.scrollLeft) list.scrollTo({ left: active.offsetLeft });
+                else if (fin > list.scrollLeft + list.clientWidth) list.scrollTo({ left: fin - list.clientWidth });
+            }
+            dernierActif = active;
+            setPosition(active ? { left: active.offsetLeft, top: active.offsetTop + active.offsetHeight - 2, width: active.offsetWidth } : null);
         };
 
         update();
@@ -49,9 +57,9 @@ function TabsList({ className, indicator = true, mobileGrid = false, children, .
             data-mobile-grid={mobileGrid ? '' : undefined}
             className={cn(
                 'group/tabs relative flex w-full items-center gap-1 overflow-x-auto overflow-y-hidden border-b',
-                // Petits écrans : défilement horizontal conservé, barre de défilement masquée
+                // Onglets sur une seule ligne, défilement horizontal conservé ; la barre de défilement n'est jamais affichée
                 // (« ! » nécessaire pour passer devant la règle globale « * { scrollbar-width: thin } » d'admin.css).
-                'max-md:[scrollbar-width:none]! max-md:[&::-webkit-scrollbar]:hidden!',
+                '[scrollbar-width:none]! [&::-webkit-scrollbar]:hidden!',
                 className,
                 mobileGrid &&
                     'max-md:grid max-md:grid-cols-2 max-md:gap-2 max-md:overflow-visible max-md:border-b-0 max-md:bg-transparent max-md:px-0 max-md:[&>[data-slot=tabs-indicator]]:hidden',
@@ -63,8 +71,8 @@ function TabsList({ className, indicator = true, mobileGrid = false, children, .
                 <span
                     aria-hidden
                     data-slot="tabs-indicator"
-                    className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-primary transition-[transform,width] duration-300 ease-out motion-reduce:transition-none"
-                    style={{ width: position.width, transform: `translateX(${position.left}px)` }}
+                    className="pointer-events-none absolute top-0 left-0 h-0.5 bg-primary transition-[transform,width] duration-300 ease-out motion-reduce:transition-none"
+                    style={{ width: position.width, transform: `translate(${position.left}px, ${position.top}px)` }}
                 />
             )}
         </TabsPrimitive.List>

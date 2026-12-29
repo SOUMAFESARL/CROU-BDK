@@ -56,7 +56,7 @@ export function AdminLayout({ title, breadcrumbs, parent, children }: AdminLayou
                                     <Fragment key={`${crumb.label}-${index}`}>
                                         <li className="flex min-w-0 items-center">
                                             {crumb.href && !last ? (
-                                                <a href={crumb.href} className="hover:text-primary">
+                                                <a href={crumb.href} className="truncate hover:text-primary">
                                                     {crumb.label}
                                                 </a>
                                             ) : (

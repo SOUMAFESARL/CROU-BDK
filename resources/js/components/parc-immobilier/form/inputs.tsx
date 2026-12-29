@@ -1,5 +1,6 @@
 import { FileText, Minus, Pencil, Plus, Trash2, UploadCloud, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { LecteurPdf } from '@/components/pdf/lecteur-pdf';
 import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -210,7 +211,7 @@ export function PlanUpload({ id, file, onFileChange, existingUrl, removeExisting
                     </div>
                     {apercu &&
                         (file.type === 'application/pdf' ? (
-                            <iframe src={apercu} title="Aperçu du plan" className="h-72 w-full rounded-[6px] border" />
+                            <LecteurPdf url={apercu} titre="Plan" chargement="Lecture du plan…" className="h-96 rounded-brand" />
                         ) : (
                             <img src={apercu} alt="Aperçu du plan" className="max-h-72 w-full rounded-[6px] border object-contain" />
                         ))}

@@ -15,6 +15,14 @@ export default defineConfig({
         react(),
         tailwindcss(),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                // Worker de pdf.js livré en .mjs : renommé en .js, des serveurs envoyant .mjs avec un type que le navigateur refuse d'exécuter.
+                assetFileNames: ({ names }) => (names[0]?.endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]'),
+            },
+        },
+    },
     server: {
         cors: {
             // Développement : autorise localhost et les adresses du réseau local (DHCP), quel que soit le port.
