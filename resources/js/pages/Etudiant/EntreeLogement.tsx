@@ -1,4 +1,4 @@
-import { Bell, CalendarCheck, CalendarClock, CalendarX, ChevronRight, Clock, FilePenLine, FileSignature, Info, KeyRound, MapPin, MessageSquare, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarCheck, CalendarClock, CalendarX, ChevronRight, Clock, Info, KeyRound, MapPin, MessageSquare, Signature, type LucideIcon } from 'lucide-react';
 import { ICON } from '@/components/layout/app-sidebar';
 import { EtudiantLayout } from '@/components/layout/etudiant-layout';
 import { Separator } from '@/components/ui/separator';
@@ -43,7 +43,7 @@ const STATUT_RDV: Record<RendezVous['statut'], { libelle: string; variant: 'succ
 
 const ICONE_NOTIFICATION: Record<Notification['type'], LucideIcon> = {
     proposal: KeyRound,
-    contract: FileSignature,
+    contract: Signature,
     appointment: CalendarCheck,
     autre: MessageSquare,
 };
@@ -135,7 +135,7 @@ export default function EntreeLogement({ prochainRendezVous, rendezVous, contrat
                     <Liste>
                         <Ligne
                             href={liens.contrat}
-                            icone={FilePenLine}
+                            icone={Signature}
                             ton={contrat?.approuve ? 'vert' : contrat ? 'orange' : undefined}
                             titre={contrat?.approuve ? 'Contrat approuvé' : 'Consulter et approuver mon contrat'}
                             detail={contrat?.approuve ? `Approuvé le ${contrat.date}` : 'L’approbation est nécessaire pour programmer votre rendez-vous'}

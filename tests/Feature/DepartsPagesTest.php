@@ -118,6 +118,7 @@ class DepartsPagesTest extends TestCase
         (require database_path('migrations/2026_08_10_000005_create_departure_requests_and_settlements.php'))->up();
         (require database_path('migrations/2026_08_31_000010_complete_departure_workflow.php'))->up();
         (require database_path('migrations/2026_12_14_000003_supprimer_penalite_preavis.php'))->up();
+        (require database_path('migrations/2026_12_14_000001_create_remboursements_caution_table.php'))->up();
         (require database_path('migrations/2026_12_18_000004_create_motifs_cloture_table.php'))->up();
         (require database_path('migrations/2026_12_18_000005_add_suppression_to_motifs_cloture.php'))->up();
         Schema::table('departure_requests', fn (Blueprint $t) => $t->string('sanction_id', 150)->nullable());
@@ -210,7 +211,9 @@ class DepartsPagesTest extends TestCase
         $this->assertNull($demandes['r1']['urls']['etat_des_lieux']);
         // Décompte et restitution de la caution d'un séjour clôturé.
         $this->assertSame(15000.0, (float) $demandes['r3']['decompte']['caution_a_restituer']);
-        $this->assertStringEndsWith('/decompte/s3/restitution-caution', $demandes['r3']['urls']['restitution']);
+        // Pas de restitution avant la signature de l'état des lieux de sortie par l'étudiant.
+        $this->assertTrue($demandes['r3']['decompte']['signature_attendue']);
+        $this->assertNull($demandes['r3']['urls']['restitution']);
         $this->assertNotNull($demandes['r3']['urls']['pdf']);
         // Résidents en séjour pour une nouvelle demande, préavis déjà déposé signalé.
         $residents = collect($props['residents'])->keyBy('id');
@@ -232,6 +235,14 @@ class DepartsPagesTest extends TestCase
         $this->assertSame(30, $props['etatsDesLieux']['preavisJours']);
         $this->assertNotNull($props['etatsDesLieux']['urls']['store']);
         $this->assertSame('e2', $demandes['r2']['etudiant_id']);
+
+        DB::table('etat_des_lieux')->insert([
+            'etat_des_lieux_id' => 'edl-s', 'id_cite' => 'c1', 'id_batiment' => 'b1', 'id_chambre' => 'ch1', 'id_etudiant' => 'e3',
+            'type_etat' => 'sortie', 'date_etat' => '2026-11-15 00:00:00', 'signature_etudiant' => 'signatures/e3.png',
+        ]);
+        $signee = collect($this->page(DepartEtatDesLieuxController::class, 'depart', 'Admin/Hebergement/Departs/Index')['demandes'])->keyBy('id')['r3'];
+        $this->assertFalse($signee['decompte']['signature_attendue']);
+        $this->assertStringEndsWith('/decompte/s3/restitution-caution', $signee['urls']['restitution']);
     }
 
     public function test_page_des_etats_des_lieux_signature_et_sortie_a_realiser(): void
@@ -250,6 +261,49 @@ class DepartsPagesTest extends TestCase
         $this->assertSame('A-14', $residents['e2']['chambre']);
         $this->assertEquals([['label' => 'Serrure', 'amount' => 7500]], $props['grille']);
         $this->assertSame(30, $props['preavisJours']);
+    }
+
+    /** Type de chambre de ch2 (résident e2, sortie approuvée) : serrure et chaise. */
+    private function equiperChambre(): void
+    {
+        Schema::create('type_chambre', function (Blueprint $t) {
+            $t->string('id_type_chambre')->primary();
+            $t->text('equipement')->nullable();
+            $t->timestamps();
+            $t->softDeletes();
+        });
+        Schema::table('chambre', fn (Blueprint $t) => $t->string('type_chambre_id')->nullable());
+        DB::table('type_chambre')->insert(['id_type_chambre' => 't1', 'equipement' => json_encode(['Serrure' => 'Serrure', 'Chaise' => 'Chaise'])]);
+        DB::table('chambre')->where('id_chambre', 'ch2')->update(['type_chambre_id' => 't1']);
+    }
+
+    public function test_equipements_de_la_chambre_fournis_pour_la_sortie_a_realiser(): void
+    {
+        $this->equiperChambre();
+
+        $props = $this->page(DepartEtatDesLieuxController::class, 'etatDesLieux', 'Admin/Hebergement/Departs/EtatsDesLieux');
+        $residents = collect($props['residents'])->keyBy('id');
+
+        $this->assertSame([['libelle' => 'Chaise', 'categorie' => null], ['libelle' => 'Serrure', 'categorie' => null]], $residents['e2']['equipements']);
+        // Aucune sortie à réaliser : rien à structurer.
+        $this->assertSame([], $residents['e1']['equipements']);
+    }
+
+    public function test_sortie_sans_un_equipement_de_la_chambre_est_refusee(): void
+    {
+        $this->equiperChambre();
+
+        try {
+            $this->action('storeEdl', [
+                'type_etat' => 'sortie', 'id_cite' => 'c1', 'id_batiment' => 'b1', 'id_chambre' => 'ch2', 'id_etudiant' => 'e2',
+                'etat_chambre_sortie' => 'disponible', 'signature_crou' => 'data:image/png;base64,AAAA',
+                'pieces_json' => json_encode([['name_piece' => 'Équipements', 'elements' => [['name_element' => 'serrure', 'etat' => 'bon']]]]),
+            ]);
+            $this->fail('La sortie devait être refusée.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('« Chaise »', $e->errors()['pieces_json'][0]);
+        }
+        $this->assertSame(0, DB::table('etat_des_lieux')->where('type_etat', 'sortie')->count());
     }
 
     public function test_entree_deja_signee_par_le_crou_n_est_plus_a_signer(): void

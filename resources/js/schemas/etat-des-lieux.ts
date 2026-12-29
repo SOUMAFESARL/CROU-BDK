@@ -118,6 +118,30 @@ export type Entree = z.infer<ReturnType<typeof entreeSchema>>;
 /** Valeurs en cours de saisie (état d'un élément encore vide). */
 export type EntreeSaisie = z.input<ReturnType<typeof entreeSchema>>;
 
+/** Élément à constater : l'état reste à choisir. */
+export const elementVide = (nom = "", fourni = false): EntreeSaisie["pieces"][number]["elements"][number] => ({ nom, etat: null, observation: "", photo: null, fourni });
+
+/**
+ * Pièces d'un constat, complétées par les équipements fournis qu'il ne relève pas encore : chacun est ajouté à la
+ * pièce de sa catégorie (créée au besoin).
+ */
+export function avecEquipementsManquants(pieces: EntreeSaisie["pieces"], equipements: EquipementFourni[]): EntreeSaisie["pieces"] {
+    const releves = new Set(pieces.flatMap((p) => p.elements.map((e) => cleLibelle(e.nom))));
+    const completes = pieces.map((piece) => ({ ...piece, elements: [...piece.elements] }));
+    equipements
+        .filter((equipement) => !releves.has(cleLibelle(equipement.libelle)))
+        .forEach((equipement) => {
+            const nom = pieceDeLEquipement(equipement, equipements);
+            let piece = completes.find((p) => cleLibelle(p.nom) === cleLibelle(nom));
+            if (!piece) {
+                piece = { nom, photos: [], elements: [] };
+                completes.push(piece);
+            }
+            piece.elements.push(elementVide(equipement.libelle, true));
+        });
+    return completes;
+}
+
 /** Champs validés à chaque étape de l'assistant. */
 export const CHAMPS_ETAPE: (keyof Entree)[][] = [
     ["date_etat"],

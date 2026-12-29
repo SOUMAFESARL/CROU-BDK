@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\LimiteAuxCitesAutorisees;
+use App\Services\AccesCitesAdministrateur;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -184,7 +185,7 @@ class Paiement extends Model
             return $this->newCollection([$this]);
         }
 
-        return self::query()
+        return self::toutesCitesAutorisees()
             ->where('encaissement_id', $this->encaissement_id)
             ->where('statut_paiement', $this->statut_paiement)
             ->orderBy('numero_paiement')
@@ -206,6 +207,27 @@ class Paiement extends Model
     // ============================================
     // SCOPES
     // ============================================
+
+    /**
+     * Paiements de toutes les cités autorisées du compte (cf. LimiteAuxCitesAutorisees), et ceux enregistrés avant
+     * l'attribution (caution, avance) : sans cité ni chambre, ils suivent l'étudiant, s'il est lui-même consultable.
+     */
+    public function scopeToutesCitesAutorisees($query)
+    {
+        $acces = app(AccesCitesAdministrateur::class);
+        $cites = $acces->citesAutorisees();
+
+        return $query->withoutGlobalScope('acces_cites_administrateur')->when($cites !== [], fn ($q) => $q->where(fn ($visibles) => $visibles
+            ->whereIn('paiements.id_paiement', $acces->requete('paiements', $cites)->select('paiements.id_paiement'))
+            ->orWhere(fn ($sansCite) => $sansCite->whereNull('paiements.cite_id')->whereNull('paiements.chambre_id')
+                ->whereIn('paiements.resident_id', $acces->requete('etudiants', $cites)->select('etudiants.id_etudiant')))));
+    }
+
+    /** Tous les paiements d'un étudiant, quelle que soit la cité affichée : son dossier, ses loyers payés, sa caution. */
+    public function scopeDeLEtudiant($query, string $etudiantId)
+    {
+        return $query->toutesCitesAutorisees()->where('paiements.resident_id', $etudiantId);
+    }
 
     public function scopeValide($query)
     {

@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { router } from "@inertiajs/react";
 import {
+    ArrowRight,
     BadgeCheck,
     Ban,
     Banknote,
@@ -11,6 +12,8 @@ import {
     FileSpreadsheet,
     FileText,
     Inbox,
+    Loader2,
+    Pencil,
     Printer,
     Search,
     Undo2,
@@ -74,7 +77,9 @@ import { dateFr, nombre } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import {
     rejetSchema,
+    correctionSchema,
     validationSchema,
+    type CorrectionRetenues,
     versementSchema,
     type RejetRemboursement,
     type ValidationRemboursement,
@@ -90,6 +95,8 @@ type Calcul = {
     /** Avant l'état des lieux de sortie : seule la caution versée est connue. */
     estimation: boolean;
     degradations: { libelle: string; montant: number }[];
+    /** Loyers impayés à la sortie (vide avant le décompte). */
+    loyers: { libelle: string; montant: number }[];
     total_retenues: number;
     a_rembourser: number | null;
     solde_debiteur: number;
@@ -115,6 +122,14 @@ type Remboursement = {
     montant: number | null;
     montant_verse: number | null;
     calcul: Calcul;
+    /** Lignes de retenue modifiables (vide si le montant n'est plus corrigeable). */
+    retenues: {
+        type: "degradations" | "loyers";
+        rang: number;
+        libelle: string;
+        montant: number;
+        initial: number;
+    }[];
     /** Remarques de l'étudiant (versement en espèces : aucune coordonnée demandée). */
     observations: string | null;
     versement: {
@@ -123,6 +138,8 @@ type Remboursement = {
         date: string | null;
     } | null;
     motif_rejet: string | null;
+    /** Montant refusé par l'étudiant, et réponse du service après une nouvelle validation. */
+    refus: { date: string | null; motif: string | null; reponse: string | null } | null;
     etapes: {
         cle: string;
         titre: string;
@@ -135,9 +152,15 @@ type Remboursement = {
         date: string | null;
         auteur: string | null;
         commentaire: string | null;
+        /** Étape « correction » : retenues modifiées et justification (null : seul le commentaire est lisible). */
+        correction: {
+            lignes: { libelle: string; avant: string; apres: string }[];
+            justification: string;
+        } | null;
     }[];
     urls: {
         valider: string | null;
+        corriger: string | null;
         rejeter: string | null;
         verser: string | null;
         recu: string | null;
@@ -384,7 +407,7 @@ function KpiDemandes({ kpis, statut, basculer }: KpiFiltreProps<KpisDemandes>) {
 }
 
 type Action = {
-    type: "valider" | "rejeter" | "verser";
+    type: "valider" | "corriger" | "rejeter" | "verser";
     dossier: Remboursement;
 } | null;
 
@@ -451,7 +474,7 @@ export default function RemboursementsCaution({
         });
 
     const actionsDossier = (r: Remboursement) => (
-        <>
+        <RowActions nom={`le dossier ${r.reference}`}>
             <RowAction
                 label="Voir le dossier"
                 icon={Eye}
@@ -468,18 +491,18 @@ export default function RemboursementsCaution({
             )}
             {r.urls.verser && (
                 <RowAction
-                    label="Enregistrer le remboursement"
+                    label="Effectuer le remboursement"
                     icon={Banknote}
                     tone="edit"
                     onClick={() => setAction({ type: "verser", dossier: r })}
                 />
             )}
-            {r.urls.rejeter && (
+            {r.urls.corriger && (
                 <RowAction
-                    label="Rejeter la demande"
-                    icon={Ban}
-                    tone="danger"
-                    onClick={() => setAction({ type: "rejeter", dossier: r })}
+                    label="Corriger les retenues"
+                    icon={Pencil}
+                    tone="edit"
+                    onClick={() => setAction({ type: "corriger", dossier: r })}
                 />
             )}
             {r.urls.recu && (
@@ -490,7 +513,15 @@ export default function RemboursementsCaution({
                     apercuPdf="Reçu de remboursement"
                 />
             )}
-        </>
+            {r.urls.rejeter && (
+                <RowAction
+                    label="Rejeter la demande"
+                    icon={Ban}
+                    tone="danger"
+                    onClick={() => setAction({ type: "rejeter", dossier: r })}
+                />
+            )}
+        </RowActions>
     );
 
     const colonneDossier: DataTableColumn<Remboursement> = {
@@ -528,7 +559,7 @@ export default function RemboursementsCaution({
         key: "actions",
         header: <span className="sr-only">Actions</span>,
         className: "text-right",
-        cell: (r) => <RowActions>{actionsDossier(r)}</RowActions>,
+        cell: (r) => actionsDossier(r),
     };
 
     const colonnesDemandes: DataTableColumn<Remboursement>[] = [
@@ -693,10 +724,7 @@ export default function RemboursementsCaution({
             key: "actions",
             header: <span className="sr-only">Actions</span>,
             className: "text-right",
-            cell: (e) =>
-                e.dossier ? (
-                    <RowActions>{actionsDossier(e.dossier)}</RowActions>
-                ) : null,
+            cell: (e) => (e.dossier ? actionsDossier(e.dossier) : null),
         },
     ];
 
@@ -926,6 +954,10 @@ export default function RemboursementsCaution({
                 action={action?.type === "valider" ? action.dossier : null}
                 onClose={() => setAction(null)}
             />
+            <CorrectionTiroir
+                action={action?.type === "corriger" ? action.dossier : null}
+                onClose={() => setAction(null)}
+            />
             <RejetDialog
                 action={action?.type === "rejeter" ? action.dossier : null}
                 onClose={() => setAction(null)}
@@ -946,7 +978,7 @@ function DetailRemboursement({
     dossier: Remboursement | null;
     onClose: () => void;
     onAction: (
-        type: "valider" | "rejeter" | "verser",
+        type: "valider" | "corriger" | "rejeter" | "verser",
         dossier: Remboursement,
     ) => void;
 }) {
@@ -1012,16 +1044,6 @@ function DetailRemboursement({
                                     Motif du rejet : {dossier.motif_rejet}
                                 </Encadre>
                             )}
-                            {dossier.statut === "a_confirmer" && (
-                                <Encadre ton="warning">
-                                    Montant validé : l’étudiant doit valider le
-                                    remboursement depuis son espace (Mes
-                                    demandes › Remboursement de caution). Le
-                                    versement pourra être enregistré après sa
-                                    validation.
-                                </Encadre>
-                            )}
-
                             <Lignes
                                 lignes={[
                                     ["Matricule", dossier.matricule],
@@ -1074,7 +1096,7 @@ function DetailRemboursement({
                                             libelle="Caution prise en compte"
                                             valeur={fcfa(c.caution)}
                                         />
-                                        {c.degradations.map((d, i) => (
+                                        {[...c.degradations, ...c.loyers].map((d, i) => (
                                             <LigneMontant
                                                 key={`${d.libelle}-${i}`}
                                                 libelle={d.libelle}
@@ -1095,6 +1117,14 @@ function DetailRemboursement({
                                         />
                                     </dl>
                                 )}
+                                {dossier.historique
+                                    .filter((h) => h.etape === "correction")
+                                    .map((h) => (
+                                        <CorrectionEffectuee
+                                            key={h.id}
+                                            etape={h}
+                                        />
+                                    ))}
                                 {c.solde_debiteur > 0 && (
                                     <p className="mt-2 rounded-brand bg-amber-50 p-3 text-sm text-amber-800">
                                         Solde débiteur à la charge de l’étudiant
@@ -1158,6 +1188,19 @@ function DetailRemboursement({
                                     le montant
                                 </Button>
                             )}
+                            {dossier.urls.corriger && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-10"
+                                    onClick={() =>
+                                        onAction("corriger", dossier)
+                                    }
+                                >
+                                    <Pencil {...ICON} aria-hidden /> Corriger
+                                    les retenues
+                                </Button>
+                            )}
                             {dossier.urls.verser && (
                                 <Button
                                     size="sm"
@@ -1165,7 +1208,7 @@ function DetailRemboursement({
                                     onClick={() => onAction("verser", dossier)}
                                 >
                                     <Banknote {...ICON} aria-hidden />{" "}
-                                    Enregistrer le remboursement
+                                    Effectuer le remboursement
                                 </Button>
                             )}
                             {dossier.urls.recu && (
@@ -1223,6 +1266,76 @@ function DetailRemboursement({
     );
 }
 
+/** Correction des retenues passée : date et auteur, ancien et nouveau montant de chaque retenue, justification. */
+function CorrectionEffectuee({
+    etape,
+}: {
+    etape: Remboursement["historique"][number];
+}) {
+    const { correction } = etape;
+
+    return (
+        <section className="mt-3 overflow-hidden rounded-brand border text-sm">
+            <header className="flex items-center gap-3 px-4 py-3">
+                <span
+                    className="flex size-9 shrink-0 items-center justify-center rounded-brand bg-amber-50 text-amber-600"
+                    aria-hidden
+                >
+                    <Pencil {...ICON} />
+                </span>
+                <div className="min-w-0">
+                    <h4 className="font-medium text-gray-900">
+                        Retenues corrigées
+                    </h4>
+                    <p className="text-xs text-muted">
+                        Le {dateFr(etape.date)}
+                        {etape.auteur ? ` par ${etape.auteur}` : ""}
+                    </p>
+                </div>
+            </header>
+            {correction ? (
+                <>
+                    <ul className="divide-y border-t">
+                        {correction.lignes.map((l, i) => (
+                            <li
+                                key={`${l.libelle}-${i}`}
+                                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5"
+                            >
+                                <span className="text-gray-900">
+                                    {l.libelle}
+                                </span>
+                                <span className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                                    <span className="sr-only">Avant :</span>
+                                    <del className="text-muted">{l.avant}</del>
+                                    <ArrowRight
+                                        className="size-3.5 text-muted"
+                                        strokeWidth={1.25}
+                                        aria-hidden
+                                    />
+                                    <span className="sr-only">Après :</span>
+                                    <span className="font-medium text-primary">
+                                        {l.apres}
+                                    </span>
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                    <div className="border-t bg-surface px-4 py-3">
+                        <p className="text-xs text-muted">Justification</p>
+                        <p className="mt-0.5 break-words whitespace-pre-line text-gray-900">
+                            {correction.justification}
+                        </p>
+                    </div>
+                </>
+            ) : (
+                <p className="border-t px-4 py-3 text-gray-900">
+                    {etape.commentaire}
+                </p>
+            )}
+        </section>
+    );
+}
+
 function LigneMontant({
     libelle,
     valeur,
@@ -1270,6 +1383,7 @@ function ValidationDialog({
     onClose: () => void;
 }) {
     const {
+        register,
         reset,
         setError,
         handleSubmit,
@@ -1285,6 +1399,17 @@ function ValidationDialog({
 
     const valider = handleSubmit(async (valeurs) => {
         if (!action?.urls.valider) return;
+        if (action.refus && !valeurs.commentaire) {
+            setError(
+                "commentaire",
+                {
+                    message:
+                        "Répondez au motif de l’étudiant : votre réponse lui est communiquée.",
+                },
+                { shouldFocus: true },
+            );
+            return;
+        }
         const ok = await envoyer<ValidationRemboursement>(
             action.urls.valider,
             valeurs,
@@ -1312,12 +1437,228 @@ function ValidationDialog({
             processing={isSubmitting}
             onConfirm={() => void valider()}
         >
-            {errors.commentaire?.message && (
-                <p role="alert" className="text-sm text-red-600">
-                    {errors.commentaire.message}
-                </p>
+            {action?.refus ? (
+                <div className="space-y-4">
+                    <Encadre ton="warning">
+                        L’étudiant a refusé ce montant : {action.refus.motif}
+                    </Encadre>
+                    <Field
+                        id="validation-reponse"
+                        label="Réponse à l’étudiant"
+                        required
+                        error={errors.commentaire?.message}
+                    >
+                        <Textarea
+                            id="validation-reponse"
+                            rows={3}
+                            maxLength={1000}
+                            invalid={!!errors.commentaire}
+                            {...register("commentaire")}
+                        />
+                    </Field>
+                </div>
+            ) : (
+                errors.commentaire?.message && (
+                    <p role="alert" className="text-sm text-red-600">
+                        {errors.commentaire.message}
+                    </p>
+                )
             )}
         </ConfirmDialog>
+    );
+}
+
+/** Correction des retenues du décompte, dans un tiroir : un montant par ligne (0 pour l'annuler), justification obligatoire. */
+function CorrectionTiroir({
+    action,
+    onClose,
+}: {
+    action: Remboursement | null;
+    onClose: () => void;
+}) {
+    const {
+        register,
+        reset,
+        setError,
+        handleSubmit,
+        formState: { errors, isSubmitting },
+    } = useForm<CorrectionRetenues>({
+        resolver: zodResolver(correctionSchema),
+        defaultValues: { lignes: [], justification: "" },
+    });
+    const [erreur, setErreur] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!action) return;
+        setErreur(null);
+        reset({
+            lignes: action.retenues.map((r) => ({
+                montant: String(r.montant),
+                initial: r.initial,
+            })),
+            justification: "",
+        });
+    }, [action, reset]);
+
+    const corriger = handleSubmit(async (valeurs) => {
+        if (!action?.urls.corriger) return;
+        setErreur(null);
+        const montants = (type: "degradations" | "loyers") =>
+            action.retenues.flatMap((r, i) =>
+                r.type === type ? [Number(valeurs.lignes[i].montant)] : [],
+            );
+        const ok = await envoyer<CorrectionRetenues>(
+            action.urls.corriger,
+            {
+                degradations: montants("degradations"),
+                loyers: montants("loyers"),
+                justification: valeurs.justification,
+            },
+            {
+                setError,
+                champs: ["justification"],
+                onError: (autres) =>
+                    setErreur(Object.values(autres)[0] ?? null),
+            },
+        );
+        if (ok) onClose();
+    });
+
+    return (
+        <Sheet
+            open={!!action}
+            onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}
+        >
+            {/* Un clic à côté du tiroir ne fait pas perdre la saisie. */}
+            <SheetContent
+                side="right"
+                showCloseButton={false}
+                className="w-full gap-0 p-0 sm:max-w-lg"
+                onInteractOutside={(event) => event.preventDefault()}
+            >
+                {action && (
+                    <form
+                        onSubmit={corriger}
+                        noValidate
+                        className="flex min-h-0 flex-1 flex-col"
+                    >
+                        <header className="flex items-start gap-3 border-b px-5 py-4">
+                            <span
+                                className="flex size-11 shrink-0 items-center justify-center rounded-brand bg-soft text-primary"
+                                aria-hidden
+                            >
+                                <Pencil {...ICON} />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                                <SheetDescription className="truncate text-xs text-muted">
+                                    Dossier {action.reference} ·{" "}
+                                    {nomComplet(
+                                        action,
+                                        action.etudiant ?? "Étudiant supprimé",
+                                    )}
+                                </SheetDescription>
+                                <SheetTitle className="truncate text-lg font-medium text-gray-900">
+                                    Corriger les retenues
+                                </SheetTitle>
+                            </div>
+                            <SheetClose
+                                disabled={isSubmitting}
+                                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
+                            >
+                                <X {...ICON} />
+                                <span className="sr-only">Fermer</span>
+                            </SheetClose>
+                        </header>
+
+                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5">
+                            <p className="text-sm text-muted">
+                                Indiquez 0 pour annuler une retenue. L’étudiant
+                                devra valider ou refuser le montant recalculé.
+                            </p>
+                            {action.refus && (
+                                <Encadre ton="warning">
+                                    Motif du refus de l’étudiant :{" "}
+                                    {action.refus.motif}
+                                </Encadre>
+                            )}
+                            {action.retenues.map((r, i) => (
+                                <Field
+                                    key={`${r.type}-${r.rang}`}
+                                    id={`retenue-${i}`}
+                                    label={r.libelle}
+                                    required
+                                    hint={`Montant d’origine : ${fcfa(r.initial)}`}
+                                    error={errors.lignes?.[i]?.montant?.message}
+                                >
+                                    <Input
+                                        id={`retenue-${i}`}
+                                        type="number"
+                                        min={0}
+                                        max={r.initial}
+                                        invalid={!!errors.lignes?.[i]?.montant}
+                                        {...register(`lignes.${i}.montant`)}
+                                    />
+                                </Field>
+                            ))}
+                            <Field
+                                id="correction-justification"
+                                label="Justification"
+                                required
+                                hint={
+                                    action.refus
+                                        ? "Communiquée à l’étudiant, en réponse à son refus."
+                                        : undefined
+                                }
+                                error={errors.justification?.message}
+                            >
+                                <Textarea
+                                    id="correction-justification"
+                                    rows={4}
+                                    maxLength={1000}
+                                    placeholder="Ex. : reçu du loyer de novembre présenté par l’étudiant."
+                                    invalid={!!errors.justification}
+                                    {...register("justification")}
+                                />
+                            </Field>
+                            {erreur && (
+                                <p role="alert" className="text-sm text-red-600">
+                                    {erreur}
+                                </p>
+                            )}
+                        </div>
+
+                        <footer className="flex flex-wrap justify-end gap-2 border-t px-5 py-3">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-10"
+                                disabled={isSubmitting}
+                                onClick={onClose}
+                            >
+                                Annuler
+                            </Button>
+                            <Button
+                                type="submit"
+                                size="sm"
+                                className="h-10"
+                                disabled={isSubmitting}
+                            >
+                                {isSubmitting ? (
+                                    <Loader2
+                                        {...ICON}
+                                        className="animate-spin"
+                                        aria-hidden
+                                    />
+                                ) : (
+                                    <Pencil {...ICON} aria-hidden />
+                                )}
+                                Enregistrer la correction
+                            </Button>
+                        </footer>
+                    </form>
+                )}
+            </SheetContent>
+        </Sheet>
     );
 }
 
@@ -1448,20 +1789,18 @@ function VersementDialog({
         <ConfirmDialog
             open={!!action}
             onOpenChange={(ouvert) => !ouvert && onClose()}
-            title="Enregistrer le remboursement"
+            title="Effectuer le remboursement"
             description={
                 action && (
                     <>
                         <strong className="font-medium text-gray-900">
                             {fcfa(action.montant)}
                         </strong>{" "}
-                        remis en espèces à {nomComplet(action)}. Un paiement
-                        « remboursé » est enregistré et le reçu devient
-                        disponible pour l’étudiant.
+                        remis en espèces à {nomComplet(action)}.
                     </>
                 )
             }
-            confirmLabel="Enregistrer le remboursement"
+            confirmLabel="Effectuer le remboursement"
             confirmIcon={<Banknote className="size-4" aria-hidden />}
             processing={isSubmitting}
             onConfirm={() => void verser()}

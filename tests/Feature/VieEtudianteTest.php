@@ -25,7 +25,7 @@ class VieEtudianteTest extends TestCase
 
         foreach ([
             'etudiants' => ['id_etudiant', 'name', 'nom', 'prenoms', 'matricule', 'telephone1', 'statut_inscription', 'statut', 'updated_by'],
-            'demande' => ['id_demande', 'etudiant_id', 'campagne_id', 'numero_demande', 'num_table_bac', 'etat_dossier', 'annee_academique_actuel', 'filiere_code',
+            'demande' => ['id_demande', 'etudiant_id', 'campagne_id', 'assignation_id', 'numero_demande', 'num_table_bac', 'etat_dossier', 'annee_academique_actuel', 'filiere_code',
                 'moyenne', 'type_bac', 'credit_valider', 'boursier', 'commentaires', 'niveau_etude_precedent_code', 'niveau_etude_actuel_code'],
             'campagne' => ['id_campagne', 'annee_campagne', 'type_campagne', 'date_debut', 'date_fin'],
             'niveau_etude' => ['id_niveau_etude', 'name', 'abreviation'],
@@ -419,6 +419,71 @@ class VieEtudianteTest extends TestCase
             ['mois-l12', false, '2025-12-10', 3000.0], ['p1', true, '2025-10-05', 16000.0], ['p0', true, '2025-09-10', 8000.0], ['mois-l08', true, '2025-08-05', 8000.0],
         ], array_map(fn ($l) => [$l['id'], $l['paye'], $l['date'], $l['montant']], $loyers['lignes']));
         $this->assertSame([3000.0, 24000.0], [$loyers['reste'], $loyers['encaisse']]);
+    }
+
+    /** Caution et avance payées avant l'attribution n'ont pas de cité : elles restent au dossier quand une cité est choisie. */
+    public function test_payments_without_cite_stay_in_the_file_when_a_cite_is_selected(): void
+    {
+        foreach ([
+            'loyers' => ['id_loyer', 'etudiant_id', 'assignation_id', 'chambre_id', 'cite_id', 'statut', 'mois_facturation', 'annee_facturation', 'solde_restant'],
+            'paiements' => ['id_paiement', 'numero_paiement', 'resident_id', 'contrat_id', 'loyer_id', 'chambre_id', 'cite_id', 'type_paiement', 'statut_paiement',
+                'methode_paiement', 'mois', 'date_paiement'],
+        ] as $table => $colonnes) {
+            Schema::create($table, function (Blueprint $t) use ($colonnes) {
+                $t->string(array_shift($colonnes))->primary();
+                foreach ($colonnes as $colonne) {
+                    $t->string($colonne)->nullable();
+                }
+                $t->decimal('montant', 12, 2)->default(0);
+                $t->timestamps();
+                $t->softDeletes();
+            });
+        }
+        Schema::create('residence_campagne', function (Blueprint $t) {
+            $t->string('campagne_id')->nullable();
+            $t->string('cite_id')->nullable();
+        });
+        foreach ([
+            ['pc', 'ancien', 'caution', 'valide', 24000, '2025-09-10', null],
+            ['pa', 'ancien', 'avance', 'valide', 16000, '2025-09-10', null],
+            ['pr', 'ancien', 'caution', 'rembourse', 20000, '2026-07-05', 'c1'],
+            ['pb', 'ancien', 'loyer', 'valide', 8000, '2025-12-05', 'c2'],
+            ['px', 'refuse', 'caution', 'valide', 24000, '2025-09-11', null],
+        ] as [$id, $etudiant, $type, $statut, $montant, $date, $cite]) {
+            DB::table('paiements')->insert(['id_paiement' => $id, 'numero_paiement' => strtoupper($id), 'resident_id' => $etudiant, 'type_paiement' => $type,
+                'statut_paiement' => $statut, 'montant' => $montant, 'date_paiement' => $date.' 08:00:00', 'cite_id' => $cite, 'methode_paiement' => 'especes', 'created_at' => $date]);
+        }
+        $lire = function (array $affichees, array $autorisees): array {
+            $this->app->instance(\App\Services\AccesCitesAdministrateur::class, new class($affichees, $autorisees) extends \App\Services\AccesCitesAdministrateur
+            {
+                public function __construct(private array $affichees, private array $autorisees) {}
+
+                public function cites(): array
+                {
+                    return $this->affichees;
+                }
+
+                public function citesAutorisees(): array
+                {
+                    return $this->autorisees;
+                }
+            });
+            $agent = $this->agent([]);
+
+            return (fn () => [$this->loyers('ancien', fn () => null), $this->caution('ancien', $agent, fn () => null)])->call(app(DossierEtudiant::class));
+        };
+
+        // Compte sans restriction, cité c1 choisie dans la barre du haut : tous les paiements de l'étudiant.
+        [$loyers, $caution] = $lire(['c1'], []);
+        // Caution et avance du même jour : la caution, premier paiement, est la dernière ligne.
+        $this->assertSame(['pr', 'pb', 'pa', 'pc'], array_column($loyers['lignes'], 'id'));
+        $this->assertSame([24000.0, 20000.0, 4000.0], [$caution['versee'], $caution['remboursee'], $caution['detenue']]);
+
+        // Compte limité à c1 : ses paiements d'avant l'attribution, mais pas celui d'une cité interdite.
+        [$loyers] = $lire(['c1'], ['c1']);
+        $this->assertEqualsCanonicalizing(['pr', 'pc', 'pa'], array_column($loyers['lignes'], 'id'));
+        // Paiement sans cité d'un étudiant hors des cités du compte : toujours refusé.
+        $this->assertNull(\App\Models\Paiement::toutesCitesAutorisees()->find('px'));
     }
 
     /** L'attribution ne garde que la dernière chambre : les précédentes viennent des changements exécutés, des deux côtés. */

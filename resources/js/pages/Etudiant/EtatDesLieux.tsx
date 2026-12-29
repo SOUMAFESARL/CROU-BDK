@@ -15,7 +15,7 @@ import {
     LogOut,
     Pencil,
     PenLine,
-    PenTool,
+    Signature,
     TrendingDown,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -314,7 +314,7 @@ function DetailConstat({ constat, historique, etudiantId, entreeActuelle, sortie
                     page.
                 </Notice>
             ) : null}
-            <ConsultationConstat titre="État des lieux de sortie" constat={constat} reference={reference} logement={constat.logement} libelleCles="Clés rendues" actions={pdf} />
+            <ConsultationConstat titre="État des lieux de sortie" constat={constat} reference={reference} logement={constat.logement} actions={pdf} />
             {sortieActuelle && !constat.signatureEtudiant && <SignerSortie sortie={constat} etudiantId={etudiantId} />}
         </>
     );
@@ -339,7 +339,8 @@ type ConsultationProps = {
     /** État d'entrée, pour comparer chaque élément de la sortie. */
     reference?: Constat | null;
     logement: Logement;
-    libelleCles: string;
+    /** Absent pour une sortie : les clés n'y sont plus relevées. */
+    libelleCles?: string;
     actions: ReactNode;
 };
 
@@ -351,7 +352,7 @@ function ConsultationConstat({ titre, constat, reference, logement, libelleCles,
                 <ul className="-mx-2 grid sm:grid-cols-3">
                     <Ligne icone={Building2} libelle="Logement" titre={libelleLogement(logement) || "—"} detail={logement.cite} />
                     <Ligne icone={CalendarDays} libelle="Date" titre={constat.dateAffichee ?? "—"} />
-                    <Ligne icone={KeyRound} libelle={libelleCles} titre={constat.cles ?? "—"} />
+                    {libelleCles && <Ligne icone={KeyRound} libelle={libelleCles} titre={constat.cles ?? "—"} />}
                 </ul>
 
                 {constat.pieces.length === 0 ? (
@@ -423,7 +424,7 @@ function CadreSignature({ libelle, image, attente }: { libelle: string; image: s
     return (
         <div className="rounded-brand border p-3">
             <p className="mb-2 flex items-center gap-1.5 text-xs text-muted">
-                <PenTool {...ICON} size={14} />
+                <Signature {...ICON} size={14} />
                 {libelle}
             </p>
             {image ? (
@@ -491,7 +492,7 @@ function SignerSortie({ sortie, etudiantId }: { sortie: Constat; etudiantId: str
                     />
                 </Field>
                 <Button type="submit" disabled={isSubmitting} className="w-full font-medium sm:w-fit">
-                    {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <PenLine {...ICON} />}
+                    {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <Signature {...ICON} />}
                     Signer l’état des lieux de sortie
                 </Button>
             </form>

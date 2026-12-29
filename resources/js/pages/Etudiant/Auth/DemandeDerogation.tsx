@@ -68,7 +68,6 @@ export default function DemandeDerogation(props: Props) {
                         </a>
                     </div>
                 )}
-                <LienConnexion href={props.connexion} />
             </Carte>
         );
     } else if (props.etat === 'identification' && props.identifier) {

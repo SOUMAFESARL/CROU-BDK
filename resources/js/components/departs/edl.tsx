@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { FileDown, Loader2, PenLine, PenTool, TrendingDown } from 'lucide-react';
-import { useEffect } from 'react';
+import { FileDown, Loader2, Signature, TrendingDown } from 'lucide-react';
+import { useEffect, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { VignettesEdl } from '@/components/etudiant/photos-edl';
 import { SignaturePad } from '@/components/etudiant/signature-pad';
@@ -16,7 +16,7 @@ import { envoyer } from '@/lib/inertia-form';
 import { dateFr } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import { signatureEntreeSchema, type SignatureEntree } from '@/schemas/departs';
-import { ETATS, type Etat } from '@/schemas/etat-des-lieux';
+import { cleLibelle, ETATS, type EquipementFourni, type Etat } from '@/schemas/etat-des-lieux';
 
 export type Photo = { chemin: string; url: string | null };
 export type ElementConstat = { nom: string; etat: Etat | null; observation: string | null; photo: Photo | null };
@@ -51,6 +51,8 @@ export type ResidentEdl = {
     sortie: Constat | null;
     /** Demande de sortie approuvée, en attente de l'état des lieux. */
     demande: { id: string; date_demande: string | null; date_sortie: string | null } | null;
+    /** Équipements fournis avec la chambre (renseignés quand une sortie est à réaliser). */
+    equipements: EquipementFourni[];
 };
 
 export const RANG: Record<Etat, number> = { bon: 0, moyen: 1, mauvais: 2 };
@@ -64,6 +66,13 @@ export function correspondant(reference: Constat | null | undefined, pieceIndex:
     return piece?.elements.find((e) => memeNom(e.nom, elementNom)) ?? piece?.elements[elementIndex];
 }
 
+/** Équipement fourni relevé à l'entrée : par son libellé seulement (jamais par position), dans la même pièce d'abord. */
+export function equipementEntree(reference: Constat | null | undefined, pieceNom: string, libelle: string) {
+    const cle = cleLibelle(libelle);
+    const memePiece = reference?.pieces.filter((p) => memeNom(p.nom, pieceNom)) ?? [];
+    return [...memePiece, ...(reference?.pieces ?? [])].flatMap((p) => p.elements).find((e) => cleLibelle(e.nom) === cle);
+}
+
 export function BadgeEtat({ etat }: { etat: Etat | null }) {
     const option = ETATS.find((e) => e.code === etat);
     return <Badge variant={option?.ton ?? 'neutral'}>{option?.libelle ?? 'Non renseigné'}</Badge>;
@@ -75,7 +84,7 @@ function CadreSignature({ libelle, image, attente }: { libelle: string; image: s
     return (
         <div className="rounded-brand border p-3">
             <p className="mb-2 flex items-center gap-1.5 text-xs text-muted">
-                <PenTool {...ICON} size={14} aria-hidden />
+                <Signature {...ICON} size={14} aria-hidden />
                 {libelle}
             </p>
             {image ? (
@@ -96,7 +105,8 @@ export function DetailConstat({ resident, constat, reference, signatures = true 
                     ['Étudiant', `${resident.name}${resident.matricule ? ` (${resident.matricule})` : ''}`],
                     ['Logement', logementDe(resident)],
                     ['Date du constat', dateFr(constat.date)],
-                    ['Clés', constat.cles ?? '—'],
+                    // Les clés ne sont plus relevées à la sortie (constat comparé à une référence).
+                    ...(reference === undefined ? ([['Clés', constat.cles ?? '—']] as [string, ReactNode][]) : []),
                 ]}
             />
 
@@ -273,7 +283,7 @@ export function SignatureEntreeDialog({ resident, onClose }: { resident: Residen
                                 Annuler
                             </Button>
                             <Button type="submit" size="sm" className="h-10" disabled={isSubmitting}>
-                                {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <PenLine className="size-4" aria-hidden />}
+                                {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Signature className="size-4" aria-hidden />}
                                 Signer l’état d’entrée
                             </Button>
                         </DialogFooter>

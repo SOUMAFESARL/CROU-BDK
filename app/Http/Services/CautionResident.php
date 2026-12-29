@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Caution disponible d'un résident, calculée sur ses paiements : quel que soit l'écran d'encaissement (« Nouveau paiement »,
  * admission directe…), tout paiement validé de type « caution » compte. La table `cautions` n'est remplie que par
- * l'admission directe : elle ne fait plus foi pour le décompte de sortie.
+ * l'admission directe : elle ne fait plus foi pour le décompte de sortie. La caution suit l'étudiant : la cité choisie
+ * dans la barre du haut n'en change pas le montant.
  */
 class CautionResident
 {
@@ -26,15 +27,15 @@ class CautionResident
      */
     public function disponible(string $etudiantId, ?DepartureSettlement $decompte = null): float
     {
-        $verse = (float) Paiement::where('resident_id', $etudiantId)
+        $verse = (float) Paiement::deLEtudiant($etudiantId)
             ->where('type_paiement', self::TYPE)->where('statut_paiement', 'valide')
             ->sum('montant');
-        $precedents = DepartureSettlement::where('etudiant_id', $etudiantId)
+        $precedents = DepartureSettlement::toutesCitesAutorisees()->where('etudiant_id', $etudiantId)
             ->when($decompte, fn ($q) => $q->whereKeyNot($decompte->getKey())->where('created_at', '<', $decompte->created_at))
             ->get(['id_decompte', 'caution_disponible', 'impute_caution']);
         // Caution reportée sur un nouveau séjour (réadmission sans remboursement) : seules les retenues l'ont entamée.
         $reportes = $precedents->isNotEmpty() && Schema::hasTable('remboursements_caution')
-            ? RemboursementCaution::where('statut', RemboursementCaution::REPORTE)->whereIn('decompte_id', $precedents->pluck('id_decompte'))->pluck('decompte_id')->all()
+            ? RemboursementCaution::toutesCitesAutorisees()->where('statut', RemboursementCaution::REPORTE)->whereIn('decompte_id', $precedents->pluck('id_decompte'))->pluck('decompte_id')->all()
             : [];
         $regle = $precedents->sum(fn (DepartureSettlement $d) => (float) (in_array($d->id_decompte, $reportes, true) ? $d->impute_caution : $d->caution_disponible));
 
@@ -51,11 +52,11 @@ class CautionResident
         if (! Schema::hasTable('paiements')) {
             return 0.0;
         }
-        $parStatut = Paiement::where('resident_id', $etudiantId)->where('type_paiement', self::TYPE)
+        $parStatut = Paiement::deLEtudiant($etudiantId)->where('type_paiement', self::TYPE)
             ->whereIn('statut_paiement', ['valide', 'rembourse'])
             ->groupBy('statut_paiement')->selectRaw('statut_paiement, SUM(montant) as total')->pluck('total', 'statut_paiement');
         $retenues = Schema::hasTable('departure_settlements')
-            ? (float) DepartureSettlement::where('etudiant_id', $etudiantId)->sum('impute_caution')
+            ? (float) DepartureSettlement::toutesCitesAutorisees()->where('etudiant_id', $etudiantId)->sum('impute_caution')
             : 0.0;
 
         return round(max(0, (float) ($parStatut['valide'] ?? 0) - (float) ($parStatut['rembourse'] ?? 0) - $retenues), 2);

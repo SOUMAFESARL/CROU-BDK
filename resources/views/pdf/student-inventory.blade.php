@@ -113,8 +113,11 @@
                 <td class="terme">Bâtiment</td><td>{{ $inventory->batiment?->name ?: '—' }}</td>
             </tr>
             <tr>
-                <td class="terme">Chambre</td><td>{{ $inventory->chambre?->numero_chambre ?: '—' }}</td>
-                <td class="terme">Clés {{ $entree ? 'remises' : 'restituées' }}</td><td>{{ $inventory->nbre_cle_recus ?? 'Non renseigné' }}</td>
+                <td class="terme">Chambre</td><td @if (! $entree) colspan="3" @endif>{{ $inventory->chambre?->numero_chambre ?: '—' }}</td>
+                {{-- Les clés ne sont plus relevées à la sortie. --}}
+                @if ($entree)
+                    <td class="terme">Clés remises</td><td>{{ $inventory->nbre_cle_recus ?? 'Non renseigné' }}</td>
+                @endif
             </tr>
         </table>
     </div>

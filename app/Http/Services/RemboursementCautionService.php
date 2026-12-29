@@ -5,6 +5,7 @@ namespace App\Http\Services;
 use App\Models\Caution;
 use App\Models\DepartureRequest;
 use App\Models\DepartureSettlement;
+use App\Models\EtatDesLieux;
 use App\Models\Etudiant;
 use App\Models\Paiement;
 use App\Models\RemboursementCaution;
@@ -15,8 +16,8 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Circuit du remboursement de la caution d'un étudiant qui quitte la cité (docs/notes/remboursement-caution.md) :
- * demande (étudiant ou administration) → état des lieux de sortie et décompte (montant calculé) → validation par le service
- * → validation par l'étudiant (coordonnées de versement) → versement.
+ * état des lieux de sortie et décompte (montant calculé) → signature de l'étudiant, qui ouvre le dossier → validation par
+ * le service → validation par l'étudiant → versement.
  *
  * Le montant dû vient toujours du décompte de sortie (`departure_settlements.caution_a_restituer`, CautionResident),
  * jamais d'une saisie. Le versement enregistre un paiement « caution » au statut `rembourse` et met à jour le décompte,
@@ -25,8 +26,9 @@ use Illuminate\Validation\ValidationException;
 class RemboursementCautionService
 {
     /**
-     * Crée les dossiers manquants pour les décomptes de sortie établis et rattache le décompte aux demandes qui
-     * l'attendaient. Idempotent : appelé à l'ouverture de la liste admin et de l'espace étudiant.
+     * Crée les dossiers manquants pour les décomptes dont l'étudiant a signé l'état des lieux de sortie et rattache le
+     * décompte aux demandes qui l'attendaient. Idempotent : appelé à l'ouverture de la liste admin et de l'espace étudiant.
+     * Sans signature, un dossier n'est créé que pour constater une caution déjà restituée ou reportée (réadmission).
      */
     public function synchroniser(?string $etudiantId = null): void
     {
@@ -36,8 +38,12 @@ class RemboursementCautionService
             ->when($etudiantId, fn ($q) => $q->where('etudiant_id', $etudiantId))
             ->when($rattaches, fn ($q) => $q->whereNotIn('id_decompte', $rattaches))
             ->orderBy('created_at')->get();
+        $nonSignes = $this->enAttenteDeSignature($decomptes);
 
         foreach ($decomptes as $decompte) {
+            if (in_array($decompte->getKey(), $nonSignes, true) && ! $this->readmis($decompte)) {
+                continue;
+            }
             DB::transaction(function () use ($decompte) {
                 $remboursement = RemboursementCaution::where('demande_sortie_id', $decompte->demande_sortie_id)->lockForUpdate()->first()
                     ?? new RemboursementCaution([
@@ -52,6 +58,36 @@ class RemboursementCautionService
         }
 
         $this->reporterCautions($etudiantId);
+    }
+
+    /**
+     * Décomptes dont l'état des lieux de sortie attend encore la signature de l'étudiant : aucune demande de
+     * remboursement n'est ouverte avant. Ceux déjà restitués ou rattachés à un dossier ne sont pas concernés.
+     *
+     * @param  iterable<DepartureSettlement>  $decomptes
+     * @return list<string> identifiants des décomptes
+     */
+    public function enAttenteDeSignature(iterable $decomptes): array
+    {
+        $ouverts = collect($decomptes)->filter(fn (DepartureSettlement $d) => ! $d->date_restitution);
+        if ($ouverts->isEmpty()) {
+            return [];
+        }
+        $signes = EtatDesLieux::whereIn('etat_des_lieux_id', $ouverts->pluck('etat_des_lieux_id')->filter()->unique()->values())
+            ->whereNotNull('signature_etudiant')->where('signature_etudiant', '!=', '')
+            ->pluck('etat_des_lieux_id')->all();
+        $rattaches = RemboursementCaution::whereIn('decompte_id', $ouverts->map->getKey()->values())->pluck('decompte_id')->all();
+
+        return $ouverts->reject(fn (DepartureSettlement $d) => in_array($d->etat_des_lieux_id, $signes, true) || in_array($d->getKey(), $rattaches, true))
+            ->map->getKey()->values()->all();
+    }
+
+    /** Étudiant réadmis depuis ce départ : son dossier est créé pour être clos « Caution reportée », même sans signature. */
+    private function readmis(DepartureSettlement $decompte): bool
+    {
+        $sortie = DepartureRequest::find($decompte->demande_sortie_id);
+
+        return $sortie !== null && app(CautionResident::class)->nouveauSejour($sortie);
     }
 
     /**
@@ -117,9 +153,11 @@ class RemboursementCautionService
     /**
      * Sortie de chambre pour laquelle l'étudiant peut demander le remboursement, ou raison du refus.
      *
+     * @param  bool  $exigerSignature  refuse la demande tant que l'étudiant n'a pas signé l'état des lieux de sortie
+     *                                 (espace étudiant ; l'API mobile ne le demande pas encore)
      * @return array{sortie: ?DepartureRequest, dossier: ?RemboursementCaution, raison: ?string}
      */
-    public function eligibilite(Etudiant $etudiant): array
+    public function eligibilite(Etudiant $etudiant, bool $exigerSignature = false): array
     {
         $sortie = DepartureRequest::with('settlement')
             ->where('etudiant_id', $etudiant->getKey())
@@ -145,6 +183,8 @@ class RemboursementCautionService
             $decompte && $decompte->date_restitution !== null => 'Votre caution a déjà été remboursée.',
             $decompte && (float) $decompte->caution_a_restituer <= 0 => 'Votre décompte de sortie ne laisse aucune caution à rembourser : les retenues couvrent la totalité de la caution.',
             ! $decompte && app(CautionResident::class)->disponible((string) $etudiant->getKey()) <= 0 => 'Aucune caution versée n’a été trouvée à votre nom. Rapprochez-vous du service de l’hébergement.',
+            $exigerSignature && ! $decompte => 'Votre demande de remboursement sera ouverte après l’état des lieux de sortie, une fois que vous l’aurez signé.',
+            $exigerSignature && $this->enAttenteDeSignature([$decompte]) !== [] => 'Signez d’abord votre état des lieux de sortie (rubrique « État des lieux ») : votre demande de remboursement sera ouverte ensuite.',
             default => null,
         };
 
@@ -156,12 +196,13 @@ class RemboursementCautionService
      * n'est pas choisi par l'étudiant : le versement se fait en espèces (RemboursementCaution::MODE_VERSEMENT).
      *
      * @param  array{observations?: ?string}  $donnees
+     * @param  bool  $exigerSignature  voir `eligibilite`
      */
-    public function demander(Etudiant $etudiant, array $donnees): RemboursementCaution
+    public function demander(Etudiant $etudiant, array $donnees, bool $exigerSignature = false): RemboursementCaution
     {
-        return DB::transaction(function () use ($etudiant, $donnees) {
+        return DB::transaction(function () use ($etudiant, $donnees, $exigerSignature) {
             Etudiant::whereKey($etudiant->getKey())->lockForUpdate()->first();
-            ['sortie' => $sortie, 'dossier' => $dossier, 'raison' => $raison] = $this->eligibilite($etudiant);
+            ['sortie' => $sortie, 'dossier' => $dossier, 'raison' => $raison] = $this->eligibilite($etudiant, $exigerSignature);
             if ($raison !== null) {
                 throw ValidationException::withMessages(['remboursement' => $raison]);
             }
@@ -215,10 +256,19 @@ class RemboursementCautionService
                 throw ValidationException::withMessages(['remboursement' => 'Seul un dossier dont le décompte de sortie est établi et non encore validé peut être validé.']);
             }
             $this->exigerMontant($dossier);
-            $dossier->fill(['statut' => RemboursementCaution::A_CONFIRMER, 'date_validation' => now(), 'valide_par' => $auteurId, 'commentaire_validation' => $commentaire]);
-            $dossier->journaliser('valide', $auteur, $commentaire);
+            if ($dossier->refusEtudiant() && blank($commentaire)) {
+                throw ValidationException::withMessages(['commentaire' => 'L’étudiant a refusé ce montant : répondez à son motif, votre réponse lui est communiquée.']);
+            }
+            $this->soumettreALEtudiant($dossier, $auteur, $auteurId, $commentaire);
             $dossier->save();
         });
+    }
+
+    /** Montant validé par le service : l'étudiant le valide ou le refuse. Le commentaire répond à son éventuel refus. */
+    private function soumettreALEtudiant(RemboursementCaution $dossier, ?string $auteur, ?string $auteurId, ?string $commentaire): void
+    {
+        $dossier->fill(['statut' => RemboursementCaution::A_CONFIRMER, 'date_validation' => now(), 'valide_par' => $auteurId, 'commentaire_validation' => $commentaire]);
+        $dossier->journaliser('valide', $auteur, $commentaire);
     }
 
     /**
@@ -245,6 +295,170 @@ class RemboursementCautionService
                 'date_demande' => $dossier->date_demande ?? now(),
             ]);
             $dossier->journaliser('confirme', $etudiant->name, 'Remboursement validé par l’étudiant.');
+            $dossier->save();
+
+            return $dossier;
+        });
+    }
+
+    /** Retenues corrigeables : décompte établi, montant pas encore validé par le service, ou retenues couvrant toute la caution. */
+    public function corrigeable(RemboursementCaution $dossier): bool
+    {
+        return in_array($dossier->statut, [RemboursementCaution::A_VERIFIER, RemboursementCaution::SANS_OBJET], true)
+            && $dossier->decompte && ! $dossier->decompte->date_restitution
+            && $this->retenues($dossier->decompte) !== [];
+    }
+
+    /**
+     * Lignes de retenue du décompte, y compris celles ramenées à zéro. `initial` : montant du décompte d'origine, plafond
+     * de toute correction.
+     *
+     * @return list<array{type: 'degradations'|'loyers', rang: int, libelle: string, montant: float, initial: float}>
+     */
+    public function retenues(DepartureSettlement $decompte): array
+    {
+        $lignes = fn (string $type, ?array $retenues, \Closure $libelle) => collect($retenues ?? [])->values()->map(fn ($r, $i) => [
+            'type' => $type,
+            'rang' => $i,
+            'libelle' => $libelle($r),
+            'montant' => (float) ($r['amount'] ?? 0),
+            'initial' => (float) ($r['montant_initial'] ?? $r['amount'] ?? 0),
+        ]);
+
+        return $lignes('degradations', $decompte->retenues_degradations, fn ($r) => $this->libelleDegradation($r))
+            ->concat($lignes('loyers', $decompte->retenues_loyers, fn ($r) => $this->libelleLoyer($r)))->values()->all();
+    }
+
+    private function libelleDegradation(array $r): string
+    {
+        return trim(collect([$r['piece'] ?? null, $r['element'] ?? null])->filter()->join(' · ').(! empty($r['rule']) ? ' ('.$r['rule'].')' : '')) ?: 'Dégradation';
+    }
+
+    private function libelleLoyer(array $r): string
+    {
+        return 'Loyer impayé : '.($r['periode'] ?? '—');
+    }
+
+    /**
+     * Correction des retenues du décompte par le service, avec justification : chaque montant va de zéro au montant
+     * d'origine. Le montant à rembourser est recalculé ; la correction est gardée au journal du dossier. Elle vaut
+     * validation du service : l'étudiant peut aussitôt valider ou refuser le nouveau montant, et lit la justification en
+     * réponse à son refus. Si les retenues couvrent toute la caution, le dossier reste ou devient « Aucun montant dû ».
+     *
+     * @param  array{degradations?: array<int, mixed>, loyers?: array<int, mixed>}  $montants  nouveaux montants par type et par rang
+     */
+    public function corriger(RemboursementCaution $remboursement, array $montants, string $justification, ?string $auteur, ?string $auteurId = null): RemboursementCaution
+    {
+        return DB::transaction(function () use ($remboursement, $montants, $justification, $auteur, $auteurId) {
+            $dossier = RemboursementCaution::lockForUpdate()->findOrFail($remboursement->getKey());
+            $decompte = DepartureSettlement::whereKey($dossier->decompte_id)->lockForUpdate()->first();
+            $dossier->setRelation('decompte', $decompte);
+            if (! $this->corrigeable($dossier)) {
+                throw ValidationException::withMessages(['retenues' => 'Les retenues ne peuvent être corrigées que tant que le montant n’est pas validé.']);
+            }
+            $this->exigerSansReport($dossier);
+
+            $avant = ['degradations' => array_values($decompte->retenues_degradations ?? []), 'loyers' => array_values($decompte->retenues_loyers ?? [])];
+            $apres = $avant;
+            $changements = [];
+            foreach ($this->retenues($decompte) as $ligne) {
+                $nouveau = round((float) ($montants[$ligne['type']][$ligne['rang']] ?? $ligne['montant']), 2);
+                if ($nouveau < 0 || $nouveau > $ligne['initial']) {
+                    throw ValidationException::withMessages(['retenues' => '« '.$ligne['libelle'].' » : le montant doit être compris entre 0 et '.formatSystemAmount($ligne['initial']).'.']);
+                }
+                if ($nouveau === round($ligne['montant'], 2)) {
+                    continue;
+                }
+                $apres[$ligne['type']][$ligne['rang']]['amount'] = $nouveau;
+                $apres[$ligne['type']][$ligne['rang']]['montant_initial'] = $ligne['initial'];
+                $changements[] = $ligne['libelle'].' : '.formatSystemAmount($ligne['montant']).' → '.formatSystemAmount($nouveau);
+            }
+            if ($changements === []) {
+                throw ValidationException::withMessages(['retenues' => 'Modifiez au moins une retenue.']);
+            }
+
+            $somme = fn (array $lignes) => round(collect($lignes)->sum('amount'), 2);
+            $degradations = $somme($apres['degradations']);
+            $loyers = $somme($apres['loyers']);
+            // Part d'un ancien décompte non détaillée ligne par ligne : conservée.
+            $autres = max(0, (float) $decompte->total_retenues - $somme($avant['degradations']) - $somme($avant['loyers']));
+            $total = round($degradations + $loyers + $autres, 2);
+            $imputeAvant = (float) $decompte->impute_caution;
+            $repartition = app(CautionResident::class)->repartir($total, (float) $decompte->caution_disponible);
+
+            if ($avant['loyers'] !== []) {
+                app(RetenueLoyersSortie::class)->corriger($avant['loyers'], $imputeAvant, $apres['loyers'], $repartition['impute_caution']);
+            }
+            $decompte->update([
+                'retenues_degradations' => $apres['degradations'],
+                'total_degradations' => $degradations,
+                // null conservé : décompte antérieur à la retenue des loyers (departs:recalculer-cautions).
+                ...($decompte->retenues_loyers === null ? [] : ['retenues_loyers' => $apres['loyers'], 'total_loyers' => $loyers]),
+                'total_retenues' => $total,
+                ...$repartition,
+            ]);
+            // Suivi de la caution d'une admission directe, tenu à la clôture du séjour.
+            $caution = Caution::where('resident_id', $dossier->etudiant_id)->lockForUpdate()->latest('date_encaissement')->first();
+            $caution?->update([
+                'montant_retenu' => max(0, round((float) $caution->montant_retenu - $imputeAvant + $repartition['impute_caution'], 2)),
+                'statut' => $repartition['solde_debiteur'] > 0 ? 'solde_debiteur' : ($repartition['impute_caution'] > 0 ? 'retenue_partielle' : 'encaissement'),
+            ]);
+
+            $dossier->journaliser('correction', $auteur, implode(' ; ', $changements).'. Justification : '.$justification);
+            if ($repartition['caution_a_restituer'] > 0) {
+                $this->soumettreALEtudiant($dossier, $auteur, $auteurId, $justification);
+            } else {
+                $dossier->statut = RemboursementCaution::SANS_OBJET;
+            }
+            $dossier->save();
+
+            return $dossier;
+        });
+    }
+
+    /**
+     * Détail d'une correction, relu depuis le commentaire écrit au journal par `corriger`. Null si le texte n'a pas cette
+     * forme : il est alors affiché tel quel.
+     *
+     * @return array{lignes: list<array{libelle: string, avant: string, apres: string}>, justification: string}|null
+     */
+    public function detailCorrection(?string $commentaire): ?array
+    {
+        [$changements, $justification] = explode('. Justification : ', (string) $commentaire, 2) + [1 => null];
+        if ($justification === null) {
+            return null;
+        }
+        $lignes = [];
+        foreach (explode(' ; ', $changements) as $changement) {
+            if (! preg_match('/^(.+) : (.+) → (.+)$/u', $changement, $m)) {
+                return null;
+            }
+            $lignes[] = ['libelle' => $m[1], 'avant' => $m[2], 'apres' => $m[3]];
+        }
+
+        return ['lignes' => $lignes, 'justification' => $justification];
+    }
+
+    /**
+     * Refus du montant par l'étudiant, motif obligatoire : le dossier revient au service (« Montant à valider »), qui
+     * corrige les retenues, répond en validant de nouveau ou rejette la demande. Aucun versement n'est possible entre-temps.
+     */
+    public function refuser(Etudiant $etudiant, RemboursementCaution $remboursement, string $motif): RemboursementCaution
+    {
+        return DB::transaction(function () use ($etudiant, $remboursement, $motif) {
+            $dossier = RemboursementCaution::where('etudiant_id', $etudiant->getKey())->lockForUpdate()->findOrFail($remboursement->getKey());
+            if ($dossier->statut !== RemboursementCaution::A_CONFIRMER) {
+                throw ValidationException::withMessages(['motif_refus' => 'Ce remboursement n’est pas en attente de votre réponse.']);
+            }
+            $dossier->fill([
+                'statut' => RemboursementCaution::A_VERIFIER,
+                'date_validation' => null,
+                'valide_par' => null,
+                'commentaire_validation' => null,
+                // Dossier ouvert par le service : il apparaît désormais dans « Demandes des étudiants ».
+                'date_demande' => $dossier->date_demande ?? now(),
+            ]);
+            $dossier->journaliser('refuse', $etudiant->name, $motif);
             $dossier->save();
 
             return $dossier;
@@ -353,7 +567,9 @@ class RemboursementCautionService
         $this->synchroniser((string) $decompte->etudiant_id);
         $dossier = RemboursementCaution::where('decompte_id', $decompte->getKey())->first();
         if (! $dossier) {
-            throw ValidationException::withMessages(['caution' => 'Aucun montant de caution ne reste à restituer.']);
+            throw ValidationException::withMessages(['caution' => $this->enAttenteDeSignature([$decompte]) !== []
+                ? 'L’étudiant doit d’abord signer l’état des lieux de sortie : la caution ne peut pas être restituée avant.'
+                : 'Aucun montant de caution ne reste à restituer.']);
         }
 
         return $this->verser($dossier, [], $auteur, true);
@@ -368,19 +584,21 @@ class RemboursementCautionService
     }
 
     /**
-     * Détail du calcul affiché à l'administration et à l'étudiant. Avant l'état des lieux, seule la caution versée
-     * (estimation) est connue.
+     * Détail du calcul affiché à l'administration et à l'étudiant. Tant que l'état des lieux n'est pas fait et signé, seule
+     * la caution versée (estimation) est connue.
      *
-     * @return array{caution: float, estimation: bool, degradations: list<array{libelle: string, montant: float}>, total_retenues: float, a_rembourser: ?float, solde_debiteur: float}
+     * @return array{caution: float, estimation: bool, degradations: list<array{libelle: string, montant: float}>, loyers: list<array{libelle: string, montant: float}>, total_retenues: float, a_rembourser: ?float, solde_debiteur: float}
      */
     public function calcul(RemboursementCaution $remboursement): array
     {
         $decompte = $remboursement->decompte;
         if (! $decompte) {
             return [
-                'caution' => app(CautionResident::class)->disponible((string) $remboursement->etudiant_id),
+                // Décompte de cette sortie établi mais pas encore signé : il ne diminue pas la caution versée.
+                'caution' => app(CautionResident::class)->disponible((string) $remboursement->etudiant_id, $remboursement->demandeSortie?->settlement),
                 'estimation' => true,
                 'degradations' => [],
+                'loyers' => [],
                 'total_retenues' => 0.0,
                 'a_rembourser' => null,
                 'solde_debiteur' => 0.0,
@@ -390,9 +608,15 @@ class RemboursementCautionService
         return [
             'caution' => (float) $decompte->caution_disponible,
             'estimation' => false,
-            'degradations' => collect($decompte->retenues_degradations ?? [])->map(fn ($r) => [
-                'libelle' => trim(collect([$r['piece'] ?? null, $r['element'] ?? null])->filter()->join(' · ').(! empty($r['rule']) ? ' ('.$r['rule'].')' : '')) ?: 'Dégradation',
-                'montant' => (float) ($r['amount'] ?? 0),
+            // Une retenue ramenée à zéro par une correction n'est plus affichée.
+            'degradations' => collect($decompte->retenues_degradations ?? [])->filter(fn ($r) => (float) ($r['amount'] ?? 0) > 0)->map(fn ($r) => [
+                'libelle' => $this->libelleDegradation($r),
+                'montant' => (float) $r['amount'],
+            ])->values()->all(),
+            // Loyers impayés à la sortie : connus au décompte seulement, jamais annoncés tant que l'étudiant est en cité.
+            'loyers' => collect($decompte->retenues_loyers ?? [])->filter(fn ($r) => (float) ($r['amount'] ?? 0) > 0)->map(fn ($r) => [
+                'libelle' => $this->libelleLoyer($r),
+                'montant' => (float) $r['amount'],
             ])->values()->all(),
             'total_retenues' => (float) $decompte->total_retenues,
             'a_rembourser' => (float) $decompte->caution_a_restituer,

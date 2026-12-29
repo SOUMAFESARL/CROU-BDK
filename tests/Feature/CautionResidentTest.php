@@ -28,6 +28,12 @@ class CautionResidentTest extends TestCase
         (require database_path('migrations/2026_08_10_000001_create_sanctions_tables.php'))->up();
         (require database_path('migrations/2026_08_10_000005_create_departure_requests_and_settlements.php'))->up();
         (require database_path('migrations/2026_08_31_000010_complete_departure_workflow.php'))->up();
+        (require database_path('migrations/2026_12_29_000001_add_loyers_impayes_to_departure_settlements.php'))->up();
+        // Séjour quitté, lu par la commande pour y chercher les loyers impayés.
+        Schema::create('assignation_chambres', function (Blueprint $t) {
+            $t->string('id_assignation')->primary();
+            $t->timestamps();
+        });
     }
 
     private function paiement(float $montant, array $champs = []): void

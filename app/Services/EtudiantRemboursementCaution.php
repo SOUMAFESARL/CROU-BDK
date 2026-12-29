@@ -9,8 +9,8 @@ use App\Models\Etudiant;
 use App\Models\RemboursementCaution;
 
 /**
- * Onglet « Remboursement de caution » de la page React « Mes demandes » (Etudiant/MesDemandes) : formulaire de demande
- * au départ, validation du remboursement par l'étudiant après celle du service, calcul (caution, retenues, montant à
+ * Onglet « Remboursement de caution » de la page React « Mes demandes » (Etudiant/MesDemandes) : dossier ouvert après la
+ * signature de l'état des lieux de sortie, nouvelle demande après un rejet, validation du remboursement par l'étudiant après celle du service, calcul (caution, retenues, montant à
  * rembourser), avancement du dossier et reçu de remboursement. Seules les valeurs affichées sont envoyées ; les actions
  * `store` et `valider` revérifient tout (RemboursementCautionService::demander / confirmer).
  */
@@ -26,10 +26,9 @@ class EtudiantRemboursementCaution
 
     /** Message affiché à l'étudiant pour chaque étape. */
     private const MESSAGES = [
-        RemboursementCaution::DEMANDE => 'Votre demande est enregistrée. Le montant sera calculé après l’état des lieux de sortie de votre chambre.',
-        RemboursementCaution::A_CONFIRMER => 'Le service de l’hébergement a validé le montant de votre remboursement. Validez-le à votre tour : il ne sera versé qu’après votre validation.',
+        RemboursementCaution::DEMANDE => 'Votre demande est enregistrée. Elle sera traitée une fois l’état des lieux de sortie de votre chambre réalisé et signé par vous.',
         RemboursementCaution::VALIDE => 'Votre remboursement est validé : il vous sera remis en espèces, sur présentation de votre pièce d’identité et de la référence du dossier.',
-        RemboursementCaution::VERSE => 'Votre caution vous a été remboursée. Téléchargez votre reçu ci-dessous.',
+        RemboursementCaution::VERSE => 'Votre caution vous a été remboursée. Consultez votre reçu ci-dessous.',
         RemboursementCaution::REJETE => 'Votre demande a été rejetée. Corrigez vos informations et déposez une nouvelle demande.',
         RemboursementCaution::SANS_OBJET => 'Les retenues de votre décompte de sortie couvrent la totalité de la caution : aucun montant ne vous est dû.',
         RemboursementCaution::REPORTE => 'Vous avez été réadmis sans récupérer votre caution : elle est conservée pour votre nouveau séjour (aucune nouvelle caution ne vous a été demandée) et vous sera remboursée à votre prochain départ.',
@@ -42,7 +41,7 @@ class EtudiantRemboursementCaution
         $id = (string) $etudiant->getKey();
         $this->remboursements->synchroniser($id);
 
-        ['sortie' => $sortie, 'dossier' => $courant, 'raison' => $raison] = $this->remboursements->eligibilite($etudiant);
+        ['sortie' => $sortie, 'dossier' => $courant, 'raison' => $raison] = $this->remboursements->eligibilite($etudiant, exigerSignature: true);
         $dossiers = RemboursementCaution::with(['decompte', 'demandeSortie.chambre.cite', 'demandeSortie.chambre.batiment'])
             ->where('etudiant_id', $id)->latest('created_at')->get();
         $affiche = ($courant ? $dossiers->firstWhere('id_remboursement', $courant->getKey()) : null) ?? $dossiers->first();
@@ -52,8 +51,9 @@ class EtudiantRemboursementCaution
             'formulaire' => $raison === null && $sortie ? $this->formulaire($etudiant, $sortie, $courant) : null,
             // Remboursement validé par le service : l'étudiant le valide à son tour (assistant prérempli).
             'validation' => $affiche?->statut === RemboursementCaution::A_CONFIRMER ? $this->validation($etudiant, $affiche) : null,
-            // Pourquoi le formulaire n'est pas proposé (aucune sortie, aucune caution…), quand aucun dossier ne l'explique.
-            'message' => $raison !== null && ! $affiche ? $raison : null,
+            // Pourquoi le formulaire n'est pas proposé (aucune sortie, aucune caution, signature attendue…), quand aucun
+            // dossier de cette sortie ne l'explique.
+            'message' => $raison !== null && (! $affiche || ($sortie && $affiche->demande_sortie_id !== $sortie->getKey())) ? $raison : null,
             'precedents' => $dossiers->reject(fn ($d) => $d->is($affiche))->map(fn (RemboursementCaution $d) => [
                 'id' => $d->id_remboursement,
                 'reference' => $d->reference,
@@ -77,6 +77,13 @@ class EtudiantRemboursementCaution
             'reference' => $d->reference,
             'statut' => ['code' => $d->statut, 'libelle' => $this->libelle($d), 'ton' => self::TONS[$d->statut] ?? 'warning'],
             'message' => self::MESSAGES[$d->statut] ?? null,
+            // Montant refusé par l'étudiant, puis réponse du service une fois le montant de nouveau validé.
+            'refus' => ($refus = $d->refusEtudiant()) ? [
+                'date' => $refus['date'] ? \Illuminate\Support\Carbon::parse($refus['date'])->format('d/m/Y') : null,
+                'motif' => $refus['motif'],
+                'reponse' => $refus['reponse'],
+                'enExamen' => $d->statut === RemboursementCaution::A_VERIFIER,
+            ] : null,
             'origine' => $d->origine,
             'deposeeLe' => ($d->date_demande ?? $d->created_at)?->format('d/m/Y'),
             'sortie' => [
@@ -88,6 +95,7 @@ class EtudiantRemboursementCaution
                 'estimation' => $calcul['estimation'],
                 'caution' => $f($calcul['caution']),
                 'degradations' => array_map(fn ($r) => ['libelle' => $r['libelle'], 'montant' => $f($r['montant'])], $calcul['degradations']),
+                'loyers' => array_map(fn ($r) => ['libelle' => $r['libelle'], 'montant' => $f($r['montant'])], $calcul['loyers']),
                 'totalRetenues' => $f($calcul['total_retenues']),
                 'aRembourser' => $f($calcul['a_rembourser']),
                 'soldeDebiteur' => $calcul['solde_debiteur'] > 0 ? $f($calcul['solde_debiteur']) : null,
@@ -120,6 +128,7 @@ class EtudiantRemboursementCaution
 
         return [
             'url' => route('etudiants.remboursement-caution.valider', $d->getKey()),
+            'refusUrl' => route('etudiants.remboursement-caution.refuser', $d->getKey()),
             'nom' => $etudiant->name,
             'matricule' => $etudiant->matricule,
             'sortie' => [

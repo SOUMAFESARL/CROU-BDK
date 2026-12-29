@@ -1,4 +1,4 @@
-import { ClipboardCheck, Eye, FileDown, LogOut, PenLine, Search, X } from 'lucide-react';
+import { ClipboardCheck, Eye, FileDown, LogOut, Search, Signature, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ConsultationDialog, SignatureEntreeDialog, type Constat, type ResidentEdl } from '@/components/departs/edl';
 import { correspond, PaginationLocale, usePaginationLocale, type CiteOption } from '@/components/departs/shared';
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
-import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
+import { colonnesNomPrenoms, nomComplet } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 
@@ -138,9 +138,9 @@ export function EtatsDesLieuxPanel({ residents, cites, grille, preavisJours, url
             header: <span className="sr-only">Actions</span>,
             className: 'text-right',
             cell: (r) => (
-                <RowActions>
+                <RowActions nom={nomComplet(r)}>
                     {r.entree && <RowAction label="Voir l’état d’entrée" icon={Eye} tone="view" onClick={() => setConsultation({ resident: r, type: 'entree' })} />}
-                    {aSigner(r) && <RowAction label="Signer l’état d’entrée" icon={PenLine} tone="edit" onClick={() => setSignature(r)} />}
+                    {aSigner(r) && <RowAction label="Signer l’état d’entrée" icon={Signature} tone="edit" onClick={() => setSignature(r)} />}
                     {r.sortie && <RowAction label="Voir l’état de sortie" icon={ClipboardCheck} tone="success" onClick={() => setConsultation({ resident: r, type: 'sortie' })} />}
                     {r.sortie?.urls.pdf && <RowAction label="État de sortie en PDF" icon={FileDown} href={r.sortie.urls.pdf} apercuPdf="État des lieux de sortie" />}
                     {aRealiser(r) && urls.store && <RowAction label="Faire l’état des lieux de sortie" icon={LogOut} tone="danger" onClick={() => setSortie(r)} />}

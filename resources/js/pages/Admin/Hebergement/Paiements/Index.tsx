@@ -15,7 +15,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
+import { colonnesNomPrenoms, nomComplet } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
@@ -170,7 +170,7 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
             header: <span className="sr-only">Actions</span>,
             className: 'text-right',
             cell: (p) => (
-                <RowActions>
+                <RowActions nom={`le paiement de ${nomComplet(p)}`}>
                     {p.urls.valider && <RowAction label="Valider le paiement" icon={Check} tone="success" onClick={() => setAction({ type: 'valider', paiement: p })} />}
                     {p.urls.annuler && <RowAction label="Annuler le paiement" icon={X} tone="danger" onClick={() => setAction({ type: 'annuler', paiement: p })} />}
                     {p.urls.recu && <RowAction label="Imprimer le reçu" icon={Printer} href={p.urls.recu} apercuPdf="Reçu de paiement" />}

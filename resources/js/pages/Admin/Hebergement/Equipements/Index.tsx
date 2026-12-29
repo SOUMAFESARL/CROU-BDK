@@ -157,7 +157,7 @@ export default function EquipementsIndex({ equipements, stats, stockTotal, filte
             header: <span className="sr-only">Actions</span>,
             className: 'text-right',
             cell: (ligne) => (
-                <RowActions>
+                <RowActions nom={ligne.name}>
                     {ligne.urls.mouvements && <RowAction label="Historique des mouvements" icon={History} tone="view" href={ligne.urls.mouvements} />}
                     {urls.storeMouvement && <RowAction label="Entrée ou sortie de stock" icon={ArrowLeftRight} onClick={() => setMouvement(ligne)} />}
                     {urls.update && <RowAction label="Modifier" icon={Pencil} tone="edit" onClick={() => setEdition(ligne)} />}

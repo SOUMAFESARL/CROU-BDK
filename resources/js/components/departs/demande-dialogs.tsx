@@ -600,6 +600,7 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                                     <Lignes
                                         lignes={[
                                             ...d.degradations.map((r) => [`Dégradation : ${r.element}${r.piece ? ` (${r.piece})` : ''}`, fcfa(r.montant)] as [string, string]),
+                                            ...d.loyers.map((l) => [`Loyer impayé : ${l.periode}`, fcfa(l.montant)] as [string, string]),
                                             ['Total des retenues', <strong key="t" className="font-medium">{fcfa(d.total_retenues)}</strong>],
                                             ['Imputé sur la caution', fcfa(d.impute_caution)],
                                             ['Solde débiteur de l’étudiant', <span key="s" className={cn(d.solde_debiteur > 0 && 'font-medium text-red-700')}>{fcfa(d.solde_debiteur)}</span>],
@@ -612,7 +613,7 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                                                         {d.mode_restitution ? ` · ${d.mode_restitution}` : ''}
                                                     </Badge>
                                                 ) : d.caution_a_restituer > 0 ? (
-                                                    <Badge key="r" variant="warning">En attente</Badge>
+                                                    <Badge key="r" variant="warning">{d.signature_attendue ? 'Après signature de l’état des lieux par l’étudiant' : 'En attente'}</Badge>
                                                 ) : (
                                                     'Aucune caution à restituer'
                                                 ),

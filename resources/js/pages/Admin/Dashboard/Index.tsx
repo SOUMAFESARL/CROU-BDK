@@ -1082,15 +1082,15 @@ function CardsPagination({
     onChange: (page: number) => void;
 }) {
     const base =
-        "inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-brand border px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:cursor-not-allowed disabled:text-gray-400 disabled:hover:bg-transparent";
+        "inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-brand border px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-transparent";
     const idle =
-        "border-transparent text-muted hover:bg-soft hover:text-primary";
+        "border-transparent text-gray-800 hover:bg-white/70 hover:text-primary";
 
     return (
         <nav
             aria-label="Pagination des cartes"
-            // Collée en bas de l’écran tant que les cartes défilent (sous l’en-tête collant, `z-10`).
-            className="sticky bottom-3 z-[5] flex flex-col items-center justify-between gap-2 rounded-md border bg-white px-4 py-3 text-sm text-muted shadow-[0_-2px_12px_rgba(0,0,0,0.06)] sm:flex-row"
+            // Collée en bas de l’écran tant que les cartes défilent (sous l’en-tête collant, `z-10`) ; effet verre : cartes floutées derrière.
+            className="sticky bottom-3 z-[5] flex flex-col items-center justify-between gap-2 rounded-brand border border-white/70 bg-white/45 px-4 py-3 text-sm text-gray-800 shadow-lg ring-1 shadow-black/10 ring-black/5 backdrop-blur-md backdrop-saturate-150 sm:flex-row"
         >
             <span>
                 Cartes {nombre.format(first)} à {nombre.format(last)} sur{" "}

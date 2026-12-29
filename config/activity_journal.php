@@ -184,6 +184,7 @@ return [
         $h.'paiements.relances.envoyer' => ['action', 'Envoi des relances de loyers impayés', null, null],
         $h.'paiements.remboursements.valider' => ['update', 'Validation d’un remboursement de caution', 'remboursement', 'id'],
         $h.'paiements.remboursements.rejeter' => ['update', 'Rejet d’un remboursement de caution', 'remboursement', 'id'],
+        $h.'paiements.remboursements.corriger' => ['update', 'Correction des retenues d’un remboursement de caution', 'remboursement', 'id'],
         $h.'paiements.remboursements.verser' => ['update', 'Versement d’un remboursement de caution', 'remboursement', 'id'],
 
         // Vie résidentielle
@@ -392,6 +393,7 @@ return [
         'etudiants.reaffectations.repondre' => ['update', ['decision', 'accepter' => 'Acceptation d’une permutation', 'refuser' => 'Refus d’une permutation', '*' => 'Réponse à une permutation'], 'reaffectation', 'reaffectation'],
         'etudiants.remboursement-caution.store' => ['create', 'Demande de remboursement de caution', 'remboursement', null],
         'etudiants.remboursement-caution.valider' => ['update', 'Validation de son remboursement de caution', 'remboursement', 'id'],
+        'etudiants.remboursement-caution.refuser' => ['update', 'Refus du montant de son remboursement de caution', 'remboursement', 'id'],
 
         // Application mobile : routes repérées par leur URI (noms absents ou en double)
         'api/V1/auth/authenticate' => ['login', 'Connexion à l’application mobile', null, 'email'],

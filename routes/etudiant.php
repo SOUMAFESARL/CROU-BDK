@@ -49,6 +49,8 @@ Route::middleware(['etudiants'])->group(function () {
         ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])->name('remboursement-caution.store');
     Route::post('/remboursement-caution/{id}/valider', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'valider'])
         ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])->name('remboursement-caution.valider');
+    Route::post('/remboursement-caution/{id}/refuser', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'refuser'])
+        ->middleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class, 'throttle:10,1'])->name('remboursement-caution.refuser');
     Route::get('/remboursement-caution/decompte/{id}', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'decompte'])->name('remboursement-caution.decompte');
     Route::get('/remboursement-caution/{id}/recu', [\App\Http\Controllers\etudiant\RemboursementCautionController::class, 'recu'])->name('remboursement-caution.recu');
     Route::get('/documents/{document}/pdf', [\App\Http\Controllers\etudiant\DocumentController::class, 'pdf'])->name('documents.pdf');

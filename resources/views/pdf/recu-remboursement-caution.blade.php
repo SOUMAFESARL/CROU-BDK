@@ -90,6 +90,9 @@
                 @foreach ($calcul['degradations'] as $retenue)
                     <tr><td>Dégradation : {{ $retenue['libelle'] }}</td><td class="somme">− {{ formatSystemAmount($retenue['montant']) }}</td></tr>
                 @endforeach
+                @foreach ($calcul['loyers'] as $retenue)
+                    <tr><td>{{ $retenue['libelle'] }}</td><td class="somme">− {{ formatSystemAmount($retenue['montant']) }}</td></tr>
+                @endforeach
                 @if ($calcul['total_retenues'] <= 0)
                     <tr><td>Aucune retenue</td><td class="somme">{{ formatSystemAmount(0) }}</td></tr>
                 @endif

@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, ArrowRight, CheckCheck, ClipboardCopy, Coins, DoorOpen, Info, KeyRound, Loader2, Lock, Plus, TriangleAlert, Trash2, Wrench, Ban } from 'lucide-react';
+import { Ban, CheckCheck, ChevronLeft, ChevronRight, ClipboardCopy, Coins, DoorOpen, Info, Loader2, Lock, Plus, Tag, Trash2, TriangleAlert, Wrench } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useFieldArray, useForm, useWatch, type Control, type FieldErrors, type UseFormRegister, type UseFormSetValue } from 'react-hook-form';
 import { toast } from 'sonner';
-import { correspondant, logementDe, RANG, type Constat, type ResidentEdl } from '@/components/departs/edl';
+import { correspondant, equipementEntree, logementDe, RANG, type Constat, type ResidentEdl } from '@/components/departs/edl';
 import { fcfa } from '@/components/departs/shared';
+import { NavigationPieces } from '@/components/etudiant/navigation-pieces-edl';
 import { PhotosEdl } from '@/components/etudiant/photos-edl';
 import { SignaturePad } from '@/components/etudiant/signature-pad';
 import { ICON } from '@/components/layout/app-sidebar';
@@ -22,7 +23,7 @@ import { envoyer } from '@/lib/inertia-form';
 import { dateFr, sansAccents } from '@/lib/text';
 import { cn } from '@/lib/utils';
 import { CHAMPS_SORTIE, ETATS_CHAMBRE, sortieSchema, type Sortie, type SortieSaisie } from '@/schemas/departs';
-import { aujourdHui, ELEMENTS_PAR_DEFAUT, ETATS, MAX_PHOTOS_PIECE, PIECES_PAR_DEFAUT } from '@/schemas/etat-des-lieux';
+import { aujourdHui, avecEquipementsManquants, cleLibelle, ELEMENTS_PAR_DEFAUT, elementVide, ETATS, MAX_PHOTOS_PIECE, piecesProposees, type EquipementFourni } from '@/schemas/etat-des-lieux';
 
 export type RegleRetenue = { label: string; amount: number };
 
@@ -30,23 +31,31 @@ const ETAPES = ['Informations', 'Pièces', 'Observations et signature'];
 
 const ICONES_CHAMBRE = { disponible: DoorOpen, maintenance: Wrench, hors_service: Ban } as const;
 
-type ElementSaisi = SortieSaisie['pieces'][number]['elements'][number];
+/**
+ * Pièces de départ, comme à l'entrée : celles du constat d'entrée (états à constater de nouveau) complétées par les
+ * équipements fournis qu'il ne relève pas ; sans constat d'entrée, une pièce par catégorie d'équipements fournis
+ * (`piecesProposees`). Les équipements fournis sont verrouillés.
+ */
+function piecesInitiales(entree: Constat | null, equipements: EquipementFourni[]): SortieSaisie['pieces'] {
+    if (!entree?.pieces.length) {
+        return piecesProposees(equipements).map((piece) => ({ nom: piece.nom, photos: [], elements: piece.elements.map((e) => elementVide(e.nom, e.fourni)) }));
+    }
+    const fournis = new Set(equipements.map((e) => cleLibelle(e.libelle)));
+    return avecEquipementsManquants(
+        entree.pieces.map((piece) => ({
+            nom: piece.nom,
+            photos: [],
+            elements: piece.elements.length ? piece.elements.map((e) => elementVide(e.nom, fournis.has(cleLibelle(e.nom)))) : ELEMENTS_PAR_DEFAUT.map((n) => elementVide(n)),
+        })),
+        equipements,
+    );
+}
 
-const elementVide = (nom = ''): ElementSaisi => ({ nom, etat: null, observation: '', photo: null });
-
-/** Pièces de départ : celles de l'état d'entrée (états à constater de nouveau), sinon les pièces par défaut. */
-function valeursInitiales(entree: Constat | null): SortieSaisie {
+function valeursInitiales(entree: Constat | null, equipements: EquipementFourni[]): SortieSaisie {
     return {
         date_etat: aujourdHui(),
-        nbre_cle_recus: entree?.cles != null ? String(entree.cles) : '',
         etat_chambre_sortie: null,
-        pieces: entree?.pieces.length
-            ? entree.pieces.map((p) => ({
-                  nom: p.nom,
-                  photos: [],
-                  elements: p.elements.length ? p.elements.map((e) => elementVide(e.nom)) : ELEMENTS_PAR_DEFAUT.map((n) => elementVide(n)),
-              }))
-            : PIECES_PAR_DEFAUT.map((nom) => ({ nom, photos: [], elements: ELEMENTS_PAR_DEFAUT.map((n) => elementVide(n)) })),
+        pieces: piecesInitiales(entree, equipements),
         observation_generale: '',
         signature_crou: null,
     };
@@ -76,11 +85,14 @@ type Props = {
     onClose: () => void;
 };
 
-/** État des lieux de sortie en 3 étapes (`storeEdl`) : clôture le séjour, calcule le décompte et libère la chambre. */
+/** État des lieux de sortie en 3 étapes, sur le modèle de celui d'entrée (`FormulaireEntreeEdl`), envoyé à `storeEdl` : clôture le séjour, calcule le décompte et libère la chambre. */
 export function SortieDialog({ resident, url, grille, preavisJours, onClose }: Props) {
     const [etape, setEtape] = useState(0);
+    // Étape « Pièces » : une catégorie (pièce) affichée à la fois.
+    const [courante, setCourante] = useState(0);
     const [preparations, setPreparations] = useState(0);
     const [erreur, setErreur] = useState<string | null>(null);
+    const formulaire = useRef<HTMLFormElement>(null);
     const corps = useRef<HTMLDivElement>(null);
     const entree = resident?.entree ?? null;
     const {
@@ -92,13 +104,14 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
         setError,
         watch,
         formState: { errors, isSubmitting },
-    } = useForm<SortieSaisie, unknown, Sortie>({ resolver: zodResolver(sortieSchema), defaultValues: valeursInitiales(entree), mode: 'onTouched' });
+    } = useForm<SortieSaisie, unknown, Sortie>({ resolver: zodResolver(sortieSchema), defaultValues: valeursInitiales(entree, resident?.equipements ?? []), mode: 'onTouched' });
     const pieces = useFieldArray({ control, name: 'pieces' });
 
     useEffect(() => {
         if (!resident) return;
-        reset(valeursInitiales(resident.entree));
+        reset(valeursInitiales(resident.entree, resident.equipements));
         setEtape(0);
+        setCourante(0);
         setErreur(null);
     }, [resident, reset]);
 
@@ -111,6 +124,27 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
         setEtape(cible);
         haut();
     };
+    const derniere = pieces.fields.length - 1;
+    const allerAPiece = (index: number) => {
+        setCourante(Math.max(0, Math.min(index, derniere)));
+        haut();
+    };
+    const precedent = () => {
+        if (etape === 1 && courante > 0) return allerAPiece(courante - 1);
+        if (etape === 2) setCourante(derniere);
+        allerA(etape - 1);
+    };
+    const suivant = () => {
+        if (etape === 1 && courante < derniere) return allerAPiece(courante + 1);
+        if (etape === 0) setCourante(0);
+        allerA(etape + 1);
+    };
+    const montrerPremiereErreur = () =>
+        requestAnimationFrame(() => {
+            const champ = formulaire.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
+            champ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (champ instanceof HTMLInputElement || champ instanceof HTMLTextAreaElement) champ.focus({ preventScroll: true });
+        });
 
     const enregistrer = handleSubmit(
         async (valeurs) => {
@@ -129,7 +163,6 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                     id_chambre: resident.chambre_id ?? '',
                     id_etudiant: resident.id,
                     date_etat: valeurs.date_etat,
-                    nbre_cle_recus: Number(valeurs.nbre_cle_recus),
                     etat_chambre_sortie: valeurs.etat_chambre_sortie,
                     observation_generale: valeurs.observation_generale.trim(),
                     signature_crou: valeurs.signature_crou ?? '',
@@ -169,39 +202,48 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
         (fautes) => {
             const index = CHAMPS_SORTIE.findIndex((champs) => champs.some((champ) => fautes[champ]));
             if (index >= 0) setEtape(index);
+            if (Array.isArray(fautes.pieces)) {
+                const fautive = fautes.pieces.findIndex(Boolean);
+                if (fautive >= 0) setCourante(fautive);
+            }
+            montrerPremiereErreur();
         },
     );
 
     const v = watch();
     const manquants = champsManquants(sortieSchema, v, CHAMPS_SORTIE, {
         date_etat: 'Date de l’état des lieux',
-        nbre_cle_recus: 'Nombre de clés rendues',
         etat_chambre_sortie: 'Statut de la chambre après la sortie',
         signature_crou: 'Signature du CROU',
     });
     const elements = v.pieces.flatMap((p) => p.elements);
     const compte = (etat: string) => elements.filter((e) => e.etat === etat).length;
-    const retenues = v.pieces.flatMap((p) => p.elements.filter((e) => e.etat === 'mauvais').map((e) => ({ element: e.nom, piece: p.nom, regle: retenueIndicative(grille, e.nom) }))).filter((r) => r.regle);
+    const retenues = v.pieces
+        .flatMap((p) => p.elements.filter((e) => e.etat === 'mauvais').map((e) => ({ element: e.nom, piece: p.nom, regle: retenueIndicative(grille, e.nom) })))
+        .filter((r) => r.regle);
     const preavis = resident?.demande?.date_demande && v.date_etat ? nbJours(resident.demande.date_demande, v.date_etat) : null;
 
     return (
         <Dialog open={!!resident} onOpenChange={(ouvert) => !ouvert && !isSubmitting && onClose()}>
-            <DialogContent className="max-w-3xl">
+            <DialogContent
+                className="max-w-3xl"
+                // Un clic à côté ne ferme pas la fenêtre : la saisie (photos comprises) serait perdue.
+                onInteractOutside={(e) => e.preventDefault()}
+            >
                 {resident && (
-                    <form noValidate onSubmit={(e) => (etape < ETAPES.length - 1 ? (e.preventDefault(), allerA(etape + 1)) : void enregistrer(e))} className="flex min-h-0 flex-1 flex-col">
+                    <form ref={formulaire} noValidate onSubmit={(e) => (etape < ETAPES.length - 1 ? (e.preventDefault(), suivant()) : void enregistrer(e))} className="flex min-h-0 flex-1 flex-col">
                         <DialogHeader>
                             <DialogTitle>État des lieux de sortie · {resident.name}</DialogTitle>
                             <DialogDescription>
                                 {logementDe(resident)}
                                 {resident.demande?.date_sortie ? ` · sortie prévue le ${dateFr(resident.demande.date_sortie)}` : ''}
+                                <br />
+                                Étape {etape + 1} sur {ETAPES.length} · Les champs marqués <span className="text-red-600">*</span> sont obligatoires.
                             </DialogDescription>
                         </DialogHeader>
-                        <Stepper steps={ETAPES} current={etape} reached={ETAPES.length - 1} onStepClick={allerA} className="overflow-x-auto" />
+                        <Stepper steps={ETAPES} current={etape} reached={ETAPES.length - 1} onStepClick={allerA} className="px-4 sm:px-6" />
                         <DialogBody ref={corps} className="space-y-4">
                             <ErreurGenerale message={erreur} />
-                            <p className="text-xs text-muted">
-                                Les champs marqués <span className="text-red-600">*</span> sont obligatoires.
-                            </p>
 
                             {etape === 0 && (
                                 <>
@@ -212,15 +254,6 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                                 name="date_etat"
                                                 render={({ field }) => <DatePicker id="sortie-date" value={field.value} onChange={field.onChange} max={aujourdHui()} invalid={!!errors.date_etat} />}
                                             />
-                                        </Field>
-                                        <Field
-                                            id="sortie-cles"
-                                            label="Nombre de clés rendues"
-                                            required
-                                            error={errors.nbre_cle_recus?.message}
-                                            hint={entree?.cles != null ? `${entree.cles} clé(s) remise(s) à l’entrée.` : undefined}
-                                        >
-                                            <Input id="sortie-cles" inputMode="numeric" maxLength={2} placeholder="Ex. : 2" icon={<KeyRound {...ICON} />} invalid={!!errors.nbre_cle_recus} {...register('nbre_cle_recus')} />
                                         </Field>
                                     </div>
                                     <fieldset className="space-y-2">
@@ -264,31 +297,46 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                             {etape === 1 && (
                                 <>
                                     {grille.length > 0 && (
-                                        <Encadre icone={<Info {...ICON} />}>
-                                            Un élément en mauvais état dont le nom correspond à la grille des retenues entraîne une retenue sur la caution.
-                                        </Encadre>
+                                        <Encadre icone={<Info {...ICON} />}>Un élément en mauvais état dont le nom correspond à la grille des retenues entraîne une retenue sur la caution.</Encadre>
                                     )}
-                                    {pieces.fields.map((piece, index) => (
-                                        <PieceSortie
-                                            key={piece.id}
-                                            index={index}
-                                            control={control}
-                                            register={register}
-                                            setValue={setValue}
-                                            errors={errors}
-                                            reference={entree}
-                                            grille={grille}
-                                            retirer={pieces.fields.length > 1 ? () => pieces.remove(index) : undefined}
-                                            urlDe={urlDe}
-                                            onPreparation={preparation}
-                                        />
-                                    ))}
+                                    <NavigationPieces pieces={v.pieces} erreurs={errors.pieces} courante={courante} onChoisir={allerAPiece} />
+                                    {pieces.fields.map((piece, index) =>
+                                        index === courante ? (
+                                            <PieceSortie
+                                                key={piece.id}
+                                                index={index}
+                                                control={control}
+                                                register={register}
+                                                setValue={setValue}
+                                                errors={errors}
+                                                reference={entree}
+                                                grille={grille}
+                                                retirer={
+                                                    pieces.fields.length > 1 && !piece.elements.some((e) => e.fourni)
+                                                        ? () => {
+                                                              pieces.remove(index);
+                                                              setCourante(Math.max(0, index - 1));
+                                                          }
+                                                        : undefined
+                                                }
+                                                urlDe={urlDe}
+                                                onPreparation={preparation}
+                                            />
+                                        ) : null,
+                                    )}
                                     {errors.pieces?.root?.message && (
                                         <p role="alert" className="text-xs font-medium text-red-600">
                                             {errors.pieces.root.message}
                                         </p>
                                     )}
-                                    <Button variant="secondary" size="sm" className="h-10" onClick={() => pieces.append({ nom: '', photos: [], elements: ELEMENTS_PAR_DEFAUT.map((n) => elementVide(n)) })}>
+                                    <Button
+                                        variant="secondary"
+                                        className="w-full font-medium"
+                                        onClick={() => {
+                                            pieces.append({ nom: '', photos: [], elements: ELEMENTS_PAR_DEFAUT.map((n) => elementVide(n)) });
+                                            setCourante(pieces.fields.length);
+                                        }}
+                                    >
                                         <Plus {...ICON} aria-hidden /> Ajouter une pièce
                                     </Button>
                                 </>
@@ -297,7 +345,14 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                             {etape === 2 && (
                                 <>
                                     <Field id="sortie-obs" label="Observations générales" error={errors.observation_generale?.message} hint="Facultatif : réserves, objets laissés, remarques.">
-                                        <Textarea id="sortie-obs" rows={3} maxLength={5000} placeholder="Ex. : Chambre rendue propre, une ampoule manquante." invalid={!!errors.observation_generale} {...register('observation_generale')} />
+                                        <Textarea
+                                            id="sortie-obs"
+                                            rows={3}
+                                            maxLength={5000}
+                                            placeholder="Ex. : Chambre rendue propre, une ampoule manquante."
+                                            invalid={!!errors.observation_generale}
+                                            {...register('observation_generale')}
+                                        />
                                     </Field>
                                     <dl className="grid grid-cols-2 gap-2 rounded-brand bg-surface p-3 text-sm sm:grid-cols-4">
                                         {(
@@ -317,7 +372,6 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                     <Lignes
                                         lignes={[
                                             ['Date de l’état des lieux', dateFr(v.date_etat)],
-                                            ['Clés rendues', v.nbre_cle_recus || '—'],
                                             ['Chambre après la sortie', ETATS_CHAMBRE.find((o) => o.value === v.etat_chambre_sortie)?.label ?? '—'],
                                             [
                                                 'Préavis',
@@ -345,7 +399,13 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                                             ],
                                         ]}
                                     />
-                                    <Field id="sortie-signature" label="Signature du CROU" required error={errors.signature_crou?.message} hint="L’étudiant signera ensuite cet état des lieux depuis son espace.">
+                                    <Field
+                                        id="sortie-signature"
+                                        label="Signature du CROU"
+                                        required
+                                        error={errors.signature_crou?.message}
+                                        hint="L’étudiant signera ensuite cet état des lieux depuis son espace."
+                                    >
                                         <Controller
                                             control={control}
                                             name="signature_crou"
@@ -356,26 +416,25 @@ export function SortieDialog({ resident, url, grille, preavisJours, onClose }: P
                             )}
                         </DialogBody>
                         <DialogFooter className="sm:justify-between">
-                            <Button variant="outline" size="sm" className="h-10" onClick={onClose} disabled={isSubmitting}>
-                                Annuler
-                            </Button>
-                            <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                                {etape > 0 && (
-                                    <Button variant="outline" size="sm" className="h-10" onClick={() => allerA(etape - 1)} disabled={isSubmitting}>
-                                        <ArrowLeft className="size-4" aria-hidden /> Précédent
-                                    </Button>
-                                )}
-                                {etape < ETAPES.length - 1 ? (
-                                    <Button type="submit" size="sm" className="h-10">
-                                        Suivant <ArrowRight className="size-4" aria-hidden />
-                                    </Button>
+                            <Button variant="outline" onClick={etape === 0 ? onClose : precedent} disabled={isSubmitting}>
+                                {etape === 0 ? (
+                                    'Annuler'
                                 ) : (
-                                    <Button type="submit" size="sm" className="h-10" disabled={isSubmitting || preparations > 0 || manquants.length > 0}>
-                                        {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Lock className="size-4" aria-hidden />}
-                                        Clôturer le séjour
-                                    </Button>
+                                    <>
+                                        <ChevronLeft {...ICON} aria-hidden /> Précédent
+                                    </>
                                 )}
-                            </div>
+                            </Button>
+                            {etape < ETAPES.length - 1 ? (
+                                <Button key="suivant" onClick={suivant} className="font-medium">
+                                    Suivant <ChevronRight {...ICON} aria-hidden />
+                                </Button>
+                            ) : (
+                                <Button key="envoyer" type="submit" className="font-medium" disabled={isSubmitting || preparations > 0 || manquants.length > 0}>
+                                    {isSubmitting ? <Loader2 {...ICON} className="animate-spin" aria-hidden /> : <Lock {...ICON} aria-hidden />}
+                                    Clôturer le séjour
+                                </Button>
+                            )}
                         </DialogFooter>
                     </form>
                 )}
@@ -405,7 +464,12 @@ function PieceSortie({ index, control, register, setValue, errors, reference, gr
     const erreurs = errors.pieces?.[index];
     const id = `sortie-piece-${index}`;
     const restants = valeurs.filter((e) => !e.etat).length;
-    const refs = useMemo(() => valeurs.map((e, j) => correspondant(reference, index, nomPiece, j, e.nom)), [valeurs, reference, index, nomPiece]);
+    // Pièce tirée des équipements fournis avec la chambre : en-tête mis en évidence, nom imposé.
+    const fournis = elements.fields.filter((e) => e.fourni).length;
+    const refs = useMemo(
+        () => valeurs.map((e, j) => (e.fourni ? equipementEntree(reference, nomPiece, e.nom) : correspondant(reference, index, nomPiece, j, e.nom))),
+        [valeurs, reference, index, nomPiece],
+    );
 
     const completer = (source: 'bon' | 'entree') =>
         valeurs.forEach((element, j) => {
@@ -415,28 +479,43 @@ function PieceSortie({ index, control, register, setValue, errors, reference, gr
         });
 
     return (
-        <fieldset className="rounded-brand border bg-white">
-            <legend className="sr-only">Pièce {index + 1}</legend>
-            <div className="flex flex-wrap items-start gap-2 border-b bg-surface p-3">
-                <div className="min-w-48 flex-1">
-                    <label htmlFor={`${id}-nom`} className="sr-only">
-                        Nom de la pièce {index + 1}
-                    </label>
-                    <Input id={`${id}-nom`} placeholder="Nom de la pièce (ex. : Chambre)" invalid={!!erreurs?.nom} className="h-10 font-medium" {...register(`pieces.${index}.nom`)} />
-                    {erreurs?.nom && (
-                        <p role="alert" className="mt-1 text-xs font-medium text-red-600">
-                            {erreurs.nom.message}
-                        </p>
-                    )}
-                </div>
+        <fieldset className={cn('overflow-hidden rounded-brand border bg-white', fournis > 0 && 'border-secondary')}>
+            <legend className="sr-only">{fournis > 0 ? nomPiece : `Pièce ${index + 1}`}</legend>
+            <div className={cn('flex flex-wrap items-start gap-2 border-b p-3', fournis > 0 ? 'border-secondary bg-soft' : 'bg-surface')}>
+                {fournis > 0 ? (
+                    <div className="flex min-h-10 min-w-48 flex-1 items-center gap-2.5">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-brand bg-primary text-white">
+                            <Tag {...ICON} size={16} aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                            <h3 className="truncate text-base font-medium text-primary">{nomPiece}</h3>
+                            <p className="text-xs text-muted">
+                                {fournis} équipement{fournis > 1 ? 's' : ''} fourni{fournis > 1 ? 's' : ''}
+                            </p>
+                        </div>
+                        <input type="hidden" {...register(`pieces.${index}.nom`)} />
+                    </div>
+                ) : (
+                    <div className="min-w-48 flex-1">
+                        <label htmlFor={`${id}-nom`} className="sr-only">
+                            Nom de la pièce {index + 1}
+                        </label>
+                        <Input id={`${id}-nom`} placeholder="Nom de la pièce (ex. : Chambre)" invalid={!!erreurs?.nom} className="h-10 font-medium" {...register(`pieces.${index}.nom`)} />
+                        {erreurs?.nom && (
+                            <p role="alert" className="mt-1 text-xs font-medium text-red-600">
+                                {erreurs.nom.message}
+                            </p>
+                        )}
+                    </div>
+                )}
                 {restants > 0 && reference && (
-                    <Button variant="ghost" size="sm" onClick={() => completer('entree')} className="h-10 text-primary">
+                    <Button variant="secondary" size="sm" onClick={() => completer('entree')} className="h-10 flex-1 whitespace-nowrap sm:flex-none">
                         <ClipboardCopy {...ICON} size={16} aria-hidden /> Comme à l’entrée
                     </Button>
                 )}
                 {restants > 0 && (
-                    <Button variant="ghost" size="sm" onClick={() => completer('bon')} className="h-10 text-primary">
-                        <CheckCheck {...ICON} size={16} aria-hidden /> Le reste en bon état
+                    <Button variant="secondary" size="sm" onClick={() => completer('bon')} className="h-10 flex-1 whitespace-nowrap sm:flex-none">
+                        <CheckCheck {...ICON} size={16} aria-hidden /> Tout en bon état
                     </Button>
                 )}
                 {retirer && (
@@ -462,18 +541,37 @@ function PieceSortie({ index, control, register, setValue, errors, reference, gr
                                         <label htmlFor={`${ide}-nom`} className="sr-only">
                                             Élément
                                         </label>
-                                        <Input id={`${ide}-nom`} placeholder="Élément" invalid={!!erreur?.nom} className="h-10" {...register(`pieces.${index}.elements.${j}.nom`)} />
+                                        <Input
+                                            id={`${ide}-nom`}
+                                            placeholder="Élément"
+                                            readOnly={element.fourni}
+                                            aria-describedby={element.fourni ? `${ide}-fourni` : undefined}
+                                            invalid={!!erreur?.nom}
+                                            className={cn('h-10', element.fourni && 'bg-surface')}
+                                            {...register(`pieces.${index}.elements.${j}.nom`)}
+                                        />
                                     </div>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        onClick={() => elements.remove(j)}
-                                        disabled={elements.fields.length <= 1}
-                                        aria-label="Retirer cet élément"
-                                        className="size-10 shrink-0 hover:bg-red-50 hover:text-red-700"
-                                    >
-                                        <Trash2 {...ICON} size={16} aria-hidden />
-                                    </Button>
+                                    {element.fourni ? (
+                                        <span
+                                            id={`${ide}-fourni`}
+                                            title="Équipement fourni avec la chambre : il ne peut pas être retiré."
+                                            className="flex size-10 shrink-0 items-center justify-center text-muted"
+                                        >
+                                            <Lock {...ICON} size={16} aria-hidden />
+                                            <span className="sr-only">Équipement fourni avec la chambre : il ne peut pas être retiré.</span>
+                                        </span>
+                                    ) : (
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => elements.remove(j)}
+                                            disabled={elements.fields.length <= 1}
+                                            aria-label="Retirer cet élément"
+                                            className="size-10 shrink-0 hover:bg-red-50 hover:text-red-700"
+                                        >
+                                            <Trash2 {...ICON} size={16} aria-hidden />
+                                        </Button>
+                                    )}
                                 </div>
                                 {erreur?.nom && (
                                     <p role="alert" className="mt-1 text-xs font-medium text-red-600">

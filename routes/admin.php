@@ -439,6 +439,7 @@ Route::middleware(['admin'])->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('/export/{format}', 'export')->whereIn('format', ['excel', 'pdf'])->name('export');
             Route::post('/{id}/valider', 'valider')->name('valider');
+            Route::post('/{id}/corriger', 'corriger')->name('corriger');
             Route::post('/{id}/rejeter', 'rejeter')->name('rejeter');
             Route::post('/{id}/versement', 'verser')->name('verser');
             Route::get('/{id}/recu', 'recu')->name('recu');

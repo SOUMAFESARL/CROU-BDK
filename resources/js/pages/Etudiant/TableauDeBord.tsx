@@ -266,7 +266,13 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
                             icone={Coins}
                             ton={ancien.cautionARestituer ? 'orange' : undefined}
                             titre="Remboursement de ma caution"
-                            detail={ancien.cautionRestitueeLe ? `Remboursée le ${ancien.cautionRestitueeLe}` : 'Demander et suivre le remboursement'}
+                            detail={
+                                ancien.cautionRestitueeLe
+                                    ? `Remboursée le ${ancien.cautionRestitueeLe}`
+                                    : ancien.edlASigner
+                                      ? 'Après votre signature de l’état des lieux'
+                                      : 'Suivre le remboursement'
+                            }
                             href={urls.remboursement}
                             fin={ChevronRight}
                         />

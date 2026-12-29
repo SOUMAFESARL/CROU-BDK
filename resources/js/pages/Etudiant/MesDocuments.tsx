@@ -4,10 +4,10 @@ import {
     ClipboardCheck,
     Download,
     Eye,
-    FilePenLine,
     FileText,
     Paperclip,
     Receipt,
+    Signature,
     type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
@@ -240,7 +240,7 @@ export default function MesDocuments({
                             />
                             <Ligne
                                 href={contrat.approbationUrl}
-                                icone={FilePenLine}
+                                icone={Signature}
                                 titre="Approbation de mon contrat"
                                 detail="Lire et approuver les conditions"
                                 fin={ChevronRight}

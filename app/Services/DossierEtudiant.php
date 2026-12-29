@@ -457,14 +457,17 @@ class DossierEtudiant
 
     /**
      * Loyers et paiements en une seule liste : les mois de loyer impayés, puis les paiements encaissés de tous types.
+     * Tous les paiements de l'étudiant, y compris ceux d'avant l'attribution (sans cité), quelle que soit la cité affichée.
      * Une tentative non aboutie (en attente, échouée, annulée) n'est pas listée : le mois concerné reste impayé.
      */
     private function loyers(string $id, Closure $url): array
     {
         $service = app(EtudiantPaiements::class);
         $mois = collect($service->loyersDuDossier($id));
-        $paiements = Paiement::where('resident_id', $id)->whereIn('statut_paiement', ['valide', 'rembourse'])
+        $paiements = Paiement::deLEtudiant($id)->whereIn('statut_paiement', ['valide', 'rembourse'])
             ->orderByRaw('COALESCE(date_paiement, created_at) DESC')->get();
+        $cautions = $paiements->where('type_paiement', CautionResident::TYPE)->where('statut_paiement', 'valide')
+            ->map(fn (Paiement $paiement) => (string) $paiement->getKey())->all();
         $regles = $paiements->pluck('loyer_id')->merge($paiements->flatMap(fn (Paiement $paiement) => $service->clesMois($paiement->mois)))->filter();
         $presenter = fn (array $m) => [
             'id' => 'mois-'.$m['id'],
@@ -498,14 +501,18 @@ class DossierEtudiant
                 'montant' => (float) $paiement->montant,
                 'paye' => true,
                 'recu' => $url('admin.hebergement.paiements.recu', ['id' => $paiement->getKey()]),
-            ])->concat($sansPaiement->map($presenter))->sortByDesc('date'))->values()->all(),
+            ])->concat($sansPaiement->map($presenter))
+                // Du plus récent au plus ancien ; le même jour, la caution est le premier paiement, donc la dernière ligne.
+                ->sortBy([['date', 'desc'], fn (array $a, array $b) => in_array($a['id'], $cautions, true) <=> in_array($b['id'], $cautions, true)]))
+                ->values()->all(),
         ];
     }
 
     private function caution(string $id, User $admin, Closure $url): array
     {
-        $total = fn (string $statut) => (float) Paiement::where('resident_id', $id)
-            ->where('type_paiement', CautionResident::TYPE)->where('statut_paiement', $statut)->sum('montant');
+        $paiements = Paiement::deLEtudiant($id)->where('type_paiement', CautionResident::TYPE)
+            ->whereIn('statut_paiement', ['valide', 'rembourse'])->get();
+        $total = fn (string $statut) => (float) $paiements->where('statut_paiement', $statut)->sum('montant');
 
         return [
             'versee' => $total('valide'),
@@ -513,7 +520,7 @@ class DossierEtudiant
             'detenue' => app(CautionResident::class)->conservee($id),
             // Dossiers de remboursement : droit propre (Paiements › Remboursement de caution).
             'remboursements' => $admin->hasPermission('hebergement.paiements.remboursements.view')
-                ? RemboursementCaution::with('decompte')->where('etudiant_id', $id)->orderByDesc('created_at')->get()->map(function (RemboursementCaution $dossier) use ($url) {
+                ? RemboursementCaution::toutesCitesAutorisees()->with(['decompte' => fn ($q) => $q->toutesCitesAutorisees()])->where('etudiant_id', $id)->orderByDesc('created_at')->get()->map(function (RemboursementCaution $dossier) use ($url) {
                     $verse = $dossier->statut === RemboursementCaution::VERSE;
 
                     return [

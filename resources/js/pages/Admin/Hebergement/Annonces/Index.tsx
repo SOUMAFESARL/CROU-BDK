@@ -202,7 +202,7 @@ export default function AnnoncesIndex({ annonces, stats, filters, audiences, cib
                                         </p>
                                     )}
                                 </div>
-                                <RowActions>
+                                <RowActions nom={annonce.titre}>
                                     <RowAction label="Voir l’annonce" icon={Eye} tone="view" onClick={() => setDetail(annonce)} />
                                     {annonce.urls.update && <RowAction label="Modifier" icon={Pencil} tone="edit" onClick={() => setEdition({ annonce })} />}
                                     {annonce.urls.publish && <RowAction label="Publier maintenant" icon={Send} tone="success" onClick={() => setAction({ type: 'publier', annonce })} />}

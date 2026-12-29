@@ -5,10 +5,12 @@ namespace App\Http\Controllers\admin\immobilier\depart_etat_des_lieux;
 use App\Http\Controllers\Controller;
 use App\Http\Services\EdlPhotoService;
 use App\Services\AdminAccess;
+use App\Services\EquipementsChambreEdl;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
+use App\Models\Chambre;
 use App\Models\Cite;
 use App\Models\AssignationChambre;
 use App\Models\DepartureSetting;
@@ -81,9 +83,13 @@ class DepartEtatDesLieuxController extends Controller
             ->where('statut', 'active')->pluck('id_sanction')->all();
         $pending = $requests->where('statut', 'en_attente')->pluck('etudiant_id')->all();
 
-        $demandes = $requests->map(function (DepartureRequest $departure) use ($url, $sanctionsActives) {
+        // Pas de restitution de caution avant la signature de l'état des lieux de sortie par l'étudiant.
+        $nonSignes = app(\App\Http\Services\RemboursementCautionService::class)->enAttenteDeSignature($requests->pluck('settlement')->filter());
+
+        $demandes = $requests->map(function (DepartureRequest $departure) use ($url, $sanctionsActives, $nonSignes) {
             $settlement = $departure->settlement;
             $statut = self::statutDemande($departure);
+            $signatureAttendue = $settlement && (float) $settlement->caution_a_restituer > 0 && in_array($settlement->getKey(), $nonSignes, true);
 
             return [
                 'id' => $departure->id_demande_sortie,
@@ -107,10 +113,11 @@ class DepartEtatDesLieuxController extends Controller
                 'decompte' => $settlement ? [
                     'preavis_requis' => (int) $settlement->preavis_requis_jours,
                     'preavis_effectif' => (int) $settlement->preavis_effectif_jours,
-                    'degradations' => collect($settlement->retenues_degradations ?? [])->map(fn ($r) => [
+                    'degradations' => collect($settlement->retenues_degradations ?? [])->filter(fn ($r) => (float) ($r['amount'] ?? 0) > 0)->map(fn ($r) => [
                         'piece' => $r['piece'] ?? '', 'element' => $r['element'] ?? '', 'regle' => $r['rule'] ?? '', 'montant' => (float) ($r['amount'] ?? 0),
                     ])->values()->all(),
                     'total_degradations' => (float) $settlement->total_degradations,
+                    'loyers' => collect($settlement->retenues_loyers ?? [])->filter(fn ($r) => (float) ($r['amount'] ?? 0) > 0)->map(fn ($r) => ['periode' => $r['periode'] ?? '', 'montant' => (float) ($r['amount'] ?? 0)])->values()->all(),
                     'total_retenues' => (float) $settlement->total_retenues,
                     'impute_caution' => (float) $settlement->impute_caution,
                     'solde_debiteur' => (float) $settlement->solde_debiteur,
@@ -118,6 +125,7 @@ class DepartEtatDesLieuxController extends Controller
                     'caution_restituee' => (float) $settlement->caution_restituee,
                     'date_restitution' => $settlement->date_restitution?->format('Y-m-d'),
                     'mode_restitution' => self::MODES_RESTITUTION[$settlement->mode_restitution] ?? $settlement->mode_restitution,
+                    'signature_attendue' => $signatureAttendue,
                 ] : null,
                 'urls' => [
                     'decision' => $statut === 'en_attente' ? $url('admin.hebergement.depart_etat_des_lieux.departure_request.decision', $departure->id_demande_sortie) : null,
@@ -125,7 +133,7 @@ class DepartEtatDesLieuxController extends Controller
                         ? $url('admin.hebergement.depart_etat_des_lieux.etatDesLieux', ['etudiant' => $departure->etudiant_id])
                         : null,
                     'pdf' => $settlement ? $url('admin.hebergement.depart_etat_des_lieux.settlement.pdf', $departure->id_demande_sortie) : null,
-                    'restitution' => $settlement && (float) $settlement->caution_a_restituer > 0 && ! $settlement->date_restitution
+                    'restitution' => $settlement && (float) $settlement->caution_a_restituer > 0 && ! $settlement->date_restitution && ! $signatureAttendue
                         ? $url('admin.hebergement.depart_etat_des_lieux.settlement.refund', $settlement->id_decompte)
                         : null,
                 ],
@@ -351,6 +359,7 @@ class DepartEtatDesLieuxController extends Controller
                 'entree' => null,
                 'sortie' => null,
                 'demande' => null,
+                'equipements' => [],
             ];
 
             $type = $edl->type_etat === 'entree' ? 'entree' : ($edl->type_etat === 'sortie' ? 'sortie' : null);
@@ -362,6 +371,8 @@ class DepartEtatDesLieuxController extends Controller
         // Une demande approuvée doit être traitable même sans EDL d'entrée.
         $approvedRequests = DepartureRequest::with(['etudiant', 'chambre.cite', 'chambre.batiment'])
             ->where('statut', 'en_attente')->where('decision', 'approuvee')->get();
+        // Équipements fournis avec la chambre : ils structurent l'état des lieux de sortie, comme celui d'entrée.
+        $equipements = app(EquipementsChambreEdl::class)->pourChambres($approvedRequests->pluck('chambre')->filter());
         foreach ($approvedRequests as $departure) {
             if (!$departure->etudiant || !$departure->chambre) continue;
             $existing = $etudiants[$departure->etudiant_id] ?? [];
@@ -384,6 +395,7 @@ class DepartEtatDesLieuxController extends Controller
                     'date_demande' => $departure->date_demande?->format('Y-m-d'),
                     'date_sortie' => $departure->date_sortie_prevue?->format('Y-m-d'),
                 ],
+                'equipements' => $equipements[(string) $departure->chambre_id] ?? [],
             ]);
         }
 
@@ -416,6 +428,8 @@ class DepartEtatDesLieuxController extends Controller
             throw ValidationException::withMessages(['id_etudiant' => 'Un état des lieux de sortie existe déjà pour cet étudiant.']);
         }
 
+        $this->exigerEquipementsChambre($validated);
+
         $result = DB::transaction(function () use ($validated, $request) {
             Etudiant::whereKey($validated['id_etudiant'])->lockForUpdate()->firstOrFail();
             $settings = DepartureSetting::current();
@@ -442,16 +456,21 @@ class DepartEtatDesLieuxController extends Controller
             $damageRetentions = $rules['retenues_degradations'];
             $edl = $this->etatDesLieux->create($this->buildData($validated, $request));
             $damageTotal = collect($damageRetentions)->sum('amount');
-            $totalRetention = $damageTotal;
+            // Loyers impayés jusqu'au mois de sortie : retranchés de la caution avant tout remboursement.
+            $retenueLoyers = app(\App\Http\Services\RetenueLoyersSortie::class);
+            $rentRetentions = $retenueLoyers->impayes($validated['id_etudiant'], $assignment, \Illuminate\Support\Carbon::parse($validated['date_etat'] ?? now()));
+            $rentTotal = round(collect($rentRetentions)->sum('amount'), 2);
+            $totalRetention = $damageTotal + $rentTotal;
             // Caution réellement versée (paiements validés), quel que soit l'écran où elle a été encaissée.
             $cautions = app(\App\Http\Services\CautionResident::class);
             $deposit = $cautions->repartir($totalRetention, $cautions->disponible($validated['id_etudiant']));
             $fromDeposit = $deposit['impute_caution']; $debitBalance = $deposit['solde_debiteur'];
             $refundableDeposit = $deposit['caution_a_restituer'];
+            $retenueLoyers->solder($rentRetentions, $fromDeposit);
             // Suivi de la caution d'une admission directe (une réaffectation peut avoir changé la chambre) ; `solde` est calculé par MySQL.
             $caution = Caution::where('resident_id',$validated['id_etudiant'])->lockForUpdate()->latest('date_encaissement')->first();
-            if($caution){$details=$caution->details_retenues??[];if($totalRetention>0)$details[]=['date'=>now()->toDateString(),'type'=>'cloture_sejour','degradations'=>$damageRetentions,'total'=>$totalRetention];$caution->update(['montant_retenu'=>(float)$caution->montant_retenu+$fromDeposit,'details_retenues'=>$details,'statut'=>$debitBalance>0?'solde_debiteur':($fromDeposit>0?'retenue_partielle':$caution->statut)]);}
-            $settlement = DepartureSettlement::create(['demande_sortie_id'=>$departureRequest->id_demande_sortie,'etat_des_lieux_id'=>$edl->etat_des_lieux_id,'etudiant_id'=>$validated['id_etudiant'],'chambre_id'=>$validated['id_chambre'],'preavis_requis_jours'=>$settings->notice_days,'preavis_effectif_jours'=>max(0,$noticeDays),'retenues_degradations'=>$damageRetentions,'total_degradations'=>$damageTotal,'total_retenues'=>$totalRetention,...$deposit,'created_by'=>getInfoAdmin()->users->id_user??null]);
+            if($caution){$details=$caution->details_retenues??[];if($totalRetention>0)$details[]=['date'=>now()->toDateString(),'type'=>'cloture_sejour','degradations'=>$damageRetentions,'loyers'=>$rentRetentions,'total'=>$totalRetention];$caution->update(['montant_retenu'=>(float)$caution->montant_retenu+$fromDeposit,'details_retenues'=>$details,'statut'=>$debitBalance>0?'solde_debiteur':($fromDeposit>0?'retenue_partielle':$caution->statut)]);}
+            $settlement = DepartureSettlement::create(['demande_sortie_id'=>$departureRequest->id_demande_sortie,'etat_des_lieux_id'=>$edl->etat_des_lieux_id,'etudiant_id'=>$validated['id_etudiant'],'chambre_id'=>$validated['id_chambre'],'preavis_requis_jours'=>$settings->notice_days,'preavis_effectif_jours'=>max(0,$noticeDays),'retenues_degradations'=>$damageRetentions,'total_degradations'=>$damageTotal,'retenues_loyers'=>$rentRetentions,'total_loyers'=>$rentTotal,'total_retenues'=>$totalRetention,...$deposit,'created_by'=>getInfoAdmin()->users->id_user??null]);
             $departureRequest->update(['statut'=>'cloturee']);
             $assignment->update(['statut'=>$departureRequest->sanction_id ? 'expulsion' : 'annulee', 'date_fin'=>$validated['date_etat'] ?? now()]);
             $dossier = \App\Models\DemandeEtudiant::where('assignation_id',$assignment->getKey())->first();
@@ -513,6 +532,23 @@ class DepartEtatDesLieuxController extends Controller
         return $request->wantsJson()
             ? response()->json(['success' => true, 'message' => $message, 'data' => $data])
             : back()->with('success', $message);
+    }
+
+    /** L'état de sortie relève, comme celui d'entrée, chaque équipement fourni avec la chambre (EquipementsChambreEdl). */
+    private function exigerEquipementsChambre(array $validated): void
+    {
+        $pieces = json_decode($validated['pieces_json'] ?? '[]', true) ?: [];
+        $manquants = app(EquipementsChambreEdl::class)->manquants(Chambre::find($validated['id_chambre']), $pieces);
+        if ($manquants === []) {
+            return;
+        }
+        $liste = implode(', ', array_map(fn (string $libelle) => "« {$libelle} »", $manquants));
+
+        throw ValidationException::withMessages([
+            'pieces_json' => count($manquants) > 1
+                ? "Les équipements {$liste} sont fournis avec la chambre : indiquez leur état dans l’état des lieux de sortie."
+                : "L’équipement {$liste} est fourni avec la chambre : indiquez son état dans l’état des lieux de sortie.",
+        ]);
     }
 
     private function validateEdl(Request $request): array

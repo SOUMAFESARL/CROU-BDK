@@ -198,7 +198,7 @@ export function AbsencesEtudiant({ absence, nouvelle, onNouvelle }: { absence: A
                                         </TableCell>
                                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                                             <RowActions>
-                                                <RowAction label="Voir les détails de la demande" icon={Eye} onClick={() => setDetail(item)} />
+                                                <RowAction label="Voir les détails de la demande" icon={Eye} tone="view" onClick={() => setDetail(item)} />
                                                 <RowAction label="Télécharger la fiche de demande" icon={Download} href={item.urls.fiche} />
                                                 {item.urls.annuler && <RowAction label="Annuler la demande" icon={XCircle} tone="danger" onClick={() => setAAnnuler(item)} />}
                                             </RowActions>

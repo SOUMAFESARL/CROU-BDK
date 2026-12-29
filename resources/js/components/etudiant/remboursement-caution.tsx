@@ -1,19 +1,23 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BadgeCheck, CircleAlert, Download, Eye, FileText, Info as InfoIcone, Loader2, Plus, Send, Wallet } from 'lucide-react';
+import { BadgeCheck, Ban, CircleAlert, Eye, FileText, Info as InfoIcone, Loader2, Plus, ReceiptText, Send, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { Notice, Vide } from '@/components/etudiant/panneau';
 import { ICON } from '@/components/layout/app-sidebar';
 import { ApercuPdfDialog } from '@/components/pdf/apercu-pdf-dialog';
+import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Field } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { envoyer } from '@/lib/inertia-form';
 import { cn } from '@/lib/utils';
-import { demandeRemboursementSchema, type DemandeRemboursement } from '@/schemas/remboursement-caution';
+import { demandeRemboursementSchema, refusSchema, type DemandeRemboursement, type RefusRemboursement } from '@/schemas/remboursement-caution';
 
 type Ton = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
 
@@ -22,6 +26,8 @@ type DossierRemboursement = {
     reference: string;
     statut: { code: string; libelle: string; ton: Ton };
     message: string | null;
+    /** Montant refusé par l'étudiant, puis réponse du service (montant de nouveau à valider). */
+    refus: { date: string | null; motif: string | null; reponse: string | null; enExamen: boolean } | null;
     origine: 'etudiant' | 'administration';
     deposeeLe: string | null;
     sortie: { chambre: string | null; residence: string | null; date: string | null };
@@ -29,6 +35,8 @@ type DossierRemboursement = {
         estimation: boolean;
         caution: string | null;
         degradations: { libelle: string; montant: string | null }[];
+        /** Loyers impayés à la sortie (vide avant le décompte). */
+        loyers: { libelle: string; montant: string | null }[];
         totalRetenues: string | null;
         aRembourser: string | null;
         soldeDebiteur: string | null;
@@ -53,7 +61,7 @@ type AssistantRemboursement = {
 type FormulaireRemboursement = AssistantRemboursement & { apresRejet: boolean };
 
 /** Remboursement validé par le service : l'étudiant le valide à son tour. */
-type ValidationRemboursement = AssistantRemboursement;
+type ValidationRemboursement = AssistantRemboursement & { refusUrl: string };
 
 export type RemboursementCautionProps = {
     dossier: DossierRemboursement | null;
@@ -72,10 +80,15 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
     const [nouvelle, setNouvelle] = useState(false);
     const [suivi, setSuivi] = useState(false);
     const [aValider, setAValider] = useState(false);
+    const [aRefuser, setARefuser] = useState(false);
     const titreFormulaire = formulaire?.apresRejet ? 'Nouvelle demande de remboursement' : 'Demander le remboursement de ma caution';
     const ouvrirValidation = () => {
         setSuivi(false);
         setAValider(true);
+    };
+    const ouvrirRefus = () => {
+        setSuivi(false);
+        setARefuser(true);
     };
     const montantDossier = dossier ? (dossier.versement?.montant ?? dossier.calcul.aRembourser ?? dossier.calcul.caution) : null;
 
@@ -90,19 +103,6 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
                     Nouvelle demande
                 </Button>
             </div>
-
-            {validation && (
-                <div className="flex flex-col gap-3 rounded-brand border border-accent bg-accent/10 p-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="text-sm text-gray-900">
-                        Le service de l’hébergement a validé votre remboursement de <strong className="font-medium">{validation.montant}</strong>. Validez-le à votre tour
-                        pour que le versement soit effectué.
-                    </p>
-                    <Button onClick={ouvrirValidation} className="w-full shrink-0 font-medium sm:w-auto">
-                        <BadgeCheck {...ICON} />
-                        Valider le remboursement
-                    </Button>
-                </div>
-            )}
 
             {!dossier && precedents.length === 0 ? (
                 <Vide icone={Wallet}>Vous n’avez déposé aucune demande de remboursement de caution.</Vide>
@@ -143,8 +143,33 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
                                     <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                                         <RowActions>
                                             <RowAction label="Voir le détail du dossier" icon={Eye} tone="view" onClick={() => setSuivi(true)} />
-                                            {validation && <RowAction label="Valider le remboursement" icon={BadgeCheck} tone="success" onClick={ouvrirValidation} />}
-                                            {dossier.urls.recu && <RowAction label="Télécharger le reçu de remboursement" icon={Download} href={dossier.urls.recu} />}
+                                            {dossier.urls.recu && <RowAction label="Voir le reçu de remboursement" icon={ReceiptText} href={dossier.urls.recu} apercuPdf="Reçu de remboursement" />}
+                                            {validation && (
+                                                <>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="icon"
+                                                                aria-label="Refuser le montant"
+                                                                onClick={ouvrirRefus}
+                                                                className="text-red-700 hover:bg-red-50 hover:text-red-700"
+                                                            >
+                                                                <Ban {...ICON} />
+                                                            </Button>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent sideOffset={4}>Refuser le montant</TooltipContent>
+                                                    </Tooltip>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <Button size="icon" aria-label="Valider le remboursement" onClick={ouvrirValidation}>
+                                                                <BadgeCheck {...ICON} />
+                                                            </Button>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent sideOffset={4}>Valider le remboursement</TooltipContent>
+                                                    </Tooltip>
+                                                </>
+                                            )}
                                         </RowActions>
                                     </TableCell>
                                 </TableRow>
@@ -163,7 +188,7 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
                                     <TableCell className="text-right">
                                         {item.recuUrl && (
                                             <RowActions>
-                                                <RowAction label="Télécharger le reçu de remboursement" icon={Download} href={item.recuUrl} />
+                                                <RowAction label="Voir le reçu de remboursement" icon={ReceiptText} href={item.recuUrl} apercuPdf="Reçu de remboursement" />
                                             </RowActions>
                                         )}
                                     </TableCell>
@@ -199,6 +224,19 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
                     </DialogContent>
                 </Dialog>
             )}
+            {validation && (
+                <Dialog open={aRefuser} onOpenChange={setARefuser}>
+                    <DialogContent className="max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle>Refuser le montant proposé</DialogTitle>
+                            <DialogDescription>
+                                Montant proposé : {validation.montant}. Le service de l’hébergement réexaminera votre dossier ; aucun versement ne sera fait en attendant.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <RefusFormulaire url={validation.refusUrl} onAnnuler={() => setARefuser(false)} onEnvoye={() => setARefuser(false)} />
+                    </DialogContent>
+                </Dialog>
+            )}
             {dossier && (
                 <Dialog open={suivi} onOpenChange={setSuivi}>
                     <DialogContent className="max-w-3xl">
@@ -217,6 +255,12 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
                             <Button variant="outline" onClick={() => setSuivi(false)}>
                                 Fermer
                             </Button>
+                            {validation && (
+                                <Button variant="outline" onClick={ouvrirRefus} className="font-medium text-red-700 hover:bg-red-50 hover:text-red-700">
+                                    <Ban {...ICON} />
+                                    Refuser le montant
+                                </Button>
+                            )}
                             {validation && (
                                 <Button onClick={ouvrirValidation} className="font-medium">
                                     <BadgeCheck {...ICON} />
@@ -243,6 +287,21 @@ function SuiviRemboursement({ dossier }: { dossier: DossierRemboursement }) {
                 <Notice icone={InfoIcone} className="mt-3">
                     {dossier.message}
                 </Notice>
+            )}
+            {dossier.refus && (
+                <div className="mt-3 rounded-brand bg-amber-50 p-3 text-sm text-amber-800">
+                    <p>
+                        <span className="font-medium">Vous avez refusé le montant{dossier.refus.date ? ` le ${dossier.refus.date}` : ''} : </span>
+                        {dossier.refus.motif}
+                    </p>
+                    {dossier.refus.enExamen && <p className="mt-1">Le service de l’hébergement réexamine votre dossier.</p>}
+                    {dossier.refus.reponse && (
+                        <p className="mt-1">
+                            <span className="font-medium">Réponse du service : </span>
+                            {dossier.refus.reponse}
+                        </p>
+                    )}
+                </div>
             )}
             {dossier.motifRejet && (
                 <div className="mt-3 flex items-start gap-2.5 rounded-brand bg-red-50 p-3 text-sm text-red-700">
@@ -278,7 +337,10 @@ function SuiviRemboursement({ dossier }: { dossier: DossierRemboursement }) {
                         {calcul.degradations.map((d, index) => (
                             <LigneCalcul key={`${d.libelle}-${index}`} libelle={`Dégradation : ${d.libelle}`} valeur={`− ${d.montant}`} retenue />
                         ))}
-                        {calcul.degradations.length === 0 && <LigneCalcul libelle="Retenues" valeur="Aucune" />}
+                        {calcul.loyers.map((l) => (
+                            <LigneCalcul key={l.libelle} libelle={l.libelle} valeur={`− ${l.montant}`} retenue />
+                        ))}
+                        {calcul.degradations.length === 0 && calcul.loyers.length === 0 && <LigneCalcul libelle="Retenues" valeur="Aucune" />}
                         <LigneCalcul libelle="Montant à rembourser" valeur={calcul.aRembourser} total />
                     </dl>
                 )}
@@ -297,10 +359,10 @@ function SuiviRemboursement({ dossier }: { dossier: DossierRemboursement }) {
             {(dossier.urls.recu || dossier.urls.decompte) && (
                 <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                     {dossier.urls.recu && (
-                        <a href={dossier.urls.recu} className={cn(buttonVariants(), 'font-medium')}>
-                            <Download {...ICON} />
-                            Télécharger le reçu de remboursement
-                        </a>
+                        <LienPdf href={dossier.urls.recu} titre="Reçu de remboursement" description={`Dossier ${dossier.reference}`} className={cn(buttonVariants(), 'font-medium')}>
+                            <ReceiptText {...ICON} />
+                            Voir le reçu de remboursement
+                        </LienPdf>
                     )}
                     {dossier.urls.decompte && (
                         <Button variant="secondary" className="font-medium" onClick={() => setApercu(dossier.urls.decompte)}>
@@ -424,6 +486,46 @@ function DemandeRemboursementFormulaire({
                     {validation ? 'Valider le remboursement' : 'Envoyer ma demande'}
                 </Button>
             </div>
+        </form>
+    );
+}
+
+/** Refus du montant (etudiants.remboursement-caution.refuser), motif obligatoire. */
+function RefusFormulaire({ url, onAnnuler, onEnvoye }: { url: string; onAnnuler: () => void; onEnvoye: () => void }) {
+    const {
+        register,
+        handleSubmit,
+        setError,
+        formState: { errors, isSubmitting },
+    } = useForm<RefusRemboursement>({ resolver: zodResolver(refusSchema), defaultValues: { motif_refus: '' } });
+
+    const soumettre = handleSubmit(async (donnees) => {
+        await envoyer<RefusRemboursement>(url, donnees, { setError, champs: ['motif_refus'], onSuccess: onEnvoye });
+    });
+
+    return (
+        <form onSubmit={soumettre} noValidate className="flex min-h-0 flex-col">
+            <DialogBody>
+                <Field id="refus-motif" label="Motif du refus" required error={errors.motif_refus?.message}>
+                    <Textarea
+                        id="refus-motif"
+                        rows={4}
+                        maxLength={1000}
+                        placeholder="Ex. : le loyer de novembre a déjà été payé."
+                        invalid={!!errors.motif_refus}
+                        {...register('motif_refus')}
+                    />
+                </Field>
+            </DialogBody>
+            <DialogFooter>
+                <Button variant="outline" onClick={onAnnuler}>
+                    Annuler
+                </Button>
+                <Button type="submit" disabled={isSubmitting} className="bg-red-600 font-medium hover:bg-red-700">
+                    {isSubmitting ? <Loader2 {...ICON} className="animate-spin" /> : <Ban {...ICON} />}
+                    Refuser le montant
+                </Button>
+            </DialogFooter>
         </form>
     );
 }

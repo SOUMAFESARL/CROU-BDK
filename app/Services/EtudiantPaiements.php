@@ -230,13 +230,13 @@ class EtudiantPaiements
     /**
      * Loyers du dossier complet de l'étudiant (App\Services\DossierEtudiant), du plus récent au plus ancien : le relevé
      * « Mes loyers » du séjour en cours, puis les loyers facturés (séjours précédents, mois à venir) et les mois payés
-     * d'avance qui n'y figurent pas.
+     * d'avance qui n'y figurent pas. `$sejour` : séjour à relever à la place du séjour en cours (décompte de sortie).
      *
      * @return list<array{cle: string, id: string, campagne: ?string, periode: string, montant: ?float, reste: float, echeance: ?string, paye_le: ?string, paye: bool, avance: bool, en_retard: bool}>
      */
-    public function loyersDuDossier(string $etudiantId): array
+    public function loyersDuDossier(string $etudiantId, ?AssignationChambre $sejour = null): array
     {
-        $releve = $this->releve($etudiantId);
+        $releve = $this->releve($etudiantId, $sejour);
         $lignes = $releve['mois']->toBase()->map(fn (array $m) => [
             'cle' => $m['cle'],
             'id' => $m['loyer'] ? (string) $m['loyer']->getKey() : $m['cle'],
@@ -251,10 +251,10 @@ class EtudiantPaiements
             'en_retard' => $m['enRetard'],
         ]);
         // Mois couverts par une avance validée, tous séjours confondus : l'avance est un loyer (même règle que le relevé).
-        $avances = Paiement::with('contrat.campagne')->where('resident_id', $etudiantId)->where('statut_paiement', 'valide')
+        $avances = Paiement::with('contrat.campagne')->deLEtudiant($etudiantId)->where('statut_paiement', 'valide')
             ->where('type_paiement', PaiementService::TYPE_AVANCE)->orderBy('date_paiement')->orderBy('created_at')->get()->toBase()
             ->flatMap(fn (Paiement $paiement) => collect($this->clesMois($paiement->mois))->mapWithKeys(fn (string $cle) => [$cle => $paiement]));
-        $autres = Loyer::with('assignation.campagne')->where('etudiant_id', $etudiantId)->where('statut', '!=', 'annule')
+        $autres = Loyer::with('assignation.campagne')->toutesCitesAutorisees()->where('etudiant_id', $etudiantId)->where('statut', '!=', 'annule')
             ->whereNotIn('id_loyer', $releve['mois']->pluck('loyer')->filter()->map(fn (Loyer $loyer) => $loyer->getKey())->values())->get()
             ->toBase()->map(function (Loyer $loyer) use ($avances) {
                 $cle = sprintf('%04d-%02d', $loyer->annee_facturation, $loyer->mois_facturation);
@@ -343,9 +343,9 @@ class EtudiantPaiements
      *
      * @return array{sejour: ?AssignationChambre, campagne: ?string, mois: Collection<int, array>}
      */
-    private function releve(string $etudiantId): array
+    private function releve(string $etudiantId, ?AssignationChambre $sejour = null): array
     {
-        $sejour = AssignationChambre::where('etudiant_id', $etudiantId)->where('statut', 'confirmee')
+        $sejour ??= AssignationChambre::where('etudiant_id', $etudiantId)->where('statut', 'confirmee')
             ->where('date_assignation', '<=', now())
             ->orderByDesc('date_assignation')->orderByDesc('created_at')->first();
         if (! $sejour) {
@@ -355,13 +355,13 @@ class EtudiantPaiements
         $loyers = Loyer::where('etudiant_id', $etudiantId)->where('assignation_id', $sejour->getKey())
             ->where('statut', '!=', 'annule')->get()
             ->keyBy(fn (Loyer $loyer) => sprintf('%04d-%02d', $loyer->annee_facturation, $loyer->mois_facturation));
-        $paiements = Paiement::where('resident_id', $etudiantId)->where('statut_paiement', 'valide')
+        $paiements = Paiement::deLEtudiant($etudiantId)->where('statut_paiement', 'valide')
             ->where(fn ($q) => $q->whereIn('type_paiement', PaiementService::TYPES_LOYER)->orWhereNull('type_paiement'))
             ->orderBy('date_paiement')->orderBy('created_at')->get();
 
         // Mois payés d'avance pour la campagne (avance versée avant l'attribution, sans loyer ni attribution).
         $avances = $sejour->campagne_id
-            ? Paiement::where('resident_id', $etudiantId)->where('statut_paiement', 'valide')
+            ? Paiement::deLEtudiant($etudiantId)->where('statut_paiement', 'valide')
                 ->where('type_paiement', PaiementService::TYPE_AVANCE)->deCampagne($sejour->campagne_id)->get()
                 ->flatMap(fn (Paiement $paiement) => $this->clesMois($paiement->mois))
             : collect();

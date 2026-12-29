@@ -371,6 +371,28 @@ class RemboursementCautionController extends Controller
         return back()->with('success', 'Le remboursement est validé : l’étudiant doit maintenant le valider depuis son espace avant le versement.');
     }
 
+    /** Correction des retenues du décompte (contestation, loyer déjà payé…), justification obligatoire ; l'étudiant répond ensuite au nouveau montant. */
+    public function corriger(Request $request, string $id): RedirectResponse
+    {
+        $data = $request->validate([
+            'degradations' => 'nullable|array',
+            'degradations.*' => 'required|numeric|min:0',
+            'loyers' => 'nullable|array',
+            'loyers.*' => 'required|numeric|min:0',
+            'justification' => 'required|string|max:1000',
+        ], [
+            'degradations.*' => 'Indiquez un montant positif ou nul pour chaque retenue.',
+            'loyers.*' => 'Indiquez un montant positif ou nul pour chaque retenue.',
+            'justification.required' => 'Justifiez la correction : elle est conservée dans l’historique du dossier.',
+            'justification.max' => 'La justification ne peut pas dépasser 1 000 caractères.',
+        ]);
+        $dossier = $this->remboursements->corriger(RemboursementCaution::findOrFail($id), Arr::only($data, ['degradations', 'loyers']), $data['justification'], $this->auteur($request), $this->auteurId($request));
+
+        return back()->with('success', $dossier->statut === RemboursementCaution::SANS_OBJET
+            ? 'Les retenues sont corrigées : elles couvrent toute la caution, aucun montant n’est à rembourser.'
+            : 'Les retenues sont corrigées : l’étudiant doit maintenant valider ou refuser le nouveau montant depuis son espace.');
+    }
+
     public function rejeter(Request $request, string $id): RedirectResponse
     {
         $data = $request->validate(
@@ -399,7 +421,7 @@ class RemboursementCautionController extends Controller
 
     public function recu(string $id)
     {
-        return $this->remboursements->recu(RemboursementCaution::findOrFail($id), false);
+        return $this->remboursements->recu(RemboursementCaution::toutesCitesAutorisees()->findOrFail($id), false);
     }
 
     private function auteur(Request $request): ?string
@@ -497,9 +519,10 @@ class RemboursementCautionController extends Controller
      */
     private function groupe(RemboursementCaution $r): array
     {
+        $refuse = $r->statut === RemboursementCaution::A_VERIFIER && $r->refusEtudiant() ? 'Montant refusé par l’étudiant' : null;
         foreach (self::GROUPES as $code => $groupe) {
             if (in_array($r->statut, $groupe['statuts'], true)) {
-                return ['code' => $code, 'label' => $groupe['label'], 'precision' => count($groupe['statuts']) > 1 ? $r->statut_label : null];
+                return ['code' => $code, 'label' => $groupe['label'], 'precision' => $refuse ?? (count($groupe['statuts']) > 1 ? $r->statut_label : null)];
             }
         }
 
@@ -529,6 +552,8 @@ class RemboursementCautionController extends Controller
             'montant' => $r->montantDu(),
             'montant_verse' => $r->montant_verse !== null ? (float) $r->montant_verse : null,
             'calcul' => $this->remboursements->calcul($r),
+            // Lignes modifiables par « Corriger les retenues ».
+            'retenues' => $this->remboursements->corrigeable($r) ? $this->remboursements->retenues($r->decompte) : [],
             // Remarques de l'étudiant (le versement se fait en espèces : aucune coordonnée n'est demandée).
             'observations' => $r->observations,
             'versement' => $r->statut === RemboursementCaution::VERSE ? [
@@ -537,6 +562,8 @@ class RemboursementCautionController extends Controller
                 'date' => $r->date_versement?->format('Y-m-d H:i'),
             ] : null,
             'motif_rejet' => $r->motif_rejet,
+            // Montant refusé par l'étudiant : motif, et réponse du service une fois le montant de nouveau validé.
+            'refus' => $r->refusEtudiant(),
             'etapes' => $this->remboursements->etapes($r),
             'historique' => collect($r->historique ?? [])->reverse()->values()->map(fn ($e, $i) => [
                 'id' => (string) $i,
@@ -544,9 +571,11 @@ class RemboursementCautionController extends Controller
                 'date' => $e['date'] ?? null,
                 'auteur' => $e['auteur'] ?? null,
                 'commentaire' => $e['commentaire'] ?? null,
+                'correction' => ($e['etape'] ?? null) === 'correction' ? $this->remboursements->detailCorrection($e['commentaire'] ?? null) : null,
             ])->all(),
             'urls' => [
                 'valider' => $r->statut === RemboursementCaution::A_VERIFIER ? $url('admin.hebergement.paiements.remboursements.valider', $r->getKey()) : null,
+                'corriger' => $this->remboursements->corrigeable($r) ? $url('admin.hebergement.paiements.remboursements.corriger', $r->getKey()) : null,
                 'rejeter' => in_array($r->statut, [RemboursementCaution::DEMANDE, ...RemboursementCaution::OUVERTS], true)
                     ? $url('admin.hebergement.paiements.remboursements.rejeter', $r->getKey()) : null,
                 'verser' => $r->statut === RemboursementCaution::VALIDE ? $url('admin.hebergement.paiements.remboursements.verser', $r->getKey()) : null,

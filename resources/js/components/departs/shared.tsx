@@ -28,6 +28,8 @@ export type Decompte = {
     preavis_effectif: number;
     degradations: { piece: string; element: string; regle: string; montant: number }[];
     total_degradations: number;
+    /** Loyers impayés à la sortie, retranchés de la caution. */
+    loyers: { periode: string; montant: number }[];
     total_retenues: number;
     impute_caution: number;
     solde_debiteur: number;
@@ -35,6 +37,8 @@ export type Decompte = {
     caution_restituee: number;
     date_restitution: string | null;
     mode_restitution: string | null;
+    /** Caution due, mais état des lieux de sortie pas encore signé par l'étudiant : aucune restitution possible. */
+    signature_attendue: boolean;
 };
 
 export type Demande = {

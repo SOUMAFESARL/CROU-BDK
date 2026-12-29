@@ -135,6 +135,31 @@ class RemboursementCaution extends Model
         return $this->decompte ? round((float) $this->decompte->caution_a_restituer, 2) : null;
     }
 
+    /**
+     * Dernier refus du montant par l'étudiant et réponse du service (commentaire de la validation suivante), tant que le
+     * dossier attend une décision de l'un ou de l'autre.
+     *
+     * @return array{date: ?string, motif: ?string, reponse: ?string}|null
+     */
+    public function refusEtudiant(): ?array
+    {
+        if (! in_array($this->statut, [self::A_VERIFIER, self::A_CONFIRMER], true)) {
+            return null;
+        }
+        $historique = collect($this->historique ?? []);
+        $rang = $historique->keys()->last(fn ($i) => ($historique[$i]['etape'] ?? null) === 'refuse');
+        if ($rang === null) {
+            return null;
+        }
+        $suite = $historique->slice($rang + 1);
+
+        return [
+            'date' => $historique[$rang]['date'] ?? null,
+            'motif' => $historique[$rang]['commentaire'] ?? null,
+            'reponse' => $suite->firstWhere('etape', 'valide')['commentaire'] ?? null,
+        ];
+    }
+
     /** Ajoute une étape au journal du dossier (sans enregistrer). */
     public function journaliser(string $etape, ?string $auteur, ?string $commentaire = null): void
     {

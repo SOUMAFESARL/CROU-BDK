@@ -9,6 +9,9 @@
 <table class="grid"><tr><td><strong>Étudiant :</strong> {{ $departure->etudiant->name ?? 'N/A' }}<br><strong>Matricule :</strong> {{ $departure->etudiant->matricule ?? 'N/A' }}</td><td><strong>Chambre :</strong> {{ $departure->chambre->numero_chambre ?? 'N/A' }}<br><strong>Cité :</strong> {{ $departure->chambre?->cite?->name ?? 'N/A' }}</td></tr><tr><td><strong>Demande :</strong> {{ $departure->date_demande?->format('d/m/Y') }}</td><td><strong>Sortie prévue :</strong> {{ $departure->date_sortie_prevue?->format('d/m/Y') }}</td></tr></table>
 <table class="amounts"><thead><tr><th>Désignation</th><th class="right">Montant</th></tr></thead><tbody>
 <tr><td>Dégradations constatées</td><td class="right">{{ number_format((float)$settlement->total_degradations,0,',',' ') }} FCFA</td></tr>
+@foreach (collect($settlement->retenues_loyers ?? [])->filter(fn ($l) => (float) ($l['amount'] ?? 0) > 0) as $loyer)
+<tr><td>Loyer impayé : {{ $loyer['periode'] ?? '—' }}</td><td class="right">{{ number_format((float)($loyer['amount'] ?? 0),0,',',' ') }} FCFA</td></tr>
+@endforeach
 <tr class="total"><td>Total des retenues</td><td class="right">{{ number_format((float)$settlement->total_retenues,0,',',' ') }} FCFA</td></tr>
 <tr><td>Montant imputé sur la caution</td><td class="right">{{ number_format((float)$settlement->impute_caution,0,',',' ') }} FCFA</td></tr>
 <tr><td>Solde débiteur de l'étudiant</td><td class="right">{{ number_format((float)$settlement->solde_debiteur,0,',',' ') }} FCFA</td></tr>

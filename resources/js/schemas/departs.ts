@@ -78,7 +78,6 @@ export const sortieSchema = z.object({
         .string()
         .min(1, 'Indiquez la date de l’état des lieux.')
         .refine((v) => v <= aujourdHui(), 'La date ne peut pas être dans le futur.'),
-    nbre_cle_recus: z.string().regex(/^\d{1,2}$/, 'Indiquez le nombre de clés rendues (0 à 99).'),
     etat_chambre_sortie: z
         .enum(['disponible', 'maintenance', 'hors_service'])
         .nullable()
@@ -94,7 +93,7 @@ export const sortieSchema = z.object({
 export type Sortie = z.infer<typeof sortieSchema>;
 export type SortieSaisie = z.input<typeof sortieSchema>;
 
-export const CHAMPS_SORTIE: (keyof Sortie)[][] = [['date_etat', 'nbre_cle_recus', 'etat_chambre_sortie'], ['pieces'], ['observation_generale', 'signature_crou']];
+export const CHAMPS_SORTIE: (keyof Sortie)[][] = [['date_etat', 'etat_chambre_sortie'], ['pieces'], ['observation_generale', 'signature_crou']];
 
 /** Montant entier saisi avec séparateurs de milliers (« 25 000 »). */
 const montant = (message: string) => z.string().trim().min(1, message).regex(/^[\d\s ]+$/, 'Saisissez un montant en chiffres.');

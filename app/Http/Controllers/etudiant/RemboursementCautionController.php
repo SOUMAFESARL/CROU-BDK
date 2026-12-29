@@ -21,7 +21,8 @@ class RemboursementCautionController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $dossier = $this->remboursements->demander(Auth::guard('etudiant')->user(), $this->coordonnees($request));
+        // Aucune demande avant la signature de l'état des lieux de sortie par l'étudiant.
+        $dossier = $this->remboursements->demander(Auth::guard('etudiant')->user(), $this->coordonnees($request), exigerSignature: true);
 
         return redirect()->route('etudiants.dashboard', ['section' => 'demandes', 'onglet' => 'caution'])
             ->with('success', 'Votre demande de remboursement de caution est enregistrée (réf. '.$dossier->reference.').');
@@ -38,6 +39,21 @@ class RemboursementCautionController extends Controller
             ->with('success', 'Remboursement validé (réf. '.$dossier->reference.') : il vous sera remis en espèces.');
     }
 
+    /** Refus du montant par l'étudiant, avec motif : le service réexamine le dossier. */
+    public function refuser(Request $request, string $id): RedirectResponse
+    {
+        $donnees = $request->validate(
+            ['motif_refus' => ['required', 'string', 'max:1000']],
+            ['motif_refus.required' => 'Indiquez pourquoi vous refusez ce montant.', 'motif_refus.max' => 'Le motif ne peut pas dépasser 1 000 caractères.'],
+        );
+        $etudiant = Auth::guard('etudiant')->user();
+        $dossier = RemboursementCaution::where('etudiant_id', $etudiant->getKey())->findOrFail($id);
+        $dossier = $this->remboursements->refuser($etudiant, $dossier, $donnees['motif_refus']);
+
+        return redirect()->route('etudiants.dashboard', ['section' => 'demandes', 'onglet' => 'caution'])
+            ->with('success', 'Votre refus est enregistré (réf. '.$dossier->reference.') : le service de l’hébergement va réexaminer le montant.');
+    }
+
     /**
      * Observations et engagement de l'étudiant, communs à la demande et à la validation. Le mode de versement n'est pas
      * demandé : l'administration rembourse en espèces.
@@ -52,11 +68,12 @@ class RemboursementCautionController extends Controller
         ]);
     }
 
-    public function recu(string $id)
+    /** Reçu de remboursement : affiché pour l'aperçu, enregistré avec ?telecharger=1. */
+    public function recu(Request $request, string $id)
     {
         $dossier = RemboursementCaution::where('etudiant_id', Auth::guard('etudiant')->id())->findOrFail($id);
 
-        return $this->remboursements->recu($dossier);
+        return $this->remboursements->recu($dossier, $request->boolean('telecharger'));
     }
 
     /**

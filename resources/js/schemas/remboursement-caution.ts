@@ -17,12 +17,34 @@ export const demandeRemboursementSchema = z.object({
 
 export type DemandeRemboursement = z.infer<typeof demandeRemboursementSchema>;
 
+/** Refus du montant par l'étudiant (`refuser`) : motif transmis au service, qui réexamine le dossier. */
+export const refusSchema = z.object({
+    motif_refus: z.string().trim().min(1, 'Indiquez pourquoi vous refusez ce montant.').max(1000, '1 000 caractères maximum.'),
+});
+
+export type RefusRemboursement = z.infer<typeof refusSchema>;
+
 /** Validation du montant par le service (`valider`) : commentaire facultatif. */
 export const validationSchema = z.object({
     commentaire: z.string().trim().max(1000, '1 000 caractères maximum.'),
 });
 
 export type ValidationRemboursement = z.infer<typeof validationSchema>;
+
+/** Correction des retenues du décompte (`corriger`) : de zéro au montant d'origine, justification obligatoire. */
+export const correctionSchema = z.object({
+    lignes: z.array(
+        z
+            .object({ montant: z.string().trim(), initial: z.number() })
+            .refine((l) => l.montant !== '' && Number(l.montant) >= 0 && Number(l.montant) <= l.initial, {
+                path: ['montant'],
+                message: 'Indiquez un montant entre 0 et le montant d’origine.',
+            }),
+    ),
+    justification: z.string().trim().min(1, 'Justifiez la correction : elle est conservée dans l’historique du dossier.').max(1000, '1 000 caractères maximum.'),
+});
+
+export type CorrectionRetenues = z.infer<typeof correctionSchema>;
 
 /** Rejet de la demande (`rejeter`) : motif communiqué à l'étudiant. */
 export const rejetSchema = z.object({

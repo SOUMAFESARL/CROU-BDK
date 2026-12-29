@@ -1138,7 +1138,7 @@ public function show(Request $request, string $id)
  */
 public function recu(string $id)
 {
-    return app(\App\Services\RecuPaiement::class)->reponse(Paiement::findOrFail($id));
+    return app(\App\Services\RecuPaiement::class)->reponse(Paiement::toutesCitesAutorisees()->findOrFail($id));
 }
 
 /**

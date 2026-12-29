@@ -343,7 +343,7 @@ function Noeud({ module: m, profondeur, actions, ouvert, onBasculer, peutAjouter
                         )}
                     </div>
                 </div>
-                <RowActions>
+                <RowActions nom={m.name}>
                     {peutAjouter && <RowAction label="Ajouter un sous-module" icon={Plus} tone="view" onClick={onAjouter} />}
                     {m.urls.update && <RowAction label="Modifier" icon={Pencil} tone="edit" onClick={onModifier} />}
                     {m.urls.toggle && (

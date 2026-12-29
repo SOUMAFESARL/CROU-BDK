@@ -30,7 +30,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatCard, type KpiTone } from '@/components/ui/stat-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { colonnesNomPrenoms } from '@/components/etudiant/colonnes-nom';
+import { colonnesNomPrenoms, nomComplet } from '@/components/etudiant/colonnes-nom';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
 
@@ -147,7 +147,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
             header: <span className="sr-only">Actions</span>,
             className: 'text-right',
             cell: (d) => (
-                <RowActions>
+                <RowActions nom={nomComplet(d)}>
                     <RowAction label="Voir la demande" icon={Eye} tone="view" onClick={() => setDetail(d)} />
                     {d.urls.decision && <RowAction label="Approuver" icon={Check} tone="success" onClick={() => setApprobation(d)} />}
                     {d.urls.decision && !d.expulsion_active && <RowAction label="Refuser" icon={X} tone="danger" onClick={() => setRefus(d)} />}
@@ -183,7 +183,13 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
                 const c = d.decompte;
                 if (!c) return <span className="text-muted">—</span>;
                 if (c.date_restitution) return <Badge variant="success">Restituée le {dateFr(c.date_restitution)}</Badge>;
-                if (c.caution_a_restituer > 0) return <Badge variant="warning">{fcfa(c.caution_a_restituer)} à restituer</Badge>;
+                if (c.caution_a_restituer > 0)
+                    return (
+                        <>
+                            <Badge variant="warning">{fcfa(c.caution_a_restituer)} à restituer</Badge>
+                            {c.signature_attendue && <p className="mt-1 text-xs text-muted">Signature de l’étudiant attendue</p>}
+                        </>
+                    );
                 return <span className="text-muted">Rien à restituer</span>;
             },
         },

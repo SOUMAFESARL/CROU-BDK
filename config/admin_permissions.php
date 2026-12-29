@@ -158,6 +158,7 @@ return [
         'admin.hebergement.paiements.remboursements.index' => 'hebergement.paiements.remboursements.view',
         'admin.hebergement.paiements.remboursements.recu' => 'hebergement.paiements.remboursements.view',
         'admin.hebergement.paiements.remboursements.rejeter' => 'hebergement.paiements.remboursements.traiter',
+        'admin.hebergement.paiements.remboursements.corriger' => 'hebergement.paiements.remboursements.traiter',
         'admin.hebergement.paiements.remboursements.valider' => 'hebergement.paiements.remboursements.traiter',
         'admin.hebergement.paiements.remboursements.verser' => 'hebergement.paiements.remboursements.verser',
         'admin.hebergement.paiements.recherche' => 'hebergement.paiements.view',
