@@ -13,7 +13,7 @@ def quote(value):
     return '"' + re.sub(r'([\\"$`])', r'\\\1', value) + '"'
 
 
-def commands(env, vendor_only=False):
+def commands(env, vendor_only=False, *, check_only=False):
     host = env['FTP_SERVER']
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', host):
         raise ValueError('FTP_SERVER must be a hostname or IPv4 address')
@@ -24,7 +24,7 @@ def commands(env, vendor_only=False):
     if protocol not in ('ftp', 'ftps'):
         raise ValueError('Supported protocols: ftp, ftps (explicit TLS on port 21)')
     tls = 'yes' if protocol == 'ftps' else 'no'
-    return '\n'.join([
+    connection = [
         'set cmd:fail-exit yes',
         'set cmd:verify-path yes',
         'set net:timeout 30',
@@ -39,6 +39,11 @@ def commands(env, vendor_only=False):
         'set ssl:check-hostname yes',
         'set ssl:priority "NORMAL:-VERS-SSL3.0:-VERS-TLS1.0:-VERS-TLS1.1:-VERS-TLS1.3"',
         f'open --user {quote(env["FTP_USERNAME"])} --env-password -p 21 {quote("ftp://" + host)}',
+    ]
+    if check_only:
+        # Force a server round trip before starting concurrent sessions.
+        return '\n'.join(connection + ['cd .', 'bye', ''])
+    return '\n'.join(connection + [
         # These persistent directories are excluded from the file mirror but
         # must exist on a first installation for Laravel to bootstrap.
         # Some FTP servers return 550 even for mkdir -p on existing folders.
@@ -77,11 +82,26 @@ def commands(env, vendor_only=False):
     ])
 
 
+def check_connection(env):
+    password = env.get('LFTP_PASSWORD', '')
+    if not password or any(c in password for c in '\r\n'):
+        raise ValueError('FTP_PASSWORD is empty or contains a line break')
+    result = subprocess.run(['lftp', '--norc'], env=env, input=commands(env, check_only=True),
+                            text=True, capture_output=True)
+    if result.returncode:
+        details = result.stderr + result.stdout
+        if re.search(r'\b530\b', details):
+            sys.exit('FTP login refused (530). Check FTP_SERVER, FTP_USERNAME and FTP_PASSWORD '
+                     'in GitHub environment development against the LWS FTP account. '
+                     'Check account status and IP restrictions.')
+        sys.stderr.write(details)
+        sys.exit('FTP connection check failed before upload.')
+
+
 if __name__ == '__main__':
-    if not os.environ.get('LFTP_PASSWORD'):
-        raise ValueError('Missing FTP password')
     if not Path('deploy-package/vendor/autoload.php').is_file():
         raise ValueError('Missing prepared production package')
+    check_connection(os.environ)
     # Password stays in the environment and is never inserted into commands/logs.
     def transfer(vendor_only):
         label = 'vendor' if vendor_only else 'application'
@@ -94,7 +114,5 @@ if __name__ == '__main__':
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(transfer, [False, True]))
     if any(results):
-        print('FTP transfer failed. For certificate hostname errors, set development/FTP_SERVER '
-              'to the host covered by the FTP certificate (web53.lws-hosting.com for the current LWS server). '
-              'Inspect the lftp error above; TLS verification remains enabled.', file=sys.stderr)
+        print('FTP transfer failed. Inspect the lftp error above.', file=sys.stderr)
         sys.exit(1)

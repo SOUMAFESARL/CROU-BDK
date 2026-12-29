@@ -11,6 +11,22 @@ class DeploymentCommandsTest(unittest.TestCase):
     def setUp(self):
         self.env = dict(FTP_SERVER='web53.lws-hosting.com', FTP_USERNAME='account', FTP_SERVER_DIR='/project/')
 
+    def test_login_refusal_stops_before_upload(self):
+        from unittest.mock import patch
+        env = dict(self.env, LFTP_PASSWORD='private')
+        with patch.object(deploy.subprocess, 'run') as run:
+            run.return_value = deploy.subprocess.CompletedProcess([], 1, '', 'Login failed: 530 Login authentication failed')
+            with self.assertRaisesRegex(SystemExit, '530.*FTP_PASSWORD'):
+                deploy.check_connection(env)
+            script = run.call_args.kwargs['input']
+            self.assertIn('cd .', script)
+            for value in ['private', 'mirror', 'mkdir', 'put ']:
+                self.assertNotIn(value, script)
+
+    def test_password_with_newline_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'FTP_PASSWORD'):
+            deploy.check_connection(dict(self.env, LFTP_PASSWORD='private\n'))
+
     def test_transfer_preserves_remote_files_and_includes_static_dependencies(self):
         commands = deploy.commands(self.env)
         self.assertNotIn('--delete', commands)
