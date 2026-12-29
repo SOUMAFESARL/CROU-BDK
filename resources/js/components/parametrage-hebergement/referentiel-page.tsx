@@ -1,14 +1,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { AdminLayout } from '@/components/layout/admin-layout';
+import { ICON } from '@/components/layout/app-sidebar';
 import { Button } from '@/components/ui/button';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { KpiFilters } from '@/components/ui/kpi-filters';
@@ -21,6 +23,7 @@ import { nombre } from '@/lib/text';
 import { repartirErreurs } from '@/components/vie-residentielle/shared';
 import { referentielSchema, type ReferentielValeurs } from '@/schemas/parametrage-hebergement';
 import type { Paginated } from '@/types/global';
+import { ImportReferentielDialog, type ImportReferentielProps } from './import-referentiel';
 import { ChampRecherche, ErreurGenerale, PiedAssistant, Recap, useAssistant, useRecherche } from './shared';
 
 export type ElementReferentiel = {
@@ -79,6 +82,8 @@ type Props<T extends ElementReferentiel> = {
     filtres?: ReactNode;
     recherche?: string;
     actions?: ReactNode;
+    /** Import en masse, proposé avec la saisie dans un seul bouton « Ajouter … » (menu) ; null sans le droit d'importer. */
+    importation?: ImportReferentielProps | null;
     /** Boutons d'action à l'opposé du titre, au-dessus du séparateur (au lieu d'en dessous). */
     actionsEnTete?: boolean;
     /** Onglets sous le titre (référentiels regroupés dans un même menu) ; les boutons d'action passent alors sur la ligne du titre. */
@@ -89,7 +94,7 @@ type Props<T extends ElementReferentiel> = {
 
 /** Liste paginée + fenêtre d'ajout / modification en 2 étapes + suppression confirmée, commune aux référentiels simples. */
 export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
-    const { titre, singulier, un, feminin = false, elements, stats, filters, urls, usage, colonnesAvant = [], colonnes = [], filtres, actions, note, icone } = props;
+    const { titre, singulier, un, feminin = false, elements, stats, filters, urls, usage, colonnesAvant = [], colonnes = [], filtres, actions, importation, note, icone } = props;
     const champs = useMemo<ChampReferentiel[]>(
         () =>
             props.champs ?? [
@@ -101,6 +106,7 @@ export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
     const { q, ...autresFiltres } = filters;
     const [recherche, setRecherche] = useRecherche(urls.index, q, autresFiltres, ['elements', 'types', 'stats', 'filters']);
     const [edition, setEdition] = useState<T | 'nouveau' | null>(null);
+    const [importOuvert, setImportOuvert] = useState(false);
     const [suppression, setSuppression] = useState<T | null>(null);
     const [suppressionEnCours, setSuppressionEnCours] = useState(false);
     const kpis = props.kpis ?? { total: 'Types enregistrés', utilises: 'Utilisés dans le parc', inutilises: 'Inutilisés' };
@@ -149,13 +155,34 @@ export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
     const conseil = suppression && typeof props.conseilSuppression === 'function' ? props.conseilSuppression(suppression) : (props.conseilSuppression as string | undefined);
     const filtre = Object.values(autresFiltres).some((v) => v !== '' && v !== 'tous');
 
-    const boutons = (actions || urls.store) && (
+    const boutons = (actions || importation || urls.store) && (
         <>
             {actions}
-            {urls.store && (
-                <Button size="sm" className="h-10" onClick={() => setEdition('nouveau')}>
-                    <Plus className="size-4" aria-hidden /> Ajouter {un}
-                </Button>
+            {importation ? (
+                // Non modal : les choix ouvrent une fenêtre (pas de focus bloqué à la fermeture du menu).
+                <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                        <Button size="sm" className="h-10">
+                            <Plus className="size-4" aria-hidden /> Ajouter {un} <ChevronDown {...ICON} aria-hidden />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                        {urls.store && (
+                            <DropdownMenuItem className="cursor-pointer gap-2.5 py-2" onSelect={() => setEdition('nouveau')}>
+                                <Plus {...ICON} className="text-primary" aria-hidden /> Saisir {un}
+                            </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem className="cursor-pointer gap-2.5 py-2" onSelect={() => setImportOuvert(true)}>
+                            <Upload {...ICON} className="text-primary" aria-hidden /> {importation.titre}
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            ) : (
+                urls.store && (
+                    <Button size="sm" className="h-10" onClick={() => setEdition('nouveau')}>
+                        <Plus className="size-4" aria-hidden /> Ajouter {un}
+                    </Button>
+                )
             )}
         </>
     );
@@ -220,6 +247,8 @@ export function ReferentielPage<T extends ElementReferentiel>(props: Props<T>) {
                     )}
                 </DialogContent>
             </Dialog>
+
+            {importation && <ImportReferentielDialog {...importation} ouvert={importOuvert} onFermer={() => setImportOuvert(false)} />}
 
             <ConfirmDialog
                 open={suppression !== null}

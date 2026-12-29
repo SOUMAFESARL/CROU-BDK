@@ -69,7 +69,6 @@ class FiliereController extends Controller
                 'store' => $url('admin.parametrage.filiere.store'),
                 'import' => $url('admin.parametrage.filiere.import'),
                 'modele' => $url('admin.parametrage.filiere.modele'),
-                'departements' => $url('admin.parametrage.departement.index'),
             ],
         ]);
     }

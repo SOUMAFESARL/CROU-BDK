@@ -1,13 +1,11 @@
-import { Link, router } from '@inertiajs/react';
-import { BookOpen, Landmark } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { BookOpen } from 'lucide-react';
 import { useMemo } from 'react';
 import { ICON } from '@/components/layout/app-sidebar';
-import { ImportReferentiel, RapportImportDialog, type ColonneImport, type RapportImport } from '@/components/parametrage-hebergement/import-referentiel';
+import { RapportImportDialog, type ColonneImport, type RapportImport } from '@/components/parametrage-hebergement/import-referentiel';
 import { ReferentielPage, type ChampReferentiel, type ElementReferentiel } from '@/components/parametrage-hebergement/referentiel-page';
-import { buttonVariants } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { nombre } from '@/lib/text';
-import { cn } from '@/lib/utils';
 import type { Paginated } from '@/types/global';
 
 type Filiere = ElementReferentiel & { departement_code: string; departement: string | null; etudiants: number };
@@ -19,7 +17,7 @@ type Props = {
     stats: { total: number; utilises: number; inutilises: number };
     filters: { q: string; departement: string };
     import: RapportImport;
-    urls: { index: string; store: string | null; departements: string | null; import: string | null; modele: string | null };
+    urls: { index: string; store: string | null; import: string | null; modele: string | null };
 };
 
 const TOUS = 'tous';
@@ -75,26 +73,20 @@ export default function Filieres({ elements, departements, stats, filters, impor
             icone={<BookOpen {...ICON} />}
             usage={(f) => ({ total: f.etudiants, libelle: 'étudiant(s)' })}
             conseilSuppression="Modifiez la filière de ces étudiants avant de la supprimer."
-            actions={
-                <>
-                    {urls.departements && (
-                        <Link href={urls.departements} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-10')}>
-                            <Landmark className="size-4" aria-hidden /> Départements
-                        </Link>
-                    )}
-                    {urls.import && (
-                        <ImportReferentiel
-                            url={urls.import}
-                            modele={urls.modele}
-                            titre="Importer des filières"
-                            colonnes={COLONNES_IMPORT}
-                            note="Importez d’abord les départements. Une filière de même nom dans le même département est mise à jour ; les autres lignes sont ajoutées."
-                        />
-                    )}
-                    {/* `key` : un nouvel import rouvre le rapport même si le précédent a été fermé. */}
-                    <RapportImportDialog key={JSON.stringify(rapport)} rapport={rapport} />
-                </>
+            actionsEnTete
+            importation={
+                urls.import
+                    ? {
+                          url: urls.import,
+                          modele: urls.modele,
+                          titre: 'Importer des filières',
+                          colonnes: COLONNES_IMPORT,
+                          note: 'Importez d’abord les départements. Une filière de même nom dans le même département est mise à jour ; les autres lignes sont ajoutées.',
+                      }
+                    : null
             }
+            // `key` : un nouvel import rouvre le rapport même si le précédent a été fermé.
+            actions={rapport && <RapportImportDialog key={JSON.stringify(rapport)} rapport={rapport} />}
             filtres={
                 <div className="w-full sm:w-64">
                     <Select value={filters.departement || TOUS} onValueChange={filtrer}>
