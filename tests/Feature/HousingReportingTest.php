@@ -724,6 +724,15 @@ class HousingReportingTest extends TestCase
         $this->assertSame(['d3', 'd2', 'd1'], $ids(['depot' => 'month', 'depot_repere' => '2030-01']));
         $this->assertSame(['d3', 'd2', 'd1'], $ids(['depot' => 'siecle']));
 
+        // Période personnalisée : bornes comprises ; dates inversées ou invalides : toutes les dates.
+        $this->assertSame(['d3'], $ids(['depot' => 'custom', 'depot_repere' => '2026-09-25_2026-09-25']));
+        $this->assertSame(['d4'], $ids(['depot' => 'custom', 'depot_repere' => '2025-09-01_2025-09-30'], 'toutes'));
+        $this->assertSame([], $ids(['depot' => 'custom', 'depot_repere' => '2024-01-01_2024-01-31']));
+        foreach (['', '2026-09-28_2026-09-05', '2026-02-30_2026-03-02', '2026-09-05'] as $invalide) {
+            $this->assertSame(['d3', 'd2', 'd1'], $ids(['depot' => 'custom', 'depot_repere' => $invalide]));
+        }
+        $this->assertSame('du 05/12/2026 au 28/12/2026', $service->filtresEtOptions(['depot' => 'custom', 'depot_repere' => '2026-12-05_2026-12-28'], 'mixte')['options']['depot_libelle']);
+
         ['filtres' => $filtres, 'options' => $options] = $service->filtresEtOptions(['depot' => 'month'], 'mixte');
         $this->assertSame('2026-09', $filtres['depot_repere']);
         $this->assertSame(['value' => '2026-09', 'label' => 'Ce mois · Septembre 2026'], $options['reperes']->first());

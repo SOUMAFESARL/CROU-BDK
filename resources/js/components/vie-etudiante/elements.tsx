@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FileText, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { DataTableColumn } from '@/components/data-table/data-table';
 import { SimpleTable } from '@/components/data-table/simple-table';
@@ -7,13 +7,16 @@ import { LienPdf } from '@/components/pdf/lien-pdf';
 import { AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { SECTIONS, type CleSection } from '@/components/vie-etudiante/sections';
 import type { Statut } from '@/components/vie-etudiante/types';
 import { cn } from '@/lib/utils';
 
 const PAR_PAGE = 10;
 
 /** Bloc du dossier : section d'accordéon avec icône, titre et résumé visible même repliée. */
-export function Bloc({ cle, titre, icone: Icone, resume, alerte = false, children }: { cle: string; titre: string; icone: LucideIcon; resume?: ReactNode; alerte?: boolean; children: ReactNode }) {
+export function Bloc({ cle, resume, alerte = false, children }: { cle: CleSection; resume?: ReactNode; alerte?: boolean; children: ReactNode }) {
+    const { titre, icone: Icone } = SECTIONS[cle];
+
     return (
         <AccordionItem value={cle}>
             <AccordionTrigger>

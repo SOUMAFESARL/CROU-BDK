@@ -206,19 +206,12 @@ class FinanceReportingService
             $valeur = $texte($cle);
             $filtres[$cle] = $options[$choix]->contains('id', $valeur) ? $valeur : '';
         }
-        // Date de paiement (choix du tableau de bord : type de période puis canevas précis) ; sans type, toutes les dates.
-        $periodes = app(PeriodeAffichee::class);
-        $date = $texte('date');
-        if (array_key_exists($date, PeriodeAffichee::PERIODS)) {
-            [$date, $debut, $fin, $repere] = $periodes->resolvePeriod($date, $texte('date_repere'));
-            $filtres += ['date' => $date, 'date_repere' => $repere, 'date_debut' => $debut->toDateString(), 'date_fin' => $fin->toDateTimeString()];
-            $options['reperes'] = collect($periodes->periodReferences($date, $date === 'campaign' ? $periodes->campaignYears() : []));
-            $options['date_libelle'] = $date === 'today' ? 'Aujourd’hui' : (string) ($options['reperes']->firstWhere('value', $repere)['label'] ?? $repere);
-        } else {
-            $filtres += ['date' => '', 'date_repere' => '', 'date_debut' => '', 'date_fin' => ''];
-            $options['reperes'] = collect();
-            $options['date_libelle'] = null;
-        }
+        // Date de paiement (choix du tableau de bord : type de période puis canevas précis, ou deux dates libres) ; sans type, toutes les dates.
+        $periode = app(PeriodeAffichee::class)->periodeListe($texte('date'), $texte('date_repere'));
+        $filtres += ['date' => $periode['type'] ?? '', 'date_repere' => $periode['repere'] ?? '',
+            'date_debut' => $periode['debut'] ?? '', 'date_fin' => $periode['fin'] ?? ''];
+        $options['reperes'] = $periode['reperes'] ?? collect();
+        $options['date_libelle'] = $periode['libelle'] ?? null;
 
         return compact('filtres', 'options');
     }

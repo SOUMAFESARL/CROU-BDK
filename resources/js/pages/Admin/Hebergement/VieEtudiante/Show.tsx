@@ -1,19 +1,4 @@
-import {
-    ArrowLeftRight,
-    BedDouble,
-    CalendarOff,
-    ClipboardList,
-    DoorOpen,
-    FolderOpen,
-    Gavel,
-    GraduationCap,
-    MessageSquareWarning,
-    PiggyBank,
-    Printer,
-    UserRound,
-    Wallet,
-    Wrench,
-} from 'lucide-react';
+import { Printer, Search } from 'lucide-react';
 import { useState } from 'react';
 import { nomComplet, type NomPrenoms } from '@/components/etudiant/colonnes-nom';
 import { AdminLayout } from '@/components/layout/admin-layout';
@@ -22,6 +7,7 @@ import { fcfa } from '@/components/paiements/shared';
 import { LienPdf } from '@/components/pdf/lien-pdf';
 import { Accordion } from '@/components/ui/accordion';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { StatCard } from '@/components/ui/stat-card';
 import {
@@ -41,6 +27,7 @@ import {
     COLONNES_SORTIES,
 } from '@/components/vie-etudiante/colonnes';
 import { Bloc, Fiche, SousTitre, TableauBloc } from '@/components/vie-etudiante/elements';
+import { sectionsTrouvees, type CleSection } from '@/components/vie-etudiante/sections';
 import type { Blocs } from '@/components/vie-etudiante/types';
 import { dateFr, nombre } from '@/lib/text';
 import { cn } from '@/lib/utils';
@@ -63,8 +50,20 @@ const compte = (total: number, singulier: string, aucun: string, pluriel = `${si
 /** Vie étudiante › dossier complet de l'étudiant depuis sa première demande, un accordéon par domaine. */
 export default function VieEtudianteShow({ etudiant, sanction_active, blocs, urls }: Props) {
     const { identite, demandes, documents, reclamations, deliberations, sejours, loyers, caution, discipline, absences, reaffectations, maintenance, sorties } = blocs;
-    const cles = (Object.keys(blocs) as (keyof Blocs)[]).filter((cle) => blocs[cle] !== null);
-    const [ouverts, setOuverts] = useState<string[]>(() => ['identite', 'demandes'].filter((cle) => cles.includes(cle as keyof Blocs)));
+    const cles = (Object.keys(blocs) as CleSection[]).filter((cle) => blocs[cle] !== null);
+    const [ouverts, setOuverts] = useState<string[]>(() => ['identite', 'demandes'].filter((cle) => cles.includes(cle as CleSection)));
+    const [recherche, setRecherche] = useState('');
+    const trouvees = sectionsTrouvees(cles, recherche);
+    const toutDeplie = trouvees.every((cle) => ouverts.includes(cle));
+
+    const rechercher = (texte: string) => {
+        setRecherche(texte);
+        // Une seule section trouvée parmi plusieurs : elle s'ouvre directement.
+        const resultat = sectionsTrouvees(cles, texte);
+        if (resultat.length === 1 && cles.length > 1) setOuverts((precedents) => [...new Set([...precedents, resultat[0]])]);
+    };
+    // Les sections masquées par la recherche gardent leur état.
+    const toutBasculer = () => setOuverts(toutDeplie ? ouverts.filter((cle) => !trouvees.includes(cle as CleSection)) : [...new Set([...ouverts, ...trouvees])]);
 
     return (
         <AdminLayout
@@ -95,17 +94,37 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-medium text-gray-900">Dossier complet</h2>
                     {cles.length > 0 && (
-                        <Button variant="ghost" size="sm" onClick={() => setOuverts(ouverts.length === cles.length ? [] : cles)}>
-                            {ouverts.length === cles.length ? 'Tout replier' : 'Tout déplier'}
-                        </Button>
+                        <div className="flex w-full items-center gap-2 sm:w-auto">
+                            <div className="min-w-0 flex-1 sm:w-80">
+                                <Input
+                                    type="search"
+                                    value={recherche}
+                                    onChange={(event) => rechercher(event.target.value)}
+                                    placeholder="Rechercher une section…"
+                                    aria-label="Rechercher une section du dossier"
+                                    icon={<Search />}
+                                    className="h-10"
+                                />
+                            </div>
+                            <Button variant="ghost" size="sm" className="shrink-0" disabled={trouvees.length === 0} onClick={toutBasculer}>
+                                {toutDeplie && trouvees.length > 0 ? 'Tout replier' : 'Tout déplier'}
+                            </Button>
+                        </div>
                     )}
                 </div>
 
                 {cles.length === 0 && <p className="rounded-brand border bg-white p-6 text-center text-sm text-muted">Votre rôle ne donne accès à aucune partie de ce dossier.</p>}
 
+                <p className="sr-only" aria-live="polite">
+                    {recherche.trim() && compte(trouvees.length, 'section trouvée', 'Aucune section trouvée', 'sections trouvées')}
+                </p>
+                {cles.length > 0 && trouvees.length === 0 && (
+                    <p className="rounded-brand border bg-white p-6 text-center text-sm text-muted">Aucune section ne correspond à « {recherche.trim()} ».</p>
+                )}
+
                 <Accordion type="multiple" value={ouverts} onValueChange={setOuverts}>
-                    {identite && (
-                        <Bloc cle="identite" titre="Identité et coordonnées" icone={UserRound}>
+                    {identite && trouvees.includes('identite') && (
+                        <Bloc cle="identite">
                             <div className="p-4">
                                 <Fiche
                                     lignes={[
@@ -132,26 +151,26 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
                         </Bloc>
                     )}
 
-                    {demandes && (
-                        <Bloc cle="demandes" titre="Demandes d’admission et de réadmission" icone={ClipboardList} resume={compte(demandes.length, 'demande', 'Aucune demande')}>
+                    {demandes && trouvees.includes('demandes') && (
+                        <Bloc cle="demandes" resume={compte(demandes.length, 'demande', 'Aucune demande')}>
                             <TableauBloc colonnes={COLONNES_DEMANDES} lignes={demandes} vide="Aucune demande enregistrée." />
                         </Bloc>
                     )}
 
-                    {documents && (
-                        <Bloc cle="documents" titre="Documents déposés" icone={FolderOpen} resume={compte(documents.length, 'document', 'Aucun document')}>
+                    {documents && trouvees.includes('documents') && (
+                        <Bloc cle="documents" resume={compte(documents.length, 'document', 'Aucun document')}>
                             <TableauBloc colonnes={COLONNES_DOCUMENTS} lignes={documents} vide="Aucun document déposé." />
                         </Bloc>
                     )}
 
-                    {reclamations && (
-                        <Bloc cle="reclamations" titre="Réclamations" icone={MessageSquareWarning} resume={compte(reclamations.length, 'réclamation', 'Aucune réclamation')}>
+                    {reclamations && trouvees.includes('reclamations') && (
+                        <Bloc cle="reclamations" resume={compte(reclamations.length, 'réclamation', 'Aucune réclamation')}>
                             <TableauBloc colonnes={COLONNES_RECLAMATIONS} lignes={reclamations} vide="Aucune réclamation sur ses résultats." />
                         </Bloc>
                     )}
 
-                    {deliberations && (
-                        <Bloc cle="deliberations" titre="Résultats universitaires" icone={GraduationCap} resume={compte(deliberations.length, 'délibération', 'Aucun résultat')}>
+                    {deliberations && trouvees.includes('deliberations') && (
+                        <Bloc cle="deliberations" resume={compte(deliberations.length, 'délibération', 'Aucun résultat')}>
                             <TableauBloc
                                 colonnes={COLONNES_DELIBERATIONS}
                                 lignes={deliberations}
@@ -160,17 +179,15 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
                         </Bloc>
                     )}
 
-                    {sejours && (
-                        <Bloc cle="sejours" titre="Séjours et chambres" icone={BedDouble} resume={compte(sejours.length, 'attribution', 'Jamais logé')}>
+                    {sejours && trouvees.includes('sejours') && (
+                        <Bloc cle="sejours" resume={compte(sejours.length, 'attribution', 'Jamais logé')}>
                             <TableauBloc colonnes={COLONNES_SEJOURS} lignes={sejours} vide="Aucune chambre ne lui a été attribuée." />
                         </Bloc>
                     )}
 
-                    {loyers && (
+                    {loyers && trouvees.includes('loyers') && (
                         <Bloc
                             cle="loyers"
-                            titre="Loyers et paiements"
-                            icone={Wallet}
                             alerte={loyers.en_retard > 0}
                             resume={loyers.reste > 0 ? `Reste à payer : ${fcfa(loyers.reste)}` : compte(loyers.lignes.filter((ligne) => ligne.paye).length, 'paiement', 'Aucun paiement')}
                         >
@@ -179,8 +196,8 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
                         </Bloc>
                     )}
 
-                    {caution && (
-                        <Bloc cle="caution" titre="Caution et remboursements" icone={PiggyBank} resume={caution.detenue > 0 ? `Détenue : ${fcfa(caution.detenue)}` : 'Aucune caution détenue'}>
+                    {caution && trouvees.includes('caution') && (
+                        <Bloc cle="caution" resume={caution.detenue > 0 ? `Détenue : ${fcfa(caution.detenue)}` : 'Aucune caution détenue'}>
                             <div className="p-4">
                                 <Fiche
                                     lignes={[
@@ -199,11 +216,9 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
                         </Bloc>
                     )}
 
-                    {discipline && (
+                    {discipline && trouvees.includes('discipline') && (
                         <Bloc
                             cle="discipline"
-                            titre="Discipline et sanctions"
-                            icone={Gavel}
                             alerte={sanction_active}
                             resume={`${compte(discipline.sanctions.length, 'sanction', 'Aucune sanction')} · ${compte(discipline.incidents.length, 'incident', 'aucun incident')}`}
                         >
@@ -216,29 +231,27 @@ export default function VieEtudianteShow({ etudiant, sanction_active, blocs, url
                         </Bloc>
                     )}
 
-                    {absences && (
-                        <Bloc cle="absences" titre="Autorisations d’absence" icone={CalendarOff} resume={compte(absences.length, 'absence', 'Aucune absence')}>
+                    {absences && trouvees.includes('absences') && (
+                        <Bloc cle="absences" resume={compte(absences.length, 'absence', 'Aucune absence')}>
                             <TableauBloc colonnes={COLONNES_ABSENCES} lignes={absences} vide="Aucune demande d’absence." />
                         </Bloc>
                     )}
 
-                    {reaffectations && (
-                        <Bloc cle="reaffectations" titre="Réaffectations et permutations" icone={ArrowLeftRight} resume={compte(reaffectations.length, 'demande', 'Aucune demande')}>
+                    {reaffectations && trouvees.includes('reaffectations') && (
+                        <Bloc cle="reaffectations" resume={compte(reaffectations.length, 'demande', 'Aucune demande')}>
                             <TableauBloc colonnes={COLONNES_REAFFECTATIONS} lignes={reaffectations} vide="Aucun changement de chambre demandé." />
                         </Bloc>
                     )}
 
-                    {maintenance && (
-                        <Bloc cle="maintenance" titre="Signalements de maintenance" icone={Wrench} resume={compte(maintenance.length, 'signalement', 'Aucun signalement')}>
+                    {maintenance && trouvees.includes('maintenance') && (
+                        <Bloc cle="maintenance" resume={compte(maintenance.length, 'signalement', 'Aucun signalement')}>
                             <TableauBloc colonnes={COLONNES_MAINTENANCE} lignes={maintenance} vide="Aucun problème signalé." />
                         </Bloc>
                     )}
 
-                    {sorties && (
+                    {sorties && trouvees.includes('sorties') && (
                         <Bloc
                             cle="sorties"
-                            titre="États des lieux et départs"
-                            icone={DoorOpen}
                             resume={`${compte(sorties.etats.length, 'état des lieux', 'Aucun état des lieux', 'états des lieux')} · ${compte(sorties.demandes.length, 'demande de sortie', 'aucune demande de sortie', 'demandes de sortie')}`}
                         >
                             <SousTitre>États des lieux</SousTitre>

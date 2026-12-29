@@ -6,6 +6,7 @@ import { MenuExport, type ExportsListe } from '@/components/data-table/menu-expo
 import { ChoixFiltre, FiltresListe, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
 import { EtatDossierBadge } from '@/components/dossier/etat-dossier-badge';
 import { ICON } from '@/components/layout/app-sidebar';
+import { DatesPeriode, datesParDefaut, type Dates } from '@/components/reporting/dates-periode';
 import { nombre } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -45,7 +46,7 @@ type Filtres = {
     groupe_sanguin: string;
     boursier: string;
     derogation: string;
-    /** Période de dépôt : type (`today`, `week`, `month`, `quarter`, `year`, `campaign`) et canevas précis. */
+    /** Période de dépôt : type (`today`, `week`, `month`, `quarter`, `year`, `campaign`, `custom`) et canevas précis (`custom` : `début_fin`). */
     depot: string;
     depot_repere: string;
     /** Bornes calculées par le serveur (jamais renvoyées). */
@@ -131,7 +132,11 @@ const PERIODES_DEPOT = [
     { value: 'quarter', label: 'Trimestre' },
     { value: 'year', label: 'Année' },
     { value: 'campaign', label: 'Année de campagne' },
+    { value: 'custom', label: 'Période personnalisée' },
 ];
+
+/** Repère d'une période personnalisée (`PeriodeAffichee::CUSTOM_PERIOD`). */
+const repereDates = ({ debut, fin }: Dates) => `${debut}_${fin}`;
 
 const TRIGGER_PERIODE =
     'h-10 w-full border-primary bg-white font-semibold text-primary hover:bg-soft focus:ring-0 focus-visible:bg-soft data-[state=open]:bg-soft sm:w-auto [&_svg]:text-primary';
@@ -140,7 +145,7 @@ const BOUTON_NAV =
 
 /**
  * Période de dépôt (ou d'entrée, liste des résidents) : type puis canevas précis, avec navigation précédent / suivant
- * (modèle du tableau de bord).
+ * (modèle du tableau de bord), ou deux dates libres (« Période personnalisée »).
  */
 export function PeriodeDepot({
     depot,
@@ -159,10 +164,11 @@ export function PeriodeDepot({
     // La liste va du plus récent au plus ancien : « précédent » descend dans la liste.
     const precedent = index >= 0 ? reperes[index + 1] : undefined;
     const suivant = index > 0 ? reperes[index - 1] : undefined;
+    const [debut, fin] = repere.split('_');
 
     return (
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <Select value={depot || 'toutes'} onValueChange={(value) => onChange(value === 'toutes' ? '' : value)}>
+            <Select value={depot || 'toutes'} onValueChange={(value) => (value === 'custom' ? onChange(value, repereDates(datesParDefaut())) : onChange(value === 'toutes' ? '' : value))}>
                 <SelectTrigger aria-label={libelle} className={TRIGGER_PERIODE}>
                     <span className="flex items-center gap-2">
                         <CalendarDays {...ICON} className="text-primary" />
@@ -177,6 +183,7 @@ export function PeriodeDepot({
                     ))}
                 </SelectContent>
             </Select>
+            {depot === 'custom' && fin && <DatesPeriode debut={debut} fin={fin} onChange={(dates) => onChange('custom', repereDates(dates))} />}
             {reperes.length > 0 && (
                 <div className="flex items-center gap-2">
                     <button type="button" className={BOUTON_NAV} disabled={!precedent} onClick={() => precedent && onChange(depot, precedent.value)} aria-label="Période précédente" title="Période précédente">

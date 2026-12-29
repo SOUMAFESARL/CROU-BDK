@@ -200,6 +200,7 @@ class FinancesReportingTest extends TestCase
         $this->assertSame(['p2', 'p3'], $ids(['recherche' => 'awa kone']));
         $this->assertSame(['p1'], $ids(['recherche' => 'PAY-p1']));
         $this->assertSame(['p5'], $ids(['date' => 'month', 'date_repere' => '2026-08']));
+        $this->assertSame(['p5'], $ids(['date' => 'custom', 'date_repere' => '2026-08-05_2026-08-30']));
         // Valeurs inconnues ou plus proposées : ignorées (le bâtiment b1 n'est pas dans la cité B).
         $this->assertSame(['p2', 'p3'], $ids(['residence' => 'B', 'batiment' => 'b1', 'statut' => 'inconnu']));
         $this->assertSame(['p4', 'p2', 'p3', 'p1', 'p5', 'p6'], $ids([], HousingReportingService::TOUTES_CAMPAGNES));

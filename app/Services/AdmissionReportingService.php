@@ -166,20 +166,12 @@ class AdmissionReportingService
             'bourses' => Schema::hasColumn('demande', 'boursier') ? $liste(self::BOURSES) : collect(),
         ];
         $filtres = ['recherche' => mb_substr($texte('recherche'), 0, 50)];
-        // Date de dépôt (choix du tableau de bord : type de période puis canevas précis) ; sans type, toutes les dates.
-        $periodes = app(PeriodeAffichee::class);
-        $depot = $texte('depot');
-        if (array_key_exists($depot, PeriodeAffichee::PERIODS)) {
-            [$depot, $debut, $fin, $repere] = $periodes->resolvePeriod($depot, $texte('depot_repere'));
-            $filtres += ['depot' => $depot, 'depot_repere' => $repere, // Début en date seule (périodes commencées à minuit), comme le rapport : comparaison sûre avec une date sans heure.
-                'depot_debut' => $debut->toDateString(), 'depot_fin' => $fin->toDateTimeString()];
-            $options['reperes'] = collect($periodes->periodReferences($depot, $depot === 'campaign' ? $periodes->campaignYears() : []));
-            $options['depot_libelle'] = $this->libelleDepot($depot, $repere, $options['reperes']);
-        } else {
-            $filtres += ['depot' => '', 'depot_repere' => '', 'depot_debut' => '', 'depot_fin' => ''];
-            $options['reperes'] = collect();
-            $options['depot_libelle'] = null;
-        }
+        // Date de dépôt (choix du tableau de bord : type de période puis canevas précis, ou deux dates libres) ; sans type, toutes les dates.
+        $periode = app(PeriodeAffichee::class)->periodeListe($texte('depot'), $texte('depot_repere'));
+        $filtres += ['depot' => $periode['type'] ?? '', 'depot_repere' => $periode['repere'] ?? '',
+            'depot_debut' => $periode['debut'] ?? '', 'depot_fin' => $periode['fin'] ?? ''];
+        $options['reperes'] = $periode['reperes'] ?? collect();
+        $options['depot_libelle'] = $periode['libelle'] ?? null;
         foreach (['etat' => 'etats', 'volet' => 'volets', 'genre' => 'genres', 'niveau' => 'niveaux', 'filiere' => 'filieres',
             'groupe_sanguin' => 'groupes_sanguins', 'boursier' => 'bourses', 'derogation' => 'derogations'] as $cle => $choix) {
             $valeur = $texte($cle);
@@ -290,16 +282,6 @@ class AdmissionReportingService
                 $ligne['date'], $ligne['etat_label'], $ligne['derogation'] ? 'Oui' : 'Non',
             ])->all(),
         ];
-    }
-
-    /** Libellé de la période de dépôt choisie (« Aujourd’hui », « Ce mois · Décembre 2026 »…), pour le PDF. */
-    private function libelleDepot(string $depot, string $repere, Collection $reperes): string
-    {
-        if ($depot === 'today') {
-            return 'Aujourd’hui';
-        }
-
-        return (string) ($reperes->firstWhere('value', $repere)['label'] ?? $repere);
     }
 
     /** Filtre « État du dossier » : un état du parcours, ou un état réel de dossier soumis (SOUS_ETATS). */

@@ -21,6 +21,41 @@ class PeriodeAffichee
     /** Type de période affiché sans choix : l'année de campagne en cours. */
     public const DEFAULT_PERIOD = 'campaign';
 
+    /** Période libre des listes du reporting ; son repère porte les deux dates : `2026-12-05_2026-12-28`. */
+    public const CUSTOM_PERIOD = 'custom';
+
+    /**
+     * Période choisie dans une liste du reporting : un type de PERIODS avec son canevas, ou une période personnalisée.
+     * Null (toutes les dates) si le type est inconnu ou si les dates personnalisées sont invalides ou inversées.
+     *
+     * @return array{type: string, repere: string, debut: string, fin: string, reperes: \Illuminate\Support\Collection, libelle: string}|null
+     */
+    public function periodeListe(string $type, string $repere): ?array
+    {
+        if ($type === self::CUSTOM_PERIOD) {
+            if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})_(\d{4})-(\d{2})-(\d{2})$/', $repere, $m)
+                || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || ! checkdate((int) $m[5], (int) $m[6], (int) $m[4])) {
+                return null;
+            }
+            [$debut, $fin] = array_map(fn (string $date) => Carbon::parse($date), explode('_', $repere));
+            if ($debut->gt($fin)) {
+                return null;
+            }
+
+            return ['type' => $type, 'repere' => $repere, 'debut' => $debut->toDateString(), 'fin' => $fin->endOfDay()->toDateTimeString(),
+                'reperes' => collect(), 'libelle' => 'du '.$debut->format('d/m/Y').' au '.$fin->format('d/m/Y')];
+        }
+        if (! array_key_exists($type, self::PERIODS)) {
+            return null;
+        }
+        [$type, $debut, $fin, $repere] = $this->resolvePeriod($type, $repere);
+        $reperes = collect($this->periodReferences($type, $type === 'campaign' ? $this->campaignYears() : []));
+
+        // Début en date seule (périodes commencées à minuit), comme le rapport : comparaison sûre avec une date sans heure.
+        return ['type' => $type, 'repere' => $repere, 'debut' => $debut->toDateString(), 'fin' => $fin->toDateTimeString(), 'reperes' => $reperes,
+            'libelle' => $type === 'today' ? 'Aujourd’hui' : (string) ($reperes->firstWhere('value', $repere)['label'] ?? $repere)];
+    }
+
     /**
      * Années des campagnes enregistrées (`2026-2027`), déjà commencées, de la plus récente à la plus ancienne.
      *

@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { cleJour, DatesPeriode, datesParDefaut, type Dates } from '@/components/reporting/dates-periode';
 import { libelle } from '@/components/reporting/report-charts';
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,7 @@ const PERIODES = [
     { value: '90', label: '3 derniers mois' },
     { value: '30', label: '30 derniers jours' },
     { value: '7', label: '7 derniers jours' },
+    { value: 'dates', label: 'Période personnalisée' },
 ] as const;
 
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
@@ -21,9 +23,15 @@ const moisCourt = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: '2-di
 const moisLong = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
 const jourCourt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 const jourLong = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-const deux = (n: number) => String(n).padStart(2, '0');
 
 type Point = { cle: string; court: string; long: string };
+
+/** Au-delà, une période personnalisée s'affiche par mois. */
+const JOURS_MAX = 92;
+
+const jourLocal = (cle: string) => new Date(Number(cle.slice(0, 4)), Number(cle.slice(5, 7)) - 1, Number(cle.slice(8, 10)));
+const pointMois = (date: Date): Point => ({ cle: cleJour(date).slice(0, 7), court: libelle(moisCourt.format(date)), long: libelle(moisLong.format(date)) });
+const pointJour = (date: Date): Point => ({ cle: cleJour(date), court: jourCourt.format(date), long: jourLong.format(date) });
 
 /** Mois consécutifs jusqu'à la dernière opération : 6 au moins, 12 au plus. */
 export function axeMois(lignes: LigneJour[]): Point[] {
@@ -32,22 +40,31 @@ export function axeMois(lignes: LigneJour[]): Point[] {
     const total = Math.min(12, Math.max(6, fin - rang(lignes[0][0]) + 1));
     return Array.from({ length: total }, (_, index) => {
         const r = fin - total + 1 + index;
-        const date = new Date(Math.floor(r / 12), r % 12, 1);
-        return { cle: `${date.getFullYear()}-${deux(date.getMonth() + 1)}`, court: libelle(moisCourt.format(date)), long: libelle(moisLong.format(date)) };
+        return pointMois(new Date(Math.floor(r / 12), r % 12, 1));
     });
 }
 
 /** Les `nombreJours` derniers jours, aujourd'hui compris. */
 function axeJours(nombreJours: number): Point[] {
     const jour = new Date();
-    return Array.from({ length: nombreJours }, (_, index) => {
-        const date = new Date(jour.getFullYear(), jour.getMonth(), jour.getDate() - nombreJours + 1 + index);
-        return { cle: `${date.getFullYear()}-${deux(date.getMonth() + 1)}-${deux(date.getDate())}`, court: jourCourt.format(date), long: jourLong.format(date) };
-    });
+    return Array.from({ length: nombreJours }, (_, index) => pointJour(new Date(jour.getFullYear(), jour.getMonth(), jour.getDate() - nombreJours + 1 + index)));
+}
+
+/** Nombre de jours de la période, bornes comprises. */
+const etendue = ({ debut, fin }: Dates) => Math.round((jourLocal(fin).getTime() - jourLocal(debut).getTime()) / 86_400_000) + 1;
+
+/** Tous les jours, ou tous les mois, d'une période personnalisée. */
+function axeDates({ debut, fin }: Dates, parMois: boolean): Point[] {
+    const [de, a] = [jourLocal(debut), jourLocal(fin)];
+    if (parMois) {
+        const total = (a.getFullYear() - de.getFullYear()) * 12 + a.getMonth() - de.getMonth() + 1;
+        return Array.from({ length: total }, (_, index) => pointMois(new Date(de.getFullYear(), de.getMonth() + index, 1)));
+    }
+    return Array.from({ length: etendue({ debut, fin }) }, (_, index) => pointJour(new Date(de.getFullYear(), de.getMonth(), de.getDate() + index)));
 }
 
 /**
- * Évolution dans le temps (modèle « Area Chart - Interactive » de shadcn) : par mois, ou par jour sur une période récente.
+ * Évolution dans le temps (modèle « Area Chart - Interactive » de shadcn) : par mois, par jour sur une période récente, ou entre deux dates choisies.
  * Une période sans opération vaut 0. Légende à partir de deux séries, superposées (non cumulées).
  */
 export function AireInteractive({
@@ -70,17 +87,21 @@ export function AireInteractive({
     compact?: boolean;
 }) {
     const [periode, setPeriode] = useState<string>('mois');
+    const [dates, setDates] = useState<Dates>(datesParDefaut);
     const nombreSeries = series.length;
+    const personnalisee = periode === 'dates';
+    const parMois = personnalisee ? etendue(dates) > JOURS_MAX : periode === 'mois';
 
     const { data, totaux } = useMemo(() => {
         const totaux = Array.from({ length: nombreSeries }, () => 0);
         if (lignes.length === 0) return { data: [], totaux };
-        const parMois = periode === 'mois';
-        const data = (parMois ? axeMois(lignes) : axeJours(Number(periode))).map(
+        const data = (personnalisee ? axeDates(dates, parMois) : parMois ? axeMois(lignes) : axeJours(Number(periode))).map(
             (point) => ({ ...point, ...Object.fromEntries(totaux.map((_, rang) => [`s${rang}`, 0])) }) as Point & Record<string, string | number>,
         );
         const index = new Map(data.map((point) => [point.cle, point]));
         lignes.forEach(([date, ...valeurs]) => {
+            // Mois entamés : seuls les jours de la période choisie comptent.
+            if (personnalisee && (date < dates.debut || date > dates.fin)) return;
             const point = index.get(parMois ? date.slice(0, 7) : date);
             if (!point) return;
             valeurs.slice(0, nombreSeries).forEach((valeur, rang) => {
@@ -89,7 +110,7 @@ export function AireInteractive({
             });
         });
         return { data, totaux };
-    }, [lignes, periode, nombreSeries]);
+    }, [lignes, periode, personnalisee, dates, parMois, nombreSeries]);
 
     const config = Object.fromEntries(series.map((serie, rang) => [`s${rang}`, { label: serie.nom, color: serie.couleur }])) satisfies ChartConfig;
 
@@ -98,22 +119,25 @@ export function AireInteractive({
             <header className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                     <h2 className="text-sm font-medium text-gray-900">
-                        {titre} par {periode === 'mois' ? 'mois' : 'jour'}
+                        {titre} par {parMois ? 'mois' : 'jour'}
                     </h2>
                     <p className="text-xs text-muted">{resume(totaux)}</p>
                 </div>
-                <Select value={periode} onValueChange={setPeriode}>
-                    <SelectTrigger className="h-9 w-44" aria-label="Période du graphique">
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {PERIODES.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                                {option.label}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                <div className="flex flex-wrap items-center gap-2">
+                    {personnalisee && <DatesPeriode {...dates} onChange={setDates} className="h-9" />}
+                    <Select value={periode} onValueChange={setPeriode}>
+                        <SelectTrigger className="h-9 w-56" aria-label="Période du graphique">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {PERIODES.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                    {option.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
             </header>
             {totaux.every((total) => total === 0) ? (
                 <p className={cn('grid flex-1 place-items-center text-sm text-muted', bas ? 'min-h-44' : 'min-h-56')}>{vide}</p>
