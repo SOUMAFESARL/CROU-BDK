@@ -1,7 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BedDouble, Check, Pencil, Plus, Sofa, Trash2 } from 'lucide-react';
+import { BedDouble, Check, Eye, Pencil, Plus, Sofa, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm, type Path } from 'react-hook-form';
+import { Liste, Section, Texte } from '@/components/absences/details-sheet';
 import { DataTable, type DataTableColumn } from '@/components/data-table/data-table';
 import { RowAction, RowActions } from '@/components/data-table/row-action';
 import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
@@ -19,6 +20,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { KpiFilters } from '@/components/ui/kpi-filters';
 import { PageHeader } from '@/components/ui/page-header';
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Stepper } from '@/components/ui/stepper';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
@@ -72,6 +74,7 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
         window.history.replaceState(window.history.state, '', adresse.toString());
     };
     const [recherche, setRecherche] = useRecherche(urls.index, filters.q, {}, ['types', 'stats', 'filters']);
+    const [detail, setDetail] = useState<TypeChambre | null>(null);
     const [edition, setEdition] = useState<TypeChambre | 'nouveau' | null>(null);
     const [suppression, setSuppression] = useState<TypeChambre | null>(null);
     const [suppressionEnCours, setSuppressionEnCours] = useState(false);
@@ -121,7 +124,8 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
             header: <span className="sr-only">Actions</span>,
             className: 'text-right',
             cell: (t) => (
-                <RowActions>
+                <RowActions nom={t.name}>
+                    <RowAction label="Voir les détails" icon={Eye} tone="view" onClick={() => setDetail(t)} />
                     {t.urls.update && <RowAction label="Modifier" icon={Pencil} tone="edit" onClick={() => setEdition(t)} />}
                     {t.urls.destroy && <RowAction label="Supprimer" icon={Trash2} tone="danger" onClick={() => setSuppression(t)} />}
                 </RowActions>
@@ -178,6 +182,7 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
                         columns={colonnes}
                         data={types}
                         rowKey={(t) => t.id}
+                        onRowClick={setDetail}
                         toolbar={
                             <>
                                 <ChampRecherche value={recherche} onChange={setRecherche} placeholder="Rechercher un type de chambre" />
@@ -204,6 +209,12 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
                     />
                 </TabsContent>
             </Tabs>
+
+            <Sheet open={detail !== null} onOpenChange={(ouvert) => !ouvert && setDetail(null)}>
+                <SheetContent side="right" showCloseButton={false} className="w-full gap-0 p-0 sm:max-w-md">
+                    {detail && <Details type={detail} disponibles={equipementsDisponibles} categories={categoriesEquipements} />}
+                </SheetContent>
+            </Sheet>
 
             <Dialog open={edition !== null} onOpenChange={(ouvert) => !ouvert && setEdition(null)}>
                 <DialogContent className="max-w-2xl">
@@ -243,7 +254,7 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
 const ETAPES = ['Identification', 'Loyer', 'Équipements', 'Vérification'];
 const CHAMPS: Path<TypeChambreValeurs>[][] = [['name', 'nb_lits', 'description', 'superficie'], ['montant'], ['equipements'], []];
 
-/** Cases d'équipements regroupées par catégorie. */
+/** Équipements regroupés par catégorie (cases du formulaire, volet de détail). */
 function groupesEquipements(liste: string[], categories: Record<string, string | null>): { categorie: string; equipements: string[] }[] {
     // Catégories pas encore paramétrées (migration non passée) : un seul groupe.
     if (Object.keys(categories).length === 0) return [{ categorie: 'Équipements', equipements: liste }];
@@ -253,6 +264,66 @@ function groupesEquipements(liste: string[], categories: Record<string, string |
         groupes.set(categorie, [...(groupes.get(categorie) ?? []), equipement]);
     });
     return [...groupes.entries()].map(([categorie, equipements]) => ({ categorie, equipements }));
+}
+
+/** Volet de détail d'un type de chambre (bouton « Voir les détails » ou clic sur la ligne) : description et équipements complets. */
+function Details({ type, disponibles, categories }: { type: TypeChambre; disponibles: string[]; categories: Record<string, string | null> }) {
+    // Ordre de la liste proposée (par catégorie) ; les anciens équipements hors liste viennent en dernier.
+    const equipements = [...disponibles.filter((e) => type.equipements.includes(e)), ...type.equipements.filter((e) => !disponibles.includes(e))];
+
+    return (
+        <>
+            <header className="flex items-start gap-3 border-b px-5 py-4">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-brand bg-soft text-primary" aria-hidden>
+                    <BedDouble {...ICON} />
+                </span>
+                <div className="min-w-0 flex-1">
+                    <SheetDescription className="text-xs text-muted">Type de chambre</SheetDescription>
+                    <SheetTitle className="text-lg font-medium break-words text-gray-900">{type.name}</SheetTitle>
+                </div>
+                <SheetClose className="inline-flex size-8 cursor-pointer items-center justify-center rounded-brand text-muted transition-colors hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none">
+                    <X {...ICON} aria-hidden />
+                    <span className="sr-only">Fermer</span>
+                </SheetClose>
+            </header>
+
+            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+                <Section titre="Caractéristiques">
+                    <Liste
+                        lignes={[
+                            ['Loyer mensuel', fcfa(type.montant)],
+                            ['Lits par chambre', nombre(type.nb_lits)],
+                            ['Superficie', type.superficie ? `${nombre(type.superficie)} m²` : 'Non renseignée'],
+                            ['Chambres rattachées', nombre(type.chambres)],
+                        ]}
+                    />
+                </Section>
+                <Section titre="Description">
+                    {type.description ? <Texte>{type.description}</Texte> : <p className="text-sm text-muted">Aucune description.</p>}
+                </Section>
+                <Section titre={`Équipements (${equipements.length})`}>
+                    {equipements.length === 0 ? (
+                        <p className="text-sm text-muted">Aucun équipement.</p>
+                    ) : (
+                        <div className="space-y-3">
+                            {groupesEquipements(equipements, categories).map((groupe) => (
+                                <div key={groupe.categorie} className="space-y-1.5">
+                                    <p className="text-xs text-muted">{groupe.categorie}</p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {groupe.equipements.map((e) => (
+                                            <Badge key={e} variant="success">
+                                                {e}
+                                            </Badge>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </Section>
+            </div>
+        </>
+    );
 }
 
 function Formulaire({

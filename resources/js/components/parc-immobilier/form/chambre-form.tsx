@@ -15,10 +15,11 @@ import {
     Trash2,
     Wand2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch, type Control, type FieldPath, type FieldErrors } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -28,7 +29,7 @@ import { montant } from '@/lib/systeme';
 import { cn } from '@/lib/utils';
 import { ChambreDialog, type ChambreModifiable } from '../chambre-dialog';
 import { messageErreur, parcHttp } from '../http';
-import { nombre } from '../labels';
+import { nombre, pluriel } from '../labels';
 import { ChoiceCard, Counter, RecapSection } from './inputs';
 import { entierObligatoire, estMixte, type BatimentOption, type CiteOption, type FormUrls, type Option, type TypeChambreOption } from './types';
 import { FormAlert, SectionTitle, useWizard, Wizard, type WizardStep } from './wizard';
@@ -695,36 +696,29 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                         />
                         {values.mode === 'lot' ? (
                             values.lignes.map((ligne, index) => (
-                                <RecapSection
+                                <RecapConfiguration
                                     key={`recap-${index}`}
-                                    title={`Configuration ${index + 1} — ${ligne.quantity} chambre(s)`}
+                                    titre={`Configuration ${index + 1}`}
+                                    type={nomType(ligne.type_chambre_code)}
+                                    quantite={Number.parseInt(ligne.quantity, 10) || 0}
                                     onEdit={() => goTo(2)}
-                                    rows={[
-                                        ['Numérotation', `${ligne.prefix ? `${ligne.prefix}01, ${ligne.prefix}02…` : '1, 2, 3…'} (à la suite des numéros existants)`],
-                                        ['Type', nomType(ligne.type_chambre_code)],
-                                        ['Occupation', nomOccupation(ligne.typeOccupation)],
-                                        ['Lits par chambre', litsType(ligne.type_chambre_code)],
-                                        ['Confort', CONFORTS.find((c) => c.value === ligne.confort)?.label],
-                                        ['Chambre PMR', ligne.pmr === '1' ? 'Oui' : 'Non'],
-                                        [
-                                            'Équipements',
-                                            ligne.equipements.filter((e) => Number(e.quantity) > 0).map((e) => `${e.name} ×${e.quantity}`).join(', ') || 'Par défaut du type',
-                                        ],
-                                    ]}
+                                    occupation={nomOccupation(ligne.typeOccupation)}
+                                    lits={litsType(ligne.type_chambre_code)}
+                                    confort={ligne.confort}
+                                    pmr={ligne.pmr === '1'}
+                                    prefixe={ligne.prefix.trim()}
+                                    equipements={ligne.equipements.map((e) => ({ name: e.name, quantite: Number(e.quantity) || 0 })).filter((e) => e.quantite > 0)}
                                 />
                             ))
                         ) : (
-                            <RecapSection
-                                title="Chambre"
+                            <RecapConfiguration
+                                titre={values.unitaire.numero_chambre.trim() ? `Chambre ${values.unitaire.numero_chambre.trim()}` : 'Chambre sans numéro'}
+                                type={nomType(values.unitaire.type_chambre_code)}
                                 onEdit={() => goTo(2)}
-                                rows={[
-                                    ['Numéro de porte', values.unitaire.numero_chambre],
-                                    ['Type', nomType(values.unitaire.type_chambre_code)],
-                                    ['Occupation', nomOccupation(values.unitaire.typeOccupation)],
-                                    ['Lits', litsType(values.unitaire.type_chambre_code)],
-                                    ['Confort', CONFORTS.find((c) => c.value === values.unitaire.confort)?.label],
-                                    ['Chambre PMR', values.unitaire.pmr === '1' ? 'Oui' : 'Non'],
-                                ]}
+                                occupation={nomOccupation(values.unitaire.typeOccupation)}
+                                lits={litsType(values.unitaire.type_chambre_code)}
+                                confort={values.unitaire.confort}
+                                pmr={values.unitaire.pmr === '1'}
                             />
                         )}
                         <p className="text-xs text-muted">Le nombre de lits, le prix et la superficie sont repris du type de chambre ; la caution et l’avance, des critères de la campagne.</p>
@@ -748,6 +742,123 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
 }
 
 /* ───────────── Sous-composants ───────────── */
+
+/**
+ * Carte « Vérification » d'une configuration de chambres (lot) ou d'une chambre seule : type en titre, caractéristiques en
+ * tuiles, numérotation puis équipements en étiquettes (quantité affichée seulement à partir de 2).
+ */
+function RecapConfiguration({
+    titre,
+    type,
+    quantite,
+    onEdit,
+    occupation,
+    lits,
+    confort,
+    pmr,
+    prefixe,
+    equipements,
+}: {
+    titre: string;
+    type: string;
+    /** Nombre de chambres du lot ; absent pour une chambre seule. */
+    quantite?: number;
+    onEdit: () => void;
+    occupation: string;
+    lits: number | '';
+    confort: string;
+    pmr: boolean;
+    /** Préfixe des numéros (lot uniquement ; vide : 1, 2, 3…). */
+    prefixe?: string;
+    /** Équipements retenus (lot uniquement). */
+    equipements?: { name: string; quantite: number }[];
+}) {
+    const tuiles: [string, ReactNode][] = [
+        ['Occupation', occupation || '—'],
+        ['Lits par chambre', lits || '—'],
+        ['Confort', CONFORTS.find((c) => c.value === confort)?.label ?? '—'],
+        ['Chambre PMR', pmr ? <Badge variant="info">Oui</Badge> : 'Non'],
+    ];
+    // Même format que le serveur : « CH-01 » avec un préfixe, nombres simples sans préfixe, à partir du préfixe s'il est numérique.
+    const depart = /^\d+$/.test(prefixe ?? '') ? Number(prefixe) || 1 : prefixe ? null : 1;
+    const numeros = depart === null ? [`${prefixe}01`, `${prefixe}02`] : [String(depart), String(depart + 1)];
+
+    return (
+        <section className="overflow-hidden rounded-brand border">
+            <header className="flex items-center gap-3 bg-surface/60 px-4 py-3">
+                <span className="hidden size-10 shrink-0 items-center justify-center rounded-brand bg-soft text-primary sm:flex" aria-hidden>
+                    <BedDouble className="size-4.5" strokeWidth={1.25} />
+                </span>
+                <div className="min-w-0 flex-1">
+                    <p className="text-xs text-muted">
+                        {titre}
+                        {/* Petit écran : le nombre de chambres passe ici, pour laisser la place au nom du type. */}
+                        {quantite !== undefined && <span className="sm:hidden"> · {pluriel(quantite, 'chambre')}</span>}
+                    </p>
+                    <h3 className="text-base font-medium break-words text-gray-900">{type || 'Type à choisir'}</h3>
+                </div>
+                {quantite !== undefined && (
+                    <Badge variant="success" className="hidden sm:inline-flex">
+                        {pluriel(quantite, 'chambre')}
+                    </Badge>
+                )}
+                <Button variant="ghost" size="sm" className="h-8" onClick={onEdit}>
+                    <Pencil className="size-3.5" aria-hidden />
+                    Modifier
+                </Button>
+            </header>
+
+            <dl className="grid grid-cols-2 gap-px border-t bg-border sm:grid-cols-4">
+                {tuiles.map(([libelle, valeur]) => (
+                    <div key={libelle} className="min-w-0 bg-white px-4 py-3">
+                        <dt className="text-xs text-muted">{libelle}</dt>
+                        <dd className="mt-0.5 text-sm font-medium break-words text-gray-900">{valeur}</dd>
+                    </div>
+                ))}
+            </dl>
+
+            {prefixe !== undefined && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-3">
+                    <h4 className="text-xs text-muted">Numérotation</h4>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                        {numeros.map((numero) => (
+                            <span key={numero} className="rounded-sm border bg-white px-2 py-0.5 text-xs font-medium text-gray-900 tabular-nums">
+                                {numero}
+                            </span>
+                        ))}
+                        <span className="text-xs text-muted">…</span>
+                    </span>
+                    <span className="text-xs text-muted">à la suite des numéros existants</span>
+                </div>
+            )}
+
+            {equipements && (
+                <div className="space-y-2.5 border-t px-4 py-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <h4 className="text-xs text-muted">Équipements par chambre{equipements.length > 0 && ` (${equipements.length})`}</h4>
+                        {equipements.length > 0 && (
+                            <span className="text-xs text-muted">{equipements.every((e) => e.quantite === 1) ? '1 exemplaire de chaque' : '1 exemplaire, sauf indication'}</span>
+                        )}
+                    </div>
+                    {equipements.length === 0 ? (
+                        <p className="text-sm text-gray-900">Par défaut du type</p>
+                    ) : (
+                        <ul className="flex flex-wrap gap-1.5">
+                            {equipements.map((e) => (
+                                <li key={e.name}>
+                                    <Badge variant="success">
+                                        {e.name}
+                                        {e.quantite > 1 && <strong className="font-semibold">×{nombre.format(e.quantite)}</strong>}
+                                    </Badge>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            )}
+        </section>
+    );
+}
 
 type FormControl = Control<FormInput>;
 type Register = ReturnType<typeof useForm<FormInput>>['register'];
