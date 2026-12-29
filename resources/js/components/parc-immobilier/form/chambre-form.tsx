@@ -65,7 +65,7 @@ type DetailNiveau = {
 const STEPS: WizardStep[] = [
     { label: 'Emplacement', description: 'Cité et bâtiment', icon: Building },
     { label: 'Niveau', description: 'Étage où configurer', icon: Layers },
-    { label: 'Chambres', description: 'Numéros, types, lits', icon: BedDouble },
+    { label: 'Chambres', description: 'Numéros et types', icon: BedDouble },
     { label: 'Vérification', description: 'Relire avant d’enregistrer', icon: ClipboardCheck },
 ];
 
@@ -74,21 +74,13 @@ const CONFORTS = [
     { value: 'eleve', label: 'Élevé' },
 ] as const;
 
-/** Règles d'une configuration : nombre de lits limité par la capacité du type (et à 3, comme `massCreateChambres`). */
-function buildSchema(typesChambre: TypeChambreOption[]) {
-    const capacite = (id: string) => Math.min(3, typesChambre.find((t) => t.id === id)?.capacite ?? 3);
+/** Règles du formulaire. Le nombre de lits n'est pas saisi : il vient du type de chambre. */
+function buildSchema() {
     const communs = {
         type_chambre_code: z.string().min(1, 'Choisissez le type de chambre.'),
         typeOccupation: z.string().min(1, "Choisissez le type d'occupation."),
         confort: z.enum(['standard', 'eleve']),
         pmr: z.enum(['0', '1']),
-        nb_lits: entierObligatoire('Le nombre de lits', 1, 3),
-    };
-    const lits = (valeur: { type_chambre_code: string; nb_lits: string }, ctx: z.RefinementCtx) => {
-        const max = capacite(valeur.type_chambre_code);
-        if (valeur.type_chambre_code && Number(valeur.nb_lits) > max) {
-            ctx.addIssue({ code: 'custom', path: ['nb_lits'], message: `Ce type de chambre accepte ${max} lit(s) au maximum.` });
-        }
     };
 
     return z.object({
@@ -97,25 +89,21 @@ function buildSchema(typesChambre: TypeChambreOption[]) {
         niveau: z.string().min(1, 'Choisissez le niveau à configurer.'),
         mode: z.enum(['lot', 'unitaire']),
         lignes: z.array(
-            z
-                .object({
-                    ...communs,
-                    prefix: z
-                        .string()
-                        .trim()
-                        .max(20, '20 caractères au maximum.')
-                        .refine((v) => /^[A-Za-z0-9_-]*$/.test(v), 'Lettres, chiffres, tiret ou souligné uniquement.'),
-                    quantity: entierObligatoire('La quantité', 1, 500),
-                    equipements: z.array(z.object({ name: z.string(), quantity: entierObligatoire('La quantité', 0, 20) })),
-                })
-                .superRefine(lits),
-        ),
-        unitaire: z
-            .object({
+            z.object({
                 ...communs,
-                numero_chambre: z.string().trim().min(1, 'Le numéro de porte est obligatoire.').max(250, '250 caractères au maximum.'),
-            })
-            .superRefine(lits),
+                prefix: z
+                    .string()
+                    .trim()
+                    .max(20, '20 caractères au maximum.')
+                    .refine((v) => /^[A-Za-z0-9_-]*$/.test(v), 'Lettres, chiffres, tiret ou souligné uniquement.'),
+                quantity: entierObligatoire('La quantité', 1, 500),
+                equipements: z.array(z.object({ name: z.string(), quantity: entierObligatoire('La quantité', 0, 20) })),
+            }),
+        ),
+        unitaire: z.object({
+            ...communs,
+            numero_chambre: z.string().trim().min(1, 'Le numéro de porte est obligatoire.').max(250, '250 caractères au maximum.'),
+        }),
     });
 }
 
@@ -133,7 +121,7 @@ type ChambreFormProps = {
 
 export function ChambreForm({ cites, batiments, typesCite, typesChambre, selection, urls }: ChambreFormProps) {
     const wizard = useWizard(STEPS.length);
-    const schema = useMemo(() => buildSchema(typesChambre), [typesChambre]);
+    const schema = useMemo(() => buildSchema(), []);
     const batimentInitial = batiments.find((b) => b.id === selection.batiment) ?? null;
     const citeInitiale = batimentInitial?.cite_id ?? (cites.some((c) => c.id === selection.cite) ? selection.cite! : '');
 
@@ -156,7 +144,7 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
             niveau: '',
             mode: 'lot',
             lignes: [],
-            unitaire: { numero_chambre: '', type_chambre_code: '', typeOccupation: '', confort: 'standard', pmr: '0', nb_lits: '1' },
+            unitaire: { numero_chambre: '', type_chambre_code: '', typeOccupation: '', confort: 'standard', pmr: '0' },
         },
     });
 
@@ -188,7 +176,6 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
             typeOccupation: occupationDefaut,
             confort: 'standard',
             pmr: '0',
-            nb_lits: '1',
             equipements: [],
         }),
         [occupationDefaut],
@@ -244,6 +231,7 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
     const restant = detail?.nonCrees.length ?? niveau?.chambres_non_crees ?? 0;
     const totalLot = values.lignes.reduce((s, l) => s + (Number.parseInt(l.quantity, 10) || 0), 0);
     const nomType = (id: string) => typesChambre.find((t) => t.id === id)?.name ?? '';
+    const litsType = (id: string) => typesChambre.find((t) => t.id === id)?.capacite ?? '';
     const nomOccupation = (id: string) => typesCite.find((t) => t.id === id)?.name ?? '';
 
     /** Niveaux groupés par aile (bâtiment à ailes) ; une seule aile = liste simple. */
@@ -339,7 +327,6 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                         confort: ligne.confort,
                         typeOccupation: ligne.typeOccupation,
                         pmr: ligne.pmr,
-                        nb_lits: Number(ligne.nb_lits),
                         equipements: ligne.equipements.map((e) => ({ name: e.name, quantity: Number(e.quantity) })),
                     })),
                 });
@@ -352,7 +339,6 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                     niveau_confort: v.unitaire.confort,
                     typeOccupation: v.unitaire.typeOccupation,
                     pmr: v.unitaire.pmr,
-                    nb_lits: Number(v.unitaire.nb_lits),
                 });
                 message = data.message ?? 'Chambre créée.';
             }
@@ -389,7 +375,6 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                 ? {
                       ...ligne,
                       type_chambre_code: typeId,
-                      nb_lits: String(Math.min(3, Math.max(1, type?.capacite ?? 1))),
                       equipements: (type?.equipements ?? []).map((name) => ({ name, quantity: '1' })),
                   }
                 : ligne,
@@ -604,7 +589,6 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                                                                         type_chambre_id: chambre.type_code,
                                                                         niveau_confort: chambre.niveau_confort,
                                                                         pmr: !!Number(chambre.pmr),
-                                                                        nb_lits: chambre.nb_lits ?? 1,
                                                                     })
                                                                 }
                                                             >
@@ -719,7 +703,7 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                                         ['Numérotation', `${ligne.prefix ? `${ligne.prefix}01, ${ligne.prefix}02…` : '1, 2, 3…'} (à la suite des numéros existants)`],
                                         ['Type', nomType(ligne.type_chambre_code)],
                                         ['Occupation', nomOccupation(ligne.typeOccupation)],
-                                        ['Lits', ligne.nb_lits],
+                                        ['Lits par chambre', litsType(ligne.type_chambre_code)],
                                         ['Confort', CONFORTS.find((c) => c.value === ligne.confort)?.label],
                                         ['Chambre PMR', ligne.pmr === '1' ? 'Oui' : 'Non'],
                                         [
@@ -737,13 +721,13 @@ export function ChambreForm({ cites, batiments, typesCite, typesChambre, selecti
                                     ['Numéro de porte', values.unitaire.numero_chambre],
                                     ['Type', nomType(values.unitaire.type_chambre_code)],
                                     ['Occupation', nomOccupation(values.unitaire.typeOccupation)],
-                                    ['Lits', values.unitaire.nb_lits],
+                                    ['Lits', litsType(values.unitaire.type_chambre_code)],
                                     ['Confort', CONFORTS.find((c) => c.value === values.unitaire.confort)?.label],
                                     ['Chambre PMR', values.unitaire.pmr === '1' ? 'Oui' : 'Non'],
                                 ]}
                             />
                         )}
-                        <p className="text-xs text-muted">Le prix et la superficie sont repris du type de chambre ; la caution et l’avance, des critères de la campagne.</p>
+                        <p className="text-xs text-muted">Le nombre de lits, le prix et la superficie sont repris du type de chambre ; la caution et l’avance, des critères de la campagne.</p>
                     </div>
                 )}
             </Wizard>
@@ -800,7 +784,7 @@ function SelectChamp({
 }
 
 const optionsTypes = (types: TypeChambreOption[]) =>
-    types.map((t) => ({ value: t.id, label: `${t.name}${t.montant ? ` — ${montant(t.montant)}` : ''}` }));
+    types.map((t) => ({ value: t.id, label: `${t.name} · ${t.capacite} lit${t.capacite > 1 ? 's' : ''}${t.montant ? ` — ${montant(t.montant)}` : ''}` }));
 
 function LigneConfiguration({
     index,
@@ -901,7 +885,7 @@ function LigneConfiguration({
     );
 }
 
-/** Occupation, lits, confort et PMR : communs à la création en lot et unitaire. */
+/** Occupation, confort et PMR : communs à la création en lot et unitaire. */
 function ChampsCommuns({
     base,
     control,
@@ -910,10 +894,10 @@ function ChampsCommuns({
 }: {
     base: `lignes.${number}` | 'unitaire';
     control: FormControl;
-    erreur?: { typeOccupation?: { message?: string }; nb_lits?: { message?: string } };
+    erreur?: { typeOccupation?: { message?: string } };
     typesOccupation: Option[];
 }) {
-    const champ = <K extends 'typeOccupation' | 'nb_lits' | 'confort' | 'pmr'>(nom: K) => `${base}.${nom}` as FieldPath<FormInput>;
+    const champ = <K extends 'typeOccupation' | 'confort' | 'pmr'>(nom: K) => `${base}.${nom}` as FieldPath<FormInput>;
 
     return (
         <>
@@ -930,15 +914,6 @@ function ChampsCommuns({
                             options={typesOccupation.map((t) => ({ value: t.id, label: t.name }))}
                             invalid={!!erreur?.typeOccupation}
                         />
-                    )}
-                />
-            </Field>
-            <Field id={champ('nb_lits')} label="Lits par chambre" required error={erreur?.nb_lits?.message}>
-                <Controller
-                    control={control}
-                    name={champ('nb_lits')}
-                    render={({ field }) => (
-                        <Counter id={champ('nb_lits')} label="lits par chambre" value={String(field.value ?? '')} onChange={field.onChange} onBlur={field.onBlur} min={1} max={3} invalid={!!erreur?.nb_lits} />
                     )}
                 />
             </Field>
@@ -1001,11 +976,7 @@ function ChambreUnitaire({
                     <SelectChamp
                         id="unitaire.type_chambre_code"
                         value={type}
-                        onChange={(id) => {
-                            setValue('unitaire.type_chambre_code', id, { shouldValidate: true });
-                            const capacite = typesChambre.find((t) => t.id === id)?.capacite ?? 1;
-                            setValue('unitaire.nb_lits', String(Math.min(3, Math.max(1, capacite))), { shouldValidate: true });
-                        }}
+                        onChange={(id) => setValue('unitaire.type_chambre_code', id, { shouldValidate: true })}
                         placeholder="Sélectionnez un type"
                         options={optionsTypes(typesChambre)}
                         invalid={!!erreur?.type_chambre_code}

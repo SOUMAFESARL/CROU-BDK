@@ -52,7 +52,7 @@ class HebergementParametragePagesTest extends TestCase
         });
         Schema::create('type_chambre', function (Blueprint $t) {
             $t->string('id_type_chambre')->primary(); $t->string('name'); $t->text('description')->nullable(); $t->double('montant')->default(0);
-            $t->integer('caution')->default(0); $t->integer('avance')->default(0); $t->integer('superficie')->default(0); $t->text('equipement')->nullable(); $t->timestamps();
+            $t->integer('caution')->default(0); $t->integer('avance')->default(0); $t->integer('superficie')->default(0); $t->unsignedTinyInteger('nb_lits')->default(1); $t->text('equipement')->nullable(); $t->timestamps();
         });
         Schema::create('type_equipement', function (Blueprint $t) {
             $t->string('id_type_equipement')->primary(); $t->string('name'); $t->text('description')->nullable(); $t->decimal('cout_moyen')->default(0);
@@ -197,11 +197,15 @@ class HebergementParametragePagesTest extends TestCase
 
         // Envoi identique à celui de la page React (equipement[Nom]=Nom).
         $this->put(route(self::BASE.'type-chambre.update', 'double'), [
-            'name' => 'Double', 'description' => 'Deux lits', 'montant' => 7000,
+            'name' => 'Double', 'description' => 'Deux lits', 'montant' => 7000, 'nb_lits' => 2,
             'equipement' => ['Matelas' => 'Matelas', 'WC' => 'WC'],
         ])->assertSessionHasNoErrors()->assertRedirect();
         $type = DB::table('type_chambre')->first();
         $this->assertEquals(7000, $type->montant);
+        $this->assertEquals(2, $type->nb_lits);
+        foreach ([null, 0, 4] as $lits) {
+            $this->put(route(self::BASE.'type-chambre.update', 'double'), ['name' => 'Double', 'nb_lits' => $lits])->assertSessionHasErrors('nb_lits');
+        }
         $this->assertSame(['Matelas' => 'Matelas', 'WC' => 'WC'], json_decode($type->equipement, true));
     }
 

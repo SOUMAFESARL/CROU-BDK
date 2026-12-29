@@ -25,6 +25,13 @@ class TypeChambreController extends Controller
      */
     public const EQUIPEMENTS = ['Chaise', 'Table', 'Courant', 'Eau', 'Cuisine', 'Placard', 'Matelas', 'Prise', 'Douche', 'WC', 'Climatiseur', 'Ventilateur'];
 
+    private const MESSAGES_LITS = [
+        'nb_lits.required' => 'Renseignez le nombre de lits.',
+        'nb_lits.integer' => 'Le nombre de lits doit être un nombre entier.',
+        'nb_lits.min' => 'Le nombre de lits doit être compris entre 1 et 3.',
+        'nb_lits.max' => 'Le nombre de lits doit être compris entre 1 et 3.',
+    ];
+
     /**
      * Types de chambre (onglet « Types de chambre ») et équipements de base proposés dans leur formulaire
      * (onglet « Équipements de base », `?onglet=equipements`).
@@ -45,6 +52,7 @@ class TypeChambreController extends Controller
                 'description' => $type->description === '—' ? null : $type->description,
                 'superficie' => $type->superficie !== null ? (int) $type->superficie : null,
                 'montant' => (int) $type->montant,
+                'nb_lits' => $type->nombreLits(),
                 // Caution et avance ne dépendent plus du type de chambre mais du type de demande :
                 // elles se paramètrent dans les critères de la campagne (admission, réadmission).
                 // Stocké en JSON {"Chaise":"Chaise", …} : seules les clés cochées comptent.
@@ -92,8 +100,9 @@ class TypeChambreController extends Controller
             'description' => 'nullable|string',
             'montant' => 'nullable|integer',
             'superficie' => 'nullable|integer',
+            'nb_lits' => 'required|integer|min:1|max:3',
             'equipement' => 'sometimes|array',
-        ]);
+        ], self::MESSAGES_LITS);
 
         if(isset($validated['equipement'])){
             $validated['equipement'] = json_encode($validated['equipement']);
@@ -116,8 +125,9 @@ class TypeChambreController extends Controller
             'description' => 'nullable|string',
             'montant' => 'nullable|integer',
             'superficie' => 'nullable|integer',
+            'nb_lits' => 'required|integer|min:1|max:3',
             'equipement' => 'sometimes|array',
-        ]);
+        ], self::MESSAGES_LITS);
 
         if(isset($validated['equipement'])){
             $validated['equipement'] = json_encode($validated['equipement']);

@@ -34,11 +34,23 @@ class TypeChambre extends Model
             throw new \Exception("Type de chambre non trouvé avec l'ID: {$id}");
         }
 
-        return match($type->name) {
-            'Individuelle' => 1,
-            'Double' => 2,
-            'Triple' => 3,
-            default => 1 // valeur par défaut
+        return $type->nombreLits();
+    }
+
+    /** Nombre de lits (donc de places) des chambres de ce type ; repli sur le nom tant que la colonne `nb_lits` manque. */
+    public function nombreLits(): int
+    {
+        return (int) $this->nb_lits ?: self::litsSelonNom($this->name);
+    }
+
+    public static function litsSelonNom(?string $nom): int
+    {
+        $nom = Str::lower((string) $nom);
+
+        return match (true) {
+            str_contains($nom, 'triple') => 3,
+            str_contains($nom, 'double') => 2,
+            default => 1,
         };
     }
 

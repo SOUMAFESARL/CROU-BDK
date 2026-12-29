@@ -9,17 +9,16 @@ import {
     KeyRound,
     LayoutGrid,
     Package,
-    Search,
     Settings2,
     Users,
     Wallet,
     ShieldCheck,
-    X,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { AdminLayout } from '@/components/layout/admin-layout';
 import { ICON } from '@/components/layout/app-sidebar';
+import { ModuleSearch } from '@/components/layout/module-search';
 import { DISPOSITIONS, DISPOSITIONS_VIE_CITE, KpiGroupes, type Disposition } from '@/components/reporting/kpi-groupes';
 import { ListeChambres, type ChambresProps } from '@/components/reporting/liste-chambres';
 import { ListeDemandes, type DemandesProps } from '@/components/reporting/liste-demandes';
@@ -270,9 +269,16 @@ function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
 
     return (
         <section aria-label="Modules de statistiques" className="flex flex-col gap-3">
-            <RechercheModules value={recherche} onChange={setRecherche} premier={visibles[0]?.href} />
+            <ModuleSearch
+                titre="Choisissez un module à consulter"
+                value={recherche}
+                onChange={setRecherche}
+                onOuvrirPremier={visibles[0] ? () => router.visit(visibles[0].href) : undefined}
+                label="Rechercher un module de statistiques"
+                placeholder="Rechercher un module (parc immobilier, loyers, départs…)"
+            />
             {terme && (
-                <p role="status" className="text-center text-sm text-muted">
+                <p role="status" className="text-sm text-muted">
                     {visibles.length} module{visibles.length > 1 ? 's' : ''} trouvé{visibles.length > 1 ? 's' : ''}
                 </p>
             )}
@@ -308,73 +314,6 @@ function Annuaire({ modules }: Pick<ReportingProps, 'modules'>) {
                 })}
             </div>
         </section>
-    );
-}
-
-/**
- * Barre de recherche rapide des modules : filtre à la saisie, « / » place le curseur dans la barre,
- * Entrée ouvre le premier module trouvé, Échap vide la recherche.
- */
-function RechercheModules({ value, onChange, premier }: { value: string; onChange: (value: string) => void; premier?: string }) {
-    const champ = useRef<HTMLInputElement>(null);
-
-    useEffect(() => {
-        const raccourci = (event: KeyboardEvent) => {
-            const cible = event.target as HTMLElement | null;
-            const saisie = cible?.closest('input, textarea, select, [contenteditable="true"]');
-            if (event.key === '/' && !saisie && !event.ctrlKey && !event.metaKey && !event.altKey) {
-                event.preventDefault();
-                champ.current?.focus();
-            }
-        };
-        window.addEventListener('keydown', raccourci);
-        return () => window.removeEventListener('keydown', raccourci);
-    }, []);
-
-    return (
-        <div role="search" className="relative mx-auto w-full max-w-2xl print:hidden">
-            <label htmlFor="module-search" className="sr-only">
-                Rechercher un module de statistiques
-            </label>
-            <Search {...ICON} className="pointer-events-none absolute top-1/2 left-5 -translate-y-1/2 text-[#54595F]" />
-            <input
-                ref={champ}
-                id="module-search"
-                type="search"
-                autoComplete="off"
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                onKeyDown={(event) => {
-                    if (event.key === 'Enter' && value.trim() && premier) {
-                        event.preventDefault();
-                        router.visit(premier);
-                    }
-                    if (event.key === 'Escape' && value) {
-                        event.preventDefault();
-                        onChange('');
-                    }
-                }}
-                placeholder="Rechercher un module (parc immobilier, finances, départs…)"
-                className="h-14 w-full rounded-brand border border-gray-200 bg-white pr-24 pl-14 text-base text-gray-900 shadow-sm transition-colors outline-none placeholder:text-sm placeholder:text-gray-400 hover:border-gray-300 focus:border-primary focus:ring-2 focus:ring-secondary/40 [&::-webkit-search-cancel-button]:hidden"
-            />
-            <div className="absolute top-1/2 right-4 flex -translate-y-1/2 items-center gap-2">
-                {value ? (
-                    <button
-                        type="button"
-                        onClick={() => {
-                            onChange('');
-                            champ.current?.focus();
-                        }}
-                        className="grid size-8 place-items-center rounded-brand text-[#54595F] hover:bg-[#F8F8F8] focus-visible:ring-2 focus-visible:ring-secondary focus-visible:outline-none"
-                        aria-label="Effacer la recherche"
-                    >
-                        <X {...ICON} />
-                    </button>
-                ) : (
-                    <kbd className="hidden rounded-sm border border-gray-200 bg-[#F8F8F8] px-2 py-0.5 text-xs text-[#54595F] sm:inline">/</kbd>
-                )}
-            </div>
-        </div>
     );
 }
 

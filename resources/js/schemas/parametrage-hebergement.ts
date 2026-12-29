@@ -50,6 +50,8 @@ export const typeChambreSchema = z.object({
     name: z.string().trim().min(1, 'Renseignez le nom du type.').max(100, 'Le nom ne doit pas dépasser 100 caractères.'),
     description,
     superficie: nombreSaisi('la superficie', { requis: false, max: 1000 }),
+    // Repris par toutes les chambres créées avec ce type.
+    nb_lits: nombreSaisi('le nombre de lits', { min: 1, max: 3 }),
     montant: nombreSaisi('le loyer mensuel', { max: 10_000_000 }),
     // Caution et avance : paramétrées par volet dans les critères de la campagne (admission, réadmission).
     // Une liste vide n'est pas envoyée par le formulaire : elle ne viderait pas les équipements enregistrés.

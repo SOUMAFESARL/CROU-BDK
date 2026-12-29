@@ -1588,7 +1588,6 @@ class ParcImmobilierController extends Controller
                 'niveau_confort' => 'nullable|string|max:250',
                 'typeOccupation' => 'nullable|string|max:250',
                 'pmr' => 'nullable|boolean',
-                'nb_lits' =>'nullable|integer',
             ]);
 
             $chambre = Chambre::where('id_chambre', $validated['code'])->first();
@@ -1623,7 +1622,7 @@ class ParcImmobilierController extends Controller
                 'pmr' => $validated['pmr'] ?? false,
                 'capacite_max' => $capaciteChambre,
                 'prix' => $montantChambre,
-                'nb_lits'  => $validated['nb_lits'],
+                'nb_lits'  => $capaciteChambre,
                 'type_occupation_id'        => $validated['typeOccupation'],
                 'type_occupation_id' =>$this->typeOccupation($validated['typeOccupation'], $chambre->batiment_id),
                 'avance' => $avanceChambre,
@@ -1673,7 +1672,6 @@ class ParcImmobilierController extends Controller
                 'niveau_confort' => 'nullable|string|max:250',
                 'pmr' => 'nullable|boolean',
 
-                'nb_lits' =>'nullable|integer',
             ]);
 
             $chambre = Chambre::where('id_chambre', $validated['code'])->first();
@@ -1707,7 +1705,7 @@ class ParcImmobilierController extends Controller
                 'pmr' => $validated['pmr'] ?? false,
                 'capacite_max' => $capaciteChambre,
                 'prix' => $montantChambre,
-                'nb_lits'  => $validated['nb_lits'],
+                'nb_lits'  => $capaciteChambre,
                 'avance' => $avanceChambre,
                 'caution' => $cautionChambre,
                 'equipements' => $equipementChambre,
@@ -1751,7 +1749,6 @@ class ParcImmobilierController extends Controller
             'configurations.*.type_chambre_code' => 'required|exists:type_chambre,id_type_chambre',
             'configurations.*.quantity'          => 'required|integer|min:1',
             'configurations.*.pmr'               => 'nullable|in:0,1',
-            'configurations.*.nb_lits'           => 'nullable|integer|min:1|max:3',
             'configurations.*.prefix'            => 'nullable|string|max:20',
             'configurations.*.confort'           => 'nullable|string|max:20',
             'configurations.*.typeOccupation'    => 'nullable|string|max:150',
@@ -1791,7 +1788,6 @@ class ParcImmobilierController extends Controller
             $quantity        = (int) $config['quantity'];
             $prefix          = $config['prefix'] ?? '';
             $pmr             = isset($config['pmr']) ? (bool)$config['pmr'] : false;
-            $nbLits          = (int) ($config['nb_lits'] ?? 1);
             $typeOccupation  = $config['typeOccupation'] ?? '';
             $confort         = $config['confort'] ?? 'standard';
 
@@ -1864,7 +1860,7 @@ class ParcImmobilierController extends Controller
                     'type_occupation_id' => $this->typeOccupation($typeOccupation, $chambre->batiment_id),
                     'capacite_max'       => $capacite,
                     'prix'               => $montant,
-                    'nb_lits'            => $nbLits,
+                    'nb_lits'            => $capacite,
                     'avance'             => $avance,
                     'caution'            => $caution,
                     'equipements'        => $equipement,
@@ -1995,7 +1991,6 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
                 'niveau_confort' => 'nullable|string|max:250',
                 'typeOccupation' => 'nullable|string|max:250',
                 'pmr' => 'nullable|boolean',
-                'nb_lits' => 'nullable|integer',
                 'etat' => 'sometimes|required|in:disponible,occupee,reservee,maintenance,hors_service,fermee',
             ]);
 
@@ -2015,12 +2010,17 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
                 ], 422);
             }
 
+            // Le nombre de lits (et de places) est celui du type de chambre.
+            $lits = TypeChambre::capaciteChambre($validated['type_chambre_code']);
+            $capaciteModifiee = (int) $chambre->capacite_max !== $lits;
+
             $updateData = [
                 'numero_chambre' => $validated['numero_chambre'],
                 'type_chambre_id' => $validated['type_chambre_code'],
                 'niveau_confort' => $validated['niveau_confort'] ?? $chambre->niveau_confort,
                 'pmr' => $validated['pmr'] ?? $chambre->pmr,
-                'nb_lits' => $validated['nb_lits'] ?? $chambre->nb_lits,
+                'nb_lits' => $lits,
+                'capacite_max' => $lits,
                 'updated_by' => getInfoAdmin()->users->id_user ?? null,
             ];
 
@@ -2034,6 +2034,9 @@ private function formaterNumeroChambre(string $prefix, int $suffixe): string
 
             $chambre = app(ChambreEtatService::class)
                 ->modifier($chambre->getKey(), $updateData);
+            if ($capaciteModifiee) {
+                $chambre->actualiserOccupation();
+            }
 
             return response()->json([
                 'success' => true,

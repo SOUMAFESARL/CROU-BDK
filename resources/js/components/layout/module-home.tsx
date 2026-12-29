@@ -26,6 +26,7 @@ const COULEURS = {
 /**
  * Page d'accueil d'une rubrique : une carte par module accessible, dans l'ordre du menu.
  * Avec `recherche`, une barre filtre les modules sur leur libellé et leur description (sans accents ni casse).
+ * `recherche.titre`, affiché à gauche de la barre, précise l'action des cartes.
  */
 export function ModuleHome({
     title,
@@ -34,7 +35,7 @@ export function ModuleHome({
 }: {
     title: string;
     modules: ModuleLink[];
-    recherche?: { placeholder: string };
+    recherche?: { titre: string; placeholder: string };
 }) {
     const [saisie, setSaisie] = useState('');
     const terme = recherche ? sansAccents(saisie.trim()) : '';
@@ -49,6 +50,7 @@ export function ModuleHome({
                 <div className="flex flex-col gap-3">
                     {recherche && (
                         <ModuleSearch
+                            titre={recherche.titre}
                             value={saisie}
                             onChange={setSaisie}
                             // Liens classiques : une partie des modules est encore servie en Blade.
@@ -58,7 +60,7 @@ export function ModuleHome({
                         />
                     )}
                     {terme && (
-                        <p role="status" className="text-center text-sm text-muted">
+                        <p role="status" className="text-sm text-muted">
                             {visibles.length} module{visibles.length > 1 ? 's' : ''} trouvé{visibles.length > 1 ? 's' : ''}
                         </p>
                     )}

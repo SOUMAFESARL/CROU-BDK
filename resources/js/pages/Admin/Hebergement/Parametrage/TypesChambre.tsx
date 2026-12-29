@@ -35,6 +35,7 @@ type TypeChambre = {
     description: string | null;
     superficie: number | null;
     montant: number;
+    nb_lits: number;
     equipements: string[];
     chambres: number;
     urls: { update: string | null; destroy: string | null };
@@ -95,6 +96,7 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
             ),
         },
         { key: 'montant', header: 'Loyer mensuel', className: 'whitespace-nowrap tabular-nums', cell: (t) => fcfa(t.montant) },
+        { key: 'nb_lits', header: 'Lits par chambre', className: 'whitespace-nowrap tabular-nums', cell: (t) => nombre(t.nb_lits) },
         { key: 'superficie', header: 'Superficie', className: 'whitespace-nowrap', cell: (t) => (t.superficie ? `${nombre(t.superficie)} m²` : <span className="text-gray-400">—</span>) },
         {
             key: 'equipements',
@@ -239,7 +241,7 @@ export default function TypesChambre({ types, stats, equipementsDisponibles, cat
 }
 
 const ETAPES = ['Identification', 'Loyer', 'Équipements', 'Vérification'];
-const CHAMPS: Path<TypeChambreValeurs>[][] = [['name', 'description', 'superficie'], ['montant'], ['equipements'], []];
+const CHAMPS: Path<TypeChambreValeurs>[][] = [['name', 'nb_lits', 'description', 'superficie'], ['montant'], ['equipements'], []];
 
 /** Cases d'équipements regroupées par catégorie. */
 function groupesEquipements(liste: string[], categories: Record<string, string | null>): { categorie: string; equipements: string[] }[] {
@@ -283,6 +285,7 @@ function Formulaire({
             name: type?.name ?? '',
             description: type?.description ?? '',
             superficie: type?.superficie ? String(type.superficie) : '',
+            nb_lits: type ? String(type.nb_lits) : '',
             montant: type ? String(type.montant) : '',
             // Seuls les équipements de la liste proposée sont repris (les anciens hors liste sont écartés pour l'instant).
             equipements: (type?.equipements ?? []).filter((e) => disponibles.includes(e)),
@@ -294,6 +297,7 @@ function Formulaire({
     // Le bouton d'enregistrement reste grisé tant qu'un champ obligatoire est vide.
     const manquants = {
         name: !v.name.trim(),
+        nb_lits: !v.nb_lits.trim(),
         montant: !v.montant.trim(),
         equipements: v.equipements.length === 0,
     };
@@ -308,6 +312,7 @@ function Formulaire({
                 name: valeurs.name.trim(),
                 description: valeurs.description.trim(),
                 superficie: enNombre(valeurs.superficie),
+                nb_lits: enNombre(valeurs.nb_lits),
                 montant: enNombre(valeurs.montant),
                 // Même forme que l'ancien formulaire : equipement[Chaise]=Chaise.
                 equipement: Object.fromEntries(valeurs.equipements.map((e) => [e, e])),
@@ -353,6 +358,15 @@ function Formulaire({
                     <>
                         <Field id="tc-name" label="Nom du type" required error={errors.name?.message}>
                             <Input id="tc-name" maxLength={100} placeholder="Ex. Individuelle, Double…" invalid={!!errors.name} autoFocus {...register('name')} />
+                        </Field>
+                        <Field
+                            id="tc-lits"
+                            label="Nombre de lits par chambre"
+                            required
+                            error={errors.nb_lits?.message}
+                            hint={type && type.chambres > 0 ? 'De 1 à 3. Les chambres déjà créées gardent leurs lits jusqu’à leur prochaine modification.' : 'De 1 à 3. Repris par chaque chambre créée avec ce type.'}
+                        >
+                            <Input id="tc-lits" inputMode="numeric" maxLength={1} placeholder="Ex. 2" invalid={!!errors.nb_lits} {...register('nb_lits')} />
                         </Field>
                         <Field id="tc-description" label="Description" error={errors.description?.message}>
                             <Textarea id="tc-description" rows={3} maxLength={2000} placeholder="Ex. Pour deux personnes, deux lits" invalid={!!errors.description} {...register('description')} />
@@ -450,6 +464,7 @@ function Formulaire({
                     <Recap
                         lignes={[
                             { label: 'Nom', valeur: manquants.name ? aRenseigner : <span className="font-medium">{v.name.trim()}</span> },
+                            { label: 'Lits par chambre', valeur: manquants.nb_lits ? aRenseigner : <span className="font-medium">{v.nb_lits}</span> },
                             { label: 'Description', valeur: v.description.trim() || <span className="text-muted">Aucune</span> },
                             { label: 'Superficie', valeur: v.superficie ? `${nombre(enNombre(v.superficie))} m²` : <span className="text-muted">Non renseignée</span> },
                             { label: 'Loyer mensuel', valeur: manquants.montant ? aRenseigner : <span className="font-medium">{fcfa(enNombre(v.montant) ?? 0)}</span> },

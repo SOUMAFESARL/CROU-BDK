@@ -21,7 +21,6 @@ const schema = z.object({
     type_chambre_code: z.string().min(1, 'Choisissez un type de chambre.'),
     niveau_confort: z.enum(['standard', 'eleve']),
     pmr: z.enum(['0', '1']),
-    nb_lits: z.coerce.number({ error: 'Indiquez un nombre.' }).int('Nombre entier attendu.').min(1, 'Au moins 1 lit.').max(20, '20 lits au maximum.'),
     etat: z.enum(ETATS_CHAMBRE).optional(),
 });
 
@@ -29,7 +28,7 @@ type FormInput = z.input<typeof schema>;
 type FormOutput = z.output<typeof schema>;
 
 /** Champs utiles à la modification (une `ChambreItem` du parc convient, comme une chambre du formulaire d'ajout). */
-export type ChambreModifiable = Pick<ChambreItem, 'id' | 'name' | 'type_chambre_id' | 'niveau_confort' | 'pmr' | 'nb_lits'> & {
+export type ChambreModifiable = Pick<ChambreItem, 'id' | 'name' | 'type_chambre_id' | 'niveau_confort' | 'pmr'> & {
     /** Statut actuel ; absent, le champ « Statut » n'est pas proposé. */
     etat?: EtatChambre | null;
 };
@@ -62,7 +61,6 @@ export function ChambreDialog({ chambre, onClose, url, typesChambre, onSaved }: 
                 type_chambre_code: chambre.type_chambre_id,
                 niveau_confort: chambre.niveau_confort === 'eleve' ? 'eleve' : 'standard',
                 pmr: chambre.pmr ? '1' : '0',
-                nb_lits: chambre.nb_lits || 1,
                 etat: chambre.etat && ETATS[chambre.etat] ? chambre.etat : undefined,
             });
         }
@@ -88,7 +86,7 @@ export function ChambreDialog({ chambre, onClose, url, typesChambre, onSaved }: 
                 <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex min-h-0 flex-col">
                     <DialogHeader>
                         <DialogTitle>Modifier la chambre {chambre?.name}</DialogTitle>
-                        <DialogDescription>Numéro de porte, type, confort, accessibilité, nombre de lits et statut.</DialogDescription>
+                        <DialogDescription>Numéro de porte, type, confort, accessibilité et statut. Le nombre de lits est celui du type de chambre.</DialogDescription>
                     </DialogHeader>
                     <DialogBody className="space-y-5">
                         {serverError && (
@@ -154,9 +152,6 @@ export function ChambreDialog({ chambre, onClose, url, typesChambre, onSaved }: 
                                         </Select>
                                     )}
                                 />
-                            </Field>
-                            <Field id="nb_lits" label="Nombre de lits" required error={errors.nb_lits?.message}>
-                                <Input id="nb_lits" type="number" min={1} max={20} inputMode="numeric" invalid={!!errors.nb_lits} {...register('nb_lits')} />
                             </Field>
                             {chambre?.etat && ETATS[chambre.etat] && (
                                 <Field id="etat" label="Statut" error={errors.etat?.message}>

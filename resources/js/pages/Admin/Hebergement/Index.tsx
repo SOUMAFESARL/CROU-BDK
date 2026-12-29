@@ -6,7 +6,10 @@ export default function HebergementIndex({ modules }: { modules: ModuleLink[] })
         <ModuleHome
             title="Gestion Hébergement"
             modules={modules}
-            recherche={{ placeholder: 'Rechercher un module (parc immobilier, campagnes, paiements…)' }}
+            recherche={{
+                titre: 'Choisissez un module à ouvrir',
+                placeholder: 'Rechercher un module (parc immobilier, campagnes, paiements…)',
+            }}
         />
     );
 }

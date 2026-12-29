@@ -331,16 +331,6 @@ function RoleEditor({ role, roles, tree, onDeleted }: { role: RoleRow; roles: Ro
                     </div>
                 </div>
 
-                {role.isSuperAdmin && (
-                    <p className="flex items-start gap-3 rounded-brand border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                        <Crown {...ICON} className="mt-0.5 shrink-0 text-amber-700" aria-hidden />
-                        <span>
-                            <span className="block font-medium">Super-administrateur</span>
-                            Ce rôle possède automatiquement tous les droits actuels et futurs.
-                        </span>
-                    </p>
-                )}
-
                 <PermissionEditor tree={tree} selected={selected} onChange={setSelected} disabled={readOnly || role.isSuperAdmin} />
             </div>
 

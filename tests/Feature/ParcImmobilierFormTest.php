@@ -152,6 +152,56 @@ class ParcImmobilierFormTest extends TestCase
         $this->assertNotNull($props['urls']['massCreate']);
     }
 
+    public function test_nombre_de_lits_vient_du_type_de_chambre(): void
+    {
+        DB::table('type_chambre')->insert([
+            ['id_type_chambre' => 'cd', 'name' => 'Chambre double', 'montant' => 6000],
+            ['id_type_chambre' => 'std', 'name' => 'Standard', 'montant' => 6000],
+        ]);
+        (require database_path('migrations/2026_12_29_000002_add_nb_lits_to_type_chambre.php'))->up();
+        $this->assertEquals(['ind' => 1, 'dbl' => 2, 'cd' => 2, 'std' => 1], DB::table('type_chambre')->pluck('nb_lits', 'id_type_chambre')->all());
+        DB::table('type_chambre')->where('id_type_chambre', 'std')->update(['nb_lits' => 2]);
+        Schema::table('type_chambre', function (Blueprint $t) {
+            $t->integer('caution')->default(0); $t->integer('avance')->default(0); $t->integer('superficie')->default(0);
+        });
+        Schema::table('chambre', function (Blueprint $t) {
+            foreach (['niveau_confort', 'equipements', 'updated_by'] as $colonne) {
+                $t->string($colonne)->nullable();
+            }
+            foreach (['superficie', 'pmr', 'prix', 'nb_lits', 'avance', 'caution'] as $colonne) {
+                $t->integer($colonne)->default(0);
+            }
+        });
+        if (! Schema::hasTable('lits')) {
+            Schema::create('lits', function (Blueprint $t) {
+                $t->id(); $t->string('chambre_id'); $t->integer('numero'); $t->timestamps(); $t->unique(['chambre_id', 'numero']);
+            });
+        }
+        foreach (['date_assignation', 'lit_id'] as $colonne) {
+            if (! Schema::hasColumn('assignation_chambres', $colonne)) {
+                Schema::table('assignation_chambres', fn (Blueprint $t) => $t->string($colonne)->nullable());
+            }
+        }
+        DB::table('chambre')->insert(['id_chambre' => 'n1', 'batiment_id' => 'b1', 'cite_id' => 'cH', 'niveau_aile_code' => 'N1']);
+        $controleur = app(ParcImmobilierController::class);
+
+        // La valeur envoyée par un ancien formulaire est ignorée.
+        $reponse = $controleur->massCreateChambres($this->requete('PUT', [
+            'niveau_code' => 'N1', 'batiment_code' => 'b1',
+            'configurations' => [['type_chambre_code' => 'std', 'quantity' => 1, 'typeOccupation' => 'th', 'nb_lits' => 1]],
+        ]));
+        $this->assertSame(200, $reponse->getStatusCode(), $reponse->getContent());
+        $chambre = DB::table('chambre')->where('id_chambre', 'n1')->first();
+        $this->assertEquals([2, 2], [$chambre->nb_lits, $chambre->capacite_max]);
+        $this->assertSame(2, DB::table('lits')->where('chambre_id', 'n1')->count());
+
+        // Changer le type d'une chambre change son nombre de lits.
+        $reponse = $controleur->updateChambre($this->requete('PUT', ['code' => 'n1', 'numero_chambre' => '1', 'type_chambre_code' => 'ind']));
+        $this->assertSame(200, $reponse->getStatusCode(), $reponse->getContent());
+        $chambre = DB::table('chambre')->where('id_chambre', 'n1')->first();
+        $this->assertEquals([1, 1], [$chambre->nb_lits, $chambre->capacite_max]);
+    }
+
     public function test_cite_refusee_sans_les_champs_obligatoires(): void
     {
         try {
