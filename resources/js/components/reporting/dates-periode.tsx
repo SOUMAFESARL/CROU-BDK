@@ -7,6 +7,9 @@ export const cleJour = (date: Date) => `${date.getFullYear()}-${deux(date.getMon
 /** Dates au format `aaaa-mm-jj`, bornes comprises. */
 export type Dates = { debut: string; fin: string };
 
+/** Repère d'une période personnalisée (`PeriodeAffichee::CUSTOM_PERIOD`) : `2026-12-05_2026-12-28`. */
+export const repereDates = ({ debut, fin }: Dates) => `${debut}_${fin}`;
+
 /** Dates proposées à l'ouverture d'une période personnalisée : du 1er du mois à aujourd'hui. */
 export function datesParDefaut(): Dates {
     const jour = new Date();

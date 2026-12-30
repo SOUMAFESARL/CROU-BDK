@@ -23,13 +23,11 @@ class dashboardController extends Controller
         $user = \Illuminate\Support\Facades\Auth::guard('admin')->user();
         abort_unless($user, 401);
         $dashboardAccess = $access->forUser($user);
-        $period = $request->string('periode')->toString();
-        $period = array_key_exists($period, self::PERIODS) ? $period : self::DEFAULT_PERIOD;
+        [$period, $start, $end, $reference] = $this->resolvePeriod($request->string('periode')->toString(), $request->string('repere')->toString());
         // Années de campagne proposées : lues seulement pour ce type de période et si un indicateur est visible.
         $campaignYears = $period === 'campaign' && collect($dashboardAccess)->contains(true)
             ? $this->safeQuery(fn () => $this->campaignYears(), [])
             : [];
-        [$period, $start, $end, $reference] = $this->resolvePeriod($period, $request->string('repere')->toString());
         $safe = fn (callable $query, mixed $fallback = 0) => $this->safeQuery($query, $fallback);
 
         // Toutes les cartes suivent la période : ce qui a été enregistré pendant, ou la situation à sa fin (résidents, occupation).
@@ -80,10 +78,11 @@ class dashboardController extends Controller
         return Inertia::render('Admin/Dashboard/Index', [
             'access' => $dashboardAccess,
             'period' => $period,
-            // Canevas choisi dans le type de période (semaine du…, mois, trimestre, année) et liste des canevas proposés.
+            // Canevas choisi dans le type de période (semaine du…, mois, trimestre, année, ou les deux dates d'une période
+            // personnalisée) et liste des canevas proposés.
             'reference' => $reference,
             'references' => $this->periodReferences($period, $campaignYears),
-            'periodLabel' => $period === 'today'
+            'periodLabel' => $start->isSameDay($end)
                 ? $start->copy()->locale('fr')->translatedFormat('l d F Y')
                 : $start->copy()->locale('fr')->translatedFormat('d M Y').' — '.$end->copy()->locale('fr')->translatedFormat('d M Y'),
             'stats' => [
@@ -113,10 +112,6 @@ class dashboardController extends Controller
     }
 
     /** Périodes du tableau de bord : voir App\Support\PeriodeAffichee (logique partagée avec le reporting). */
-    private const PERIODS = \App\Support\PeriodeAffichee::PERIODS;
-
-    private const DEFAULT_PERIOD = \App\Support\PeriodeAffichee::DEFAULT_PERIOD;
-
     private function periodes(): \App\Support\PeriodeAffichee
     {
         return app(\App\Support\PeriodeAffichee::class);
@@ -139,13 +134,14 @@ class dashboardController extends Controller
 
     private function buildTrend(Collection $requests, Collection $payments, Carbon $start, Carbon $end, string $period): array
     {
-        // Aujourd'hui : par heure ; semaine et mois : par jour ; trimestre et année : par mois.
-        [$format, $label, $step] = match ($period) {
-            'today' => ['Y-m-d H', 'H\h', 'addHour'],
-            'week', 'month' => ['Y-m-d', 'd M', 'addDay'],
-            default => ['Y-m', 'M Y', 'addMonth'],
+        // Aujourd'hui : par heure ; semaine et mois : par jour ; trimestre et année : par mois ; dates choisies : selon leur étendue.
+        [$format, $label, $step, $first] = match ($period) {
+            'today' => ['Y-m-d H', 'H\h', 'addHour', $start->copy()],
+            'week', 'month' => ['Y-m-d', 'd M', 'addDay', $start->copy()],
+            \App\Support\PeriodeAffichee::CUSTOM_PERIOD => $this->periodes()->decoupage($start, $end),
+            default => ['Y-m', 'M Y', 'addMonth', $start->copy()],
         };
-        $cursor = $start->copy()->locale('fr');
+        $cursor = $first->locale('fr');
         $labels = $requestValues = $paymentValues = [];
 
         while ($cursor->lte($end)) {

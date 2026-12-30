@@ -220,6 +220,53 @@ class RoleDashboardTest extends TestCase
         \Carbon\Carbon::setTestNow();
     }
 
+    public function test_dashboard_accepts_a_custom_period(): void
+    {
+        $this->travelTo('2026-12-21 10:30:00');
+        $controller = app(\App\Http\Controllers\admin\Dashboard\dashboardController::class);
+        $resolve = function (string $reference) use ($controller) {
+            [$period, $start, $end, $key] = (new \ReflectionMethod($controller, 'resolvePeriod'))->invoke($controller, 'custom', $reference);
+
+            return [$period, (string) $start, (string) $end, $key];
+        };
+
+        // Deux dates libres, bornes comprises ; fin future : bornée à aujourd'hui.
+        $this->assertSame(['custom', '2026-11-15 00:00:00', '2026-12-10 23:59:59', '2026-11-15_2026-12-10'], $resolve('2026-11-15_2026-12-10'));
+        $this->assertSame(['custom', '2026-12-05 00:00:00', '2026-12-21 23:59:59', '2026-12-05_2026-12-21'], $resolve('2026-12-05_2027-01-31'));
+        // Dates absentes, invalides, inversées, futures ou trop anciennes : année de campagne en cours.
+        foreach (['', '2026-12-05', '2026-02-30_2026-03-05', '2026-12-10_2026-12-05', '2027-01-01_2027-01-31', '0001-01-01_2026-12-10'] as $reference) {
+            $this->assertSame(['campaign', '2026-2027'], [$resolve($reference)[0], $resolve($reference)[3]], $reference);
+        }
+
+        // La page reçoit la période et ses dates, sans canevas proposés.
+        $this->actingAs(new User(['id_user' => 'test']), 'admin');
+        $request = \Illuminate\Http\Request::create('/dashboard', 'GET', ['periode' => 'custom', 'repere' => '2026-11-15_2026-12-10']);
+        $request->headers->set('X-Inertia', 'true');
+        $props = app()->call([$controller, 'index'], ['request' => $request])->toResponse($request)->getData(true)['props'];
+        $this->assertSame(['custom', '2026-11-15_2026-12-10', []], [$props['period'], $props['reference'], $props['references']]);
+        $this->assertSame('15 nov. 2026 — 10 déc. 2026', $props['periodLabel']);
+    }
+
+    public function test_custom_period_curves_follow_its_length(): void
+    {
+        $controller = app(\App\Http\Controllers\admin\Dashboard\dashboardController::class);
+        $courbe = function (string $debut, string $fin) use ($controller) {
+            $paiements = collect(['2026-11-20', '2027-01-08'])->map(fn ($date) => (object) ['montant' => 1000, 'date_paiement' => \Carbon\Carbon::parse($date)]);
+
+            return (new \ReflectionMethod($controller, 'buildTrend'))->invoke($controller, collect(), $paiements,
+                \Carbon\Carbon::parse($debut), \Carbon\Carbon::parse($fin)->endOfDay(), 'custom');
+        };
+
+        // Un jour : par heure ; jusqu'à un mois : par jour.
+        $this->assertCount(24, $courbe('2026-11-20', '2026-11-20')['labels']);
+        $this->assertCount(31, $courbe('2026-11-15', '2026-12-15')['labels']);
+        // Au-delà : par mois, du premier au dernier mois entamé, même si la période commence en cours de mois.
+        $trend = $courbe('2026-11-15', '2027-01-10');
+        $this->assertSame(['nov. 2026', 'déc. 2026', 'janv. 2027'], $trend['labels']);
+        $this->assertEquals([1000, 0, 1000], $trend['payments']);
+        $this->assertCount(3, $courbe('2026-12-31', '2027-02-28')['labels']);
+    }
+
     public function test_dashboard_defaults_to_the_current_campaign_year(): void
     {
         \Carbon\Carbon::setTestNow('2026-12-21 10:30:00');

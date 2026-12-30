@@ -182,15 +182,11 @@ class HousingDashboardRecap
      */
     private function courbe($query, string $colonne, string $couleur, Carbon $debut, Carbon $fin): array
     {
-        [$format, $libelle, $pas] = match (true) {
-            $debut->isSameDay($fin) => ['Y-m-d H', 'H\h', 'addHour'],
-            $debut->copy()->addMonth()->gt($fin) => ['Y-m-d', 'd M', 'addDay'],
-            default => ['Y-m', 'M Y', 'addMonth'],
-        };
+        [$format, $libelle, $pas, $premier] = app(PeriodeAffichee::class)->decoupage($debut, $fin);
         $compteurs = (clone $query)->whereBetween($colonne, [$debut, $fin])->pluck($colonne)
             ->filter()->countBy(fn ($date) => Carbon::parse($date)->format($format));
         $points = [];
-        for ($date = $debut->copy()->locale('fr'); $date->lte($fin); $date = $date->copy()->{$pas}()) {
+        for ($date = $premier->locale('fr'); $date->lte($fin); $date = $date->copy()->{$pas}()) {
             $points[] = [ucfirst($date->translatedFormat($libelle)), $compteurs[$date->format($format)] ?? 0, $couleur];
         }
 

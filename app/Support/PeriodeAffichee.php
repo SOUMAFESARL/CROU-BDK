@@ -21,7 +21,7 @@ class PeriodeAffichee
     /** Type de période affiché sans choix : l'année de campagne en cours. */
     public const DEFAULT_PERIOD = 'campaign';
 
-    /** Période libre des listes du reporting ; son repère porte les deux dates : `2026-12-05_2026-12-28`. */
+    /** Période libre « du … au … » (tableau de bord, listes du reporting) ; son repère porte les deux dates : `2026-12-05_2026-12-28`. */
     public const CUSTOM_PERIOD = 'custom';
 
     /**
@@ -33,14 +33,11 @@ class PeriodeAffichee
     public function periodeListe(string $type, string $repere): ?array
     {
         if ($type === self::CUSTOM_PERIOD) {
-            if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})_(\d{4})-(\d{2})-(\d{2})$/', $repere, $m)
-                || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || ! checkdate((int) $m[5], (int) $m[6], (int) $m[4])) {
+            $dates = $this->datesPersonnalisees($repere);
+            if ($dates === null) {
                 return null;
             }
-            [$debut, $fin] = array_map(fn (string $date) => Carbon::parse($date), explode('_', $repere));
-            if ($debut->gt($fin)) {
-                return null;
-            }
+            [$debut, $fin] = $dates;
 
             return ['type' => $type, 'repere' => $repere, 'debut' => $debut->toDateString(), 'fin' => $fin->endOfDay()->toDateTimeString(),
                 'reperes' => collect(), 'libelle' => 'du '.$debut->format('d/m/Y').' au '.$fin->format('d/m/Y')];
@@ -54,6 +51,22 @@ class PeriodeAffichee
         // Début en date seule (périodes commencées à minuit), comme le rapport : comparaison sûre avec une date sans heure.
         return ['type' => $type, 'repere' => $repere, 'debut' => $debut->toDateString(), 'fin' => $fin->toDateTimeString(), 'reperes' => $reperes,
             'libelle' => $type === 'today' ? 'Aujourd’hui' : (string) ($reperes->firstWhere('value', $repere)['label'] ?? $repere)];
+    }
+
+    /**
+     * Dates d'une période personnalisée, à minuit ; null si elles sont invalides ou inversées.
+     *
+     * @return array{0: Carbon, 1: Carbon}|null
+     */
+    private function datesPersonnalisees(string $repere): ?array
+    {
+        if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})_(\d{4})-(\d{2})-(\d{2})$/', $repere, $m)
+            || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || ! checkdate((int) $m[5], (int) $m[6], (int) $m[4])) {
+            return null;
+        }
+        [$debut, $fin] = array_map(fn (string $date) => Carbon::parse($date), explode('_', $repere));
+
+        return $debut->gt($fin) ? null : [$debut, $fin];
     }
 
     /**
@@ -74,14 +87,23 @@ class PeriodeAffichee
     /**
      * Période affichée : type (aujourd'hui, semaine, mois, trimestre, année) et canevas précis (`repere`).
      * Sans repère, ou avec un repère invalide ou futur, le canevas en cours est retenu.
+     * Période personnalisée : les deux dates du repère ; invalides, inversées ou futures, la période par défaut est retenue.
      * La fin est bornée à la fin de la journée en cours.
      *
      * @return array{0: string, 1: Carbon, 2: Carbon, 3: string}
      */
     public function resolvePeriod(string $period, string $reference): array
     {
-        $period = array_key_exists($period, self::PERIODS) ? $period : self::DEFAULT_PERIOD;
         $now = now();
+        if ($period === self::CUSTOM_PERIOD) {
+            [$start, $end] = $this->datesPersonnalisees($reference) ?? [null, null];
+            if ($start !== null && $start->year >= 2000 && $start->lte($now)) {
+                $end = $end->min($now)->copy()->endOfDay();
+
+                return [$period, $start, $end, $start->toDateString().'_'.$end->toDateString()];
+            }
+        }
+        $period = array_key_exists($period, self::PERIODS) ? $period : self::DEFAULT_PERIOD;
         $current = $this->periodStart($period, $now);
         $start = $period === 'today' ? null : $this->parseReference($period, $reference);
         if ($start === null || $start->gt($current)) {
@@ -93,6 +115,21 @@ class PeriodeAffichee
         }
 
         return [$period, $start, $end, $this->referenceKey($period, $start)];
+    }
+
+    /**
+     * Découpage d'une courbe d'après l'étendue de la période : par heure (un jour), par jour (jusqu'à un mois) ou par mois.
+     * Par mois, la courbe part du 1er du mois : une période commencée le 15 ne saute pas son dernier mois.
+     *
+     * @return array{0: string, 1: string, 2: string, 3: Carbon} [format de la clé, format du libellé, pas, premier point]
+     */
+    public function decoupage(Carbon $debut, Carbon $fin): array
+    {
+        return match (true) {
+            $debut->isSameDay($fin) => ['Y-m-d H', 'H\h', 'addHour', $debut->copy()],
+            $debut->copy()->addMonthNoOverflow()->endOfDay()->gte($fin) => ['Y-m-d', 'd M', 'addDay', $debut->copy()],
+            default => ['Y-m', 'M Y', 'addMonth', $debut->copy()->startOfMonth()],
+        };
     }
 
     public function periodStart(string $period, Carbon $date): Carbon
@@ -173,7 +210,7 @@ class PeriodeAffichee
      */
     public function periodReferences(string $period, array $campaignYears = []): array
     {
-        if ($period === 'today') {
+        if ($period === 'today' || $period === self::CUSTOM_PERIOD) {
             return [];
         }
         if ($period === 'campaign') {

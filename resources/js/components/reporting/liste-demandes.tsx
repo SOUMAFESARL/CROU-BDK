@@ -6,7 +6,7 @@ import { MenuExport, type ExportsListe } from '@/components/data-table/menu-expo
 import { ChoixFiltre, FiltresListe, type OptionFiltre } from '@/components/data-table/tiroir-filtres';
 import { EtatDossierBadge } from '@/components/dossier/etat-dossier-badge';
 import { ICON } from '@/components/layout/app-sidebar';
-import { DatesPeriode, datesParDefaut, type Dates } from '@/components/reporting/dates-periode';
+import { DatesPeriode, datesParDefaut, repereDates } from '@/components/reporting/dates-periode';
 import { nombre } from '@/components/reporting/report-charts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -134,9 +134,6 @@ const PERIODES_DEPOT = [
     { value: 'campaign', label: 'Année de campagne' },
     { value: 'custom', label: 'Période personnalisée' },
 ];
-
-/** Repère d'une période personnalisée (`PeriodeAffichee::CUSTOM_PERIOD`). */
-const repereDates = ({ debut, fin }: Dates) => `${debut}_${fin}`;
 
 const TRIGGER_PERIODE =
     'h-10 w-full border-primary bg-white font-semibold text-primary hover:bg-soft focus:ring-0 focus-visible:bg-soft data-[state=open]:bg-soft sm:w-auto [&_svg]:text-primary';

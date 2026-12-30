@@ -30,6 +30,11 @@ import {
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { ICON } from "@/components/layout/app-sidebar";
 import { type ModuleLink } from "@/components/layout/module-home";
+import {
+    DatesPeriode,
+    datesParDefaut,
+    repereDates,
+} from "@/components/reporting/dates-periode";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
     Select,
@@ -48,7 +53,14 @@ import { StatCard, type KpiTone } from "@/components/ui/stat-card";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
 
-type Period = "campaign" | "today" | "week" | "month" | "quarter" | "year";
+type Period =
+    | "campaign"
+    | "today"
+    | "week"
+    | "month"
+    | "quarter"
+    | "year"
+    | "custom";
 
 type DashboardProps = {
     access: {
@@ -61,9 +73,9 @@ type DashboardProps = {
         maintenance: boolean;
     };
     period: Period;
-    /** Canevas choisi dans le type de période : lundi de la semaine, `2026-12`, `2026-T4` ou `2026`. */
+    /** Canevas choisi dans le type de période : lundi de la semaine, `2026-12`, `2026-T4`, `2026` ou, période personnalisée, `2026-12-05_2026-12-28`. */
     reference: string;
-    /** Canevas proposés, du plus récent (en cours) au plus ancien ; vide pour « Aujourd’hui ». */
+    /** Canevas proposés, du plus récent (en cours) au plus ancien ; vide pour « Aujourd’hui » et une période personnalisée. */
     references: { value: string; label: string }[];
     periodLabel: string;
     stats: {
@@ -141,6 +153,7 @@ const PERIODS: { value: Period; label: string }[] = [
     { value: "month", label: "Mois" },
     { value: "quarter", label: "Trimestre" },
     { value: "year", label: "Année" },
+    { value: "custom", label: "Période personnalisée" },
 ];
 
 /** Couleurs de la charte utilisées par les graphiques. */
@@ -166,14 +179,39 @@ function changerPeriode(periode: string, repere?: string) {
     router.get(
         window.location.pathname,
         repere ? { periode, repere } : { periode },
-        { preserveScroll: true },
+        // Dates libres : le calendrier ouvert pendant le chargement ne se referme pas.
+        { preserveScroll: true, preserveState: periode === "custom" },
     );
 }
 
 const TRIGGER_CLASS =
     "h-10 w-full border-primary bg-white font-semibold text-primary hover:bg-soft focus:ring-0 focus-visible:bg-soft data-[state=open]:bg-soft sm:w-auto [&_svg]:text-primary";
 
-/** Choix de la période : type (aujourd’hui, semaine, mois…) puis canevas précis, avec navigation précédent / suivant. */
+/**
+ * Période personnalisée « du … au … ». Les dates choisies s’affichent sans attendre le serveur : changer la seconde
+ * pendant le chargement ne perd pas la première.
+ */
+function CustomDates({ reference }: { reference: string }) {
+    const [dates, setDates] = useState(reference);
+    useEffect(() => setDates(reference), [reference]);
+    const [debut, fin] = dates.split("_");
+
+    return (
+        <DatesPeriode
+            debut={debut}
+            fin={fin}
+            onChange={(value) => {
+                setDates(repereDates(value));
+                changerPeriode("custom", repereDates(value));
+            }}
+        />
+    );
+}
+
+/**
+ * Choix de la période : type (aujourd’hui, semaine, mois…) puis canevas précis, avec navigation précédent / suivant,
+ * ou deux dates libres (« Période personnalisée »).
+ */
 function PeriodPicker({
     period,
     reference,
@@ -187,10 +225,14 @@ function PeriodPicker({
         "inline-flex size-10 shrink-0 items-center justify-center rounded-brand border border-primary bg-white text-primary hover:bg-soft disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-300 disabled:hover:bg-white";
 
     return (
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             <Select
                 value={period}
-                onValueChange={(value) => changerPeriode(value)}
+                onValueChange={(value) =>
+                    value === "custom"
+                        ? changerPeriode(value, repereDates(datesParDefaut()))
+                        : changerPeriode(value)
+                }
             >
                 <SelectTrigger
                     aria-label="Choisir un type de période"
@@ -209,6 +251,7 @@ function PeriodPicker({
                     ))}
                 </SelectContent>
             </Select>
+            {period === "custom" && <CustomDates reference={reference} />}
             {references.length > 0 && (
                 <div className="flex items-center gap-2">
                     <button
@@ -291,7 +334,7 @@ export default function DashboardIndex({
                     <Separator />
                 </div>
                 <div className="flex flex-col gap-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                         <p className="flex items-center gap-2 text-sm text-muted">
                             <span className="size-2 rounded-full bg-secondary ring-4 ring-soft" />
                             Données actualisées
