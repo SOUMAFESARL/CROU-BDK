@@ -219,6 +219,35 @@ class DossierWorkflowTest extends \Tests\Support\DossierTestCase
         $this->expectException(ValidationException::class);
         $this->workflow->transition($dossier->getKey(),'expire','systeme',null,'Campagne terminée.');
     }
+    /** Compte suspendu au remboursement de la caution : rouvert dès qu'une chambre est attribuée ; jamais celui suspendu par un agent. */
+    public function test_new_room_reopens_an_account_suspended_after_the_deposit_refund(): void
+    {
+        (require database_path('migrations/2026_12_30_000001_add_motif_suspension_to_etudiants.php'))->up();
+        $compte=fn(string $id)=>(array)DB::table('etudiants')->where('id_etudiant',$id)->first(['statut','motif_suspension']);
+        DB::table('etudiants')->where('id_etudiant','student')->update(['statut'=>0,'motif_suspension'=>'caution_remboursee']);
+        $this->eligibleRequest();
+        $this->confirm();
+        $this->assertEquals(['statut'=>0,'motif_suspension'=>'caution_remboursee'],$compte('student'));
+        $this->allocate();
+        $this->assertEquals(['statut'=>1,'motif_suspension'=>null],$compte('student'));
+    }
+    public function test_direct_admission_reopens_only_an_automatic_suspension(): void
+    {
+        (require database_path('migrations/2026_12_30_000001_add_motif_suspension_to_etudiants.php'))->up();
+        Schema::table('etudiants', function (Blueprint $t) {
+            $t->boolean('is_validation')->default(false);
+            $t->timestamp('date_validation')->nullable();
+            $t->string('users_validation')->nullable();
+        });
+        DB::table('chambre')->where('id_chambre','room')->update(['capacite_max'=>2]);
+        DB::table('etudiants')->where('id_etudiant','student')->update(['statut'=>0,'motif_suspension'=>'caution_remboursee']);
+        DB::table('etudiants')->where('id_etudiant','other')->update(['statut'=>0]);
+        foreach (['student'=>1,'other'=>0] as $id=>$statut) {
+            $this->workflow->admissionDirecte($this->dossier($id),Chambre::findOrFail('room'),Campagne::findOrFail('campaign'));
+            $this->assertEquals($statut,DB::table('etudiants')->where('id_etudiant',$id)->value('statut'));
+            $this->assertNull(DB::table('etudiants')->where('id_etudiant',$id)->value('motif_suspension'));
+        }
+    }
     public function test_direct_admission_confirms_existing_resident_without_academic_eligibility(): void
     {
         \Illuminate\Support\Facades\Schema::table('etudiants', function (\Illuminate\Database\Schema\Blueprint $t) {

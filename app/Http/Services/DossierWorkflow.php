@@ -211,6 +211,7 @@ class DossierWorkflow
                 DB::afterCommit(fn () => app(DecisionAutomatiqueDossier::class)->decider($id));
             }
             if ($to === 'attribue_definitif') {
+                app(CompteEtudiant::class)->rouvrirApresAttribution($student);
                 app(\App\Services\AdmissionResultDiffusion::class)->prepareAfterAssignment($request, $student);
             }
             return $request->fresh();
@@ -336,6 +337,7 @@ class DossierWorkflow
                 'statut_inscription' => 'residents', 'is_validation' => true,
                 'date_validation' => now(), 'users_validation' => Auth::guard('admin')->id(),
             ]);
+            app(CompteEtudiant::class)->rouvrirApresAttribution($student);
             $activationCompte = $nouveauResident !== null && blank($student->getRawOriginal('password'));
             $motDePasseTemporaire = $activationCompte ? \Illuminate\Support\Str::password(16, symbols: false) : null;
             if ($motDePasseTemporaire !== null) {

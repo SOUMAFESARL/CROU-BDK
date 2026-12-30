@@ -109,6 +109,6 @@
 
 <!-- Page Scripts -->
 <script src="{{ asset('js/app-feedback.js') }}" defer></script>
-<script src="{{ asset('js/admin-shell.js') }}" defer></script>
+<script src="{{ asset('js/admin-shell.js') }}?v={{ filemtime(public_path('js/admin-shell.js')) }}" defer></script>
 </body>
 </html>

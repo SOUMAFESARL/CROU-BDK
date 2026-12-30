@@ -480,7 +480,7 @@ class RemboursementCautionService
 
     /**
      * Versement de la caution, toujours en espèces : paiement « caution » au statut `rembourse`, décompte de sortie et
-     * suivi `cautions` mis à jour.
+     * suivi `cautions` mis à jour. Le compte de l'étudiant est ensuite suspendu (CompteEtudiant).
      * `$sansValidation` : restitution directe depuis l'écran des Départs (validation et versement en une fois, sans
      * attendre la validation de l'étudiant).
      *
@@ -556,6 +556,8 @@ class RemboursementCautionService
             ]);
             $dossier->journaliser('verse', $auteur, (RemboursementCaution::MODES[$donnees['mode_reglement']] ?? $donnees['mode_reglement']).' · '.formatSystemAmount($montant));
             $dossier->save();
+            // Caution remboursée : l'étudiant n'a plus accès à son espace.
+            app(CompteEtudiant::class)->suspendreApresRemboursement((string) $dossier->etudiant_id);
 
             return $dossier;
         });

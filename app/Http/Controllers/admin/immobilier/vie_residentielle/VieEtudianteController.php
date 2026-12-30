@@ -4,6 +4,7 @@ namespace App\Http\Controllers\admin\immobilier\vie_residentielle;
 
 use App\Http\Controllers\Controller;
 use App\Http\Services\CatalogueSanctions;
+use App\Http\Services\CompteEtudiant;
 use App\Http\Services\DossierWorkflow;
 use App\Http\Services\NoteConduite;
 use App\Models\Etudiant;
@@ -227,6 +228,8 @@ class VieEtudianteController extends Controller
                 'conduite' => isset($notes[(string) $etudiant->getKey()]) ? $this->conduite($notes[(string) $etudiant->getKey()], $initiale) : null,
                 // Compte suspendu (statut 0) : connexion refusée sur le web et sur l’application mobile.
                 'compte_suspendu' => $etudiant->statut !== null && (int) $etudiant->statut !== 1,
+                // Suspension automatique : « Caution remboursée » ; null si un agent l'a décidée.
+                'motif_suspension' => CompteEtudiant::MOTIFS[(string) $etudiant->motif_suspension] ?? null,
                 'nombre_demandes' => $liste->count(),
                 'derniere_demande' => $derniere ? [
                     'campagne' => $derniere->campagne?->annee_campagne ?? $derniere->annee_academique_actuel,
@@ -266,7 +269,9 @@ class VieEtudianteController extends Controller
             return back()->with('error', $suspendre ? "Le compte de {$nom} est déjà suspendu." : "Le compte de {$nom} est déjà actif.");
         }
 
-        $etudiant->forceFill(['statut' => $suspendre ? 0 : 1, 'updated_by' => $request->user('admin')?->getKey()])->save();
+        $etudiant->forceFill(['statut' => $suspendre ? 0 : 1, 'updated_by' => $request->user('admin')?->getKey()]
+            // Décision d'un agent : le motif d'une suspension automatique (CompteEtudiant) ne s'applique plus.
+            + ($etudiant->motif_suspension !== null ? ['motif_suspension' => null] : []))->save();
 
         return back()->with('success', $suspendre
             ? "Compte de {$nom} suspendu : l’étudiant ne peut plus se connecter."

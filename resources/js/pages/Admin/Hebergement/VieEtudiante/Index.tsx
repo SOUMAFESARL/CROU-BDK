@@ -32,6 +32,8 @@ type Etudiant = NomPrenoms & {
     conduite: Statut | null;
     /** Le compte ne peut plus se connecter (web et mobile). */
     compte_suspendu: boolean;
+    /** Motif d'une suspension automatique (« Caution remboursée ») ; null si un agent l'a décidée. */
+    motif_suspension: string | null;
     nombre_demandes: number;
     derniere_demande: { campagne: string | null; etat: string | null; statut: Statut | null } | null;
     url: string;
@@ -99,6 +101,7 @@ const colonnes = ({ historique, conduite, suspendre }: Options): DataTableColumn
             <div className="flex flex-wrap items-center gap-2">
                 <BadgeStatut statut={e.situation} />
                 {e.compte_suspendu && <Badge variant="danger">Compte suspendu</Badge>}
+                {e.compte_suspendu && e.motif_suspension && <span className="text-xs text-muted">{e.motif_suspension}</span>}
             </div>
         ),
     },

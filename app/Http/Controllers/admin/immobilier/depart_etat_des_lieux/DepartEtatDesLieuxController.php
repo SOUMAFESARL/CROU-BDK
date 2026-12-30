@@ -503,7 +503,7 @@ class DepartEtatDesLieuxController extends Controller
         // Même circuit que Paiements › « Remboursement de caution » : le dossier de remboursement passe à « Remboursé ».
         app(\App\Http\Services\RemboursementCautionService::class)
             ->verserDecompte($settlement, $request->user('admin')?->name ?? 'Administration');
-        return back()->with('success', 'La restitution de caution a été enregistrée.');
+        return back()->with('success', 'La restitution de caution a été enregistrée et le compte de l’étudiant est suspendu.');
     }
 
     /** Décompte de sortie : affiché pour l'aperçu, enregistré avec ?telecharger=1. */

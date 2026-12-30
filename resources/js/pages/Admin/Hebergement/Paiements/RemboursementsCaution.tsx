@@ -1786,7 +1786,9 @@ function VersementDialog({
                         <strong className="font-medium text-gray-900">
                             {fcfa(action.montant)}
                         </strong>{" "}
-                        remis en espèces à {nomComplet(action)}.
+                        remis en espèces à {nomComplet(action)}. Le compte
+                        de l’étudiant sera suspendu : il n’aura plus accès à son
+                        espace.
                     </>
                 )
             }

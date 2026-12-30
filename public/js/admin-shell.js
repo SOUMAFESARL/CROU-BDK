@@ -2,7 +2,8 @@
  * Comportement de <x-admin-shell> (pages admin Blade), calqué sur la Sidebar
  * shadcn du layout React : repli en mode icônes (bouton ou Ctrl+B, état dans le
  * cookie `sidebar_state`), tiroir sur mobile, info-bulles en mode replié,
- * sous-menus (dépliables ; menu flottant en mode replié) et menu utilisateur.
+ * sous-menus (dépliables ; menu flottant en mode replié), menu utilisateur et
+ * niveaux masqués du fil d'Ariane (« … »).
  */
 (() => {
     const shell = document.querySelector('[data-admin-shell]');
@@ -39,6 +40,7 @@
         if (event.key === 'Escape') {
             setMobileOpen(false);
             closeUserMenu();
+            closeCrumbs();
             closeFlyouts();
         }
     });
@@ -110,24 +112,30 @@
     });
     shell.querySelectorAll('[data-shell-toggle]').forEach(button => button.addEventListener('click', () => closeFlyouts()));
 
-    // Menu utilisateur (barre du haut).
-    const userMenu = shell.querySelector('[data-shell-user]');
-    const userToggle = userMenu?.querySelector('[data-shell-user-toggle]');
-    const dropdown = userMenu?.querySelector('.as-dropdown');
+    // Menus de la barre du haut (utilisateur, « … » du fil d'Ariane) ; renvoie la fonction de fermeture.
+    function initDropdown(menu, toggleSelector) {
+        const button = menu?.querySelector(toggleSelector);
+        const dropdown = menu?.querySelector('.as-dropdown');
+        if (!button || !dropdown) return () => {};
 
-    function closeUserMenu() {
-        if (!dropdown || dropdown.hidden) return;
-        dropdown.hidden = true;
-        userToggle.setAttribute('aria-expanded', 'false');
+        const close = () => {
+            if (dropdown.hidden) return;
+            dropdown.hidden = true;
+            button.setAttribute('aria-expanded', 'false');
+        };
+        button.addEventListener('click', () => {
+            const open = dropdown.hidden;
+            dropdown.hidden = !open;
+            button.setAttribute('aria-expanded', String(open));
+            if (open) dropdown.querySelector('[role="menuitem"]')?.focus();
+        });
+        document.addEventListener('click', event => {
+            if (!menu.contains(event.target)) close();
+        });
+
+        return close;
     }
 
-    userToggle?.addEventListener('click', () => {
-        const open = dropdown.hidden;
-        dropdown.hidden = !open;
-        userToggle.setAttribute('aria-expanded', String(open));
-        if (open) dropdown.querySelector('[role="menuitem"]')?.focus();
-    });
-    document.addEventListener('click', event => {
-        if (userMenu && !userMenu.contains(event.target)) closeUserMenu();
-    });
+    const closeUserMenu = initDropdown(shell.querySelector('[data-shell-user]'), '[data-shell-user-toggle]');
+    const closeCrumbs = initDropdown(shell.querySelector('[data-shell-crumbs]'), '[data-shell-crumbs-toggle]');
 })();

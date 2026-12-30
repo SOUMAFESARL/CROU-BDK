@@ -250,7 +250,7 @@ function SubMenuItem({ item }: { item: MenuItem }) {
                 <SidebarMenuSub className="mr-0 ml-4 min-h-0 gap-0.5 overflow-hidden py-0 pr-0 pl-2">
                     {item.children.map((child) => (
                         <SidebarMenuSubItem key={child.href}>
-                            <SidebarMenuSubButton asChild isActive={child.active} className="h-8 text-muted data-[active=true]:bg-soft data-[active=true]:font-medium data-[active=true]:text-primary hover:bg-soft hover:text-primary focus-visible:ring-inset [&>svg]:text-current">
+                            <SidebarMenuSubButton asChild isActive={child.active} className="h-8 pr-1 text-[13.5px] text-muted data-[active=true]:bg-soft data-[active=true]:font-medium data-[active=true]:text-primary hover:bg-soft hover:text-primary focus-visible:ring-inset [&>svg]:text-current">
                                 <a href={child.href} aria-current={child.active ? 'page' : undefined}>
                                     <MenuIcon name={child.icon} size={16} />
                                     <span>{child.label}</span>

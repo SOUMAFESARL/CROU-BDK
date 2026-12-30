@@ -5,11 +5,15 @@ import { toast } from 'sonner';
 import { AppSidebar } from '@/components/layout/app-sidebar';
 import { CiteSelector } from '@/components/layout/cite-selector';
 import { UserMenu } from '@/components/layout/user-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import type { MenuItem, SharedProps } from '@/types/global';
 
 /** Élément du fil d'Ariane ; sans `href` : page courante ou rubrique non cliquable. */
 export type Breadcrumb = { label: string; href?: string };
+
+/** Au-delà, les niveaux intermédiaires sont regroupés sous « … » (même seuil dans <x-admin-shell>). */
+const NIVEAUX_VISIBLES = 3;
 
 type AdminLayoutProps = {
     title: string;
@@ -23,7 +27,10 @@ type AdminLayoutProps = {
 /** Layout des pages admin migrées : barre latérale shadcn + barre du haut + contenu. */
 export function AdminLayout({ title, breadcrumbs, parent, children }: AdminLayoutProps) {
     const { sidebarOpen, flash, menu } = usePage<SharedProps>().props;
-    const crumbs = breadcrumbs ?? defaultBreadcrumbs(menu, title, parent);
+    const niveaux = breadcrumbs ?? defaultBreadcrumbs(menu, title, parent);
+    // Fil trop long : premier niveau › … › page courante.
+    const masques = niveaux.length > NIVEAUX_VISIBLES ? niveaux.slice(1, -1) : [];
+    const crumbs = niveaux.filter((niveau) => !masques.includes(niveau));
 
     // Messages flash (`->with('success'|'error', …)`) affichés en toast ; `flash` change à chaque réponse serveur.
     useEffect(() => {
@@ -54,7 +61,7 @@ export function AdminLayout({ title, breadcrumbs, parent, children }: AdminLayou
 
                                 return (
                                     <Fragment key={`${crumb.label}-${index}`}>
-                                        <li className="flex min-w-0 items-center">
+                                        <li className={index === 0 ? 'flex shrink-0 items-center' : 'flex min-w-0 items-center'}>
                                             {crumb.href && !last ? (
                                                 <a href={crumb.href} className="truncate hover:text-primary">
                                                     {crumb.label}
@@ -65,10 +72,12 @@ export function AdminLayout({ title, breadcrumbs, parent, children }: AdminLayou
                                                 </span>
                                             )}
                                         </li>
-                                        {!last && (
-                                            <li aria-hidden className="flex items-center text-gray-400">
-                                                <ChevronRight size={14} strokeWidth={1.25} />
-                                            </li>
+                                        {!last && <Separateur />}
+                                        {index === 0 && masques.length > 0 && (
+                                            <>
+                                                <NiveauxMasques niveaux={masques} />
+                                                <Separateur />
+                                            </>
                                         )}
                                     </Fragment>
                                 );
@@ -85,6 +94,43 @@ export function AdminLayout({ title, breadcrumbs, parent, children }: AdminLayou
                 </main>
             </SidebarInset>
         </SidebarProvider>
+    );
+}
+
+function Separateur() {
+    return (
+        <li aria-hidden className="flex shrink-0 items-center text-gray-400">
+            <ChevronRight size={14} strokeWidth={1.25} />
+        </li>
+    );
+}
+
+/** « … » du fil d'Ariane : ouvre la liste des niveaux intermédiaires, qui restent ainsi accessibles. */
+function NiveauxMasques({ niveaux }: { niveaux: Breadcrumb[] }) {
+    return (
+        <li className="flex shrink-0 items-center">
+            <DropdownMenu>
+                <DropdownMenuTrigger
+                    aria-label="Afficher les niveaux masqués"
+                    className="cursor-pointer rounded-sm px-1.5 outline-none hover:bg-soft hover:text-primary focus-visible:ring-2 focus-visible:ring-secondary data-[state=open]:bg-soft data-[state=open]:text-primary"
+                >
+                    …
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                    {niveaux.map((niveau, index) =>
+                        niveau.href ? (
+                            <DropdownMenuItem key={`${niveau.label}-${index}`} asChild>
+                                <a href={niveau.href}>{niveau.label}</a>
+                            </DropdownMenuItem>
+                        ) : (
+                            <DropdownMenuItem key={`${niveau.label}-${index}`} disabled>
+                                {niveau.label}
+                            </DropdownMenuItem>
+                        ),
+                    )}
+                </DropdownMenuContent>
+            </DropdownMenu>
+        </li>
     );
 }
 

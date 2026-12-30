@@ -547,7 +547,7 @@ export function RestitutionDialog({ demande, onClose }: { demande: Demande | nul
             description={
                 demande && (
                     <>
-                        <strong className="font-medium text-gray-900">{fcfa(demande.decompte?.caution_a_restituer)}</strong> à remettre en espèces à {demande.etudiant}. Un paiement « remboursé » est enregistré.
+                        <strong className="font-medium text-gray-900">{fcfa(demande.decompte?.caution_a_restituer)}</strong> à remettre en espèces à {demande.etudiant}. Un paiement « remboursé » est enregistré et le compte de l’étudiant est suspendu : il n’aura plus accès à son espace.
                     </>
                 )
             }

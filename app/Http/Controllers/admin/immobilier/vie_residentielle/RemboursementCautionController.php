@@ -416,7 +416,7 @@ class RemboursementCautionController extends Controller
         ]);
         $this->remboursements->verser(RemboursementCaution::findOrFail($id), $data, $this->auteur($request));
 
-        return back()->with('success', 'Le versement de la caution est enregistré. Le reçu est disponible pour l’étudiant.');
+        return back()->with('success', 'Le versement de la caution est enregistré et le compte de l’étudiant est suspendu. Remettez-lui son reçu.');
     }
 
     public function recu(string $id)

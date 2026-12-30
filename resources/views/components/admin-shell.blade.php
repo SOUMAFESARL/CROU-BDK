@@ -39,6 +39,11 @@
             $breadcrumbs[$title] = null;
         }
     }
+
+    // Fil trop long (plus de 3 niveaux) : premier niveau › … › page courante ;
+    // « … » ouvre la liste des niveaux masqués (même seuil dans admin-layout.tsx).
+    $niveauxMasques = count($breadcrumbs) > 3 ? array_slice($breadcrumbs, 1, -1, true) : [];
+    $breadcrumbs = array_diff_key($breadcrumbs, $niveauxMasques);
 @endphp
 
 {{ systemBrandStyle() }}
@@ -131,6 +136,21 @@
                             @unless ($loop->last)
                                 <li aria-hidden="true"><x-admin-icon name="chevron-right" size="14" /></li>
                             @endunless
+                            @if ($loop->first && $niveauxMasques)
+                                <li class="as-crumb-more" data-shell-crumbs>
+                                    <button type="button" class="as-btn as-crumb-toggle" data-shell-crumbs-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Afficher les niveaux masqués">…</button>
+                                    <div class="as-dropdown" role="menu" hidden>
+                                        @foreach ($niveauxMasques as $libelleMasque => $urlMasquee)
+                                            @if ($urlMasquee)
+                                                <a href="{{ $urlMasquee }}" class="as-dropdown-item" role="menuitem">{{ $libelleMasque }}</a>
+                                            @else
+                                                <span class="as-dropdown-item as-disabled" role="menuitem" aria-disabled="true">{{ $libelleMasque }}</span>
+                                            @endif
+                                        @endforeach
+                                    </div>
+                                </li>
+                                <li aria-hidden="true"><x-admin-icon name="chevron-right" size="14" /></li>
+                            @endif
                         @endforeach
                     </ol>
                 </nav>

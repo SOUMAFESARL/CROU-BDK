@@ -27,7 +27,7 @@ class EtudiantRemboursementCaution
     /** Message affiché à l'étudiant pour chaque étape. */
     private const MESSAGES = [
         RemboursementCaution::DEMANDE => 'Votre demande est enregistrée. Elle sera traitée une fois l’état des lieux de sortie de votre chambre réalisé et signé par vous.',
-        RemboursementCaution::VALIDE => 'Votre remboursement est validé : il vous sera remis en espèces, sur présentation de votre pièce d’identité et de la référence du dossier.',
+        RemboursementCaution::VALIDE => 'Votre remboursement est validé : il vous sera remis en espèces, sur présentation de votre pièce d’identité et de la référence du dossier. Votre espace étudiant sera fermé après ce versement : téléchargez vos documents avant.',
         RemboursementCaution::VERSE => 'Votre caution vous a été remboursée. Consultez votre reçu ci-dessous.',
         RemboursementCaution::REJETE => 'Votre demande a été rejetée. Corrigez vos informations et déposez une nouvelle demande.',
         RemboursementCaution::SANS_OBJET => 'Les retenues de votre décompte de sortie couvrent la totalité de la caution : aucun montant ne vous est dû.',

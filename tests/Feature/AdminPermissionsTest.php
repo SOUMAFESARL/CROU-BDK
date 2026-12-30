@@ -91,12 +91,12 @@ class AdminPermissionsTest extends TestCase
 
         $hebergement = collect($menu->forUser(new User(['role_id' => 2]), $request))->firstWhere('label', 'Gestion Hébergement');
         $this->assertTrue($hebergement['active']);
-        $this->assertSame(['Paiements loyer', 'Vie résidentielle'], array_column($hebergement['children'], 'label'));
+        $this->assertSame(['Paiements loyer & caution', 'Vie résidentielle'], array_column($hebergement['children'], 'label'));
         $this->assertTrue($hebergement['children'][0]['active']);
 
         $tous = collect($menu->forUser(new User(['role_id' => 1]), $request))->firstWhere('label', 'Gestion Hébergement');
         $this->assertCount(count(config('admin_menu')[2]['children']), $tous['children']);
-        $this->assertSame(['Paiements loyer'], array_column(array_filter($tous['children'], fn ($c) => $c['active']), 'label'));
+        $this->assertSame(['Paiements loyer & caution'], array_column(array_filter($tous['children'], fn ($c) => $c['active']), 'label'));
 
         $cartes = $menu->childrenOf(new User(['role_id' => 2]), 'admin.hebergement.index', $request);
         $this->assertSame('Encaissements et soldes', $cartes[0]['description']);

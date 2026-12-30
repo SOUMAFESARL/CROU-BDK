@@ -181,9 +181,9 @@ export default function PaiementsIndex({ paiements, kpis, residences, typesPaiem
     ];
 
     return (
-        <AdminLayout title="Paiements des loyers">
+        <AdminLayout title="Paiements des loyers & caution">
             <PageHeader
-                title="Paiements des loyers"
+                title="Paiements des loyers & caution"
                 aside={
                     urls.store &&
                     urls.recherche && (

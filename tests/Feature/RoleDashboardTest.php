@@ -85,7 +85,7 @@ class RoleDashboardTest extends TestCase
 
         // Seule la permission des paiements est accordée : les modules qu'elle ouvre (comme le menu), aucun autre.
         // « Vie résidentielle », qu'elle ouvre aussi, n'a plus de carte (retirée du tableau de bord le 2026-12-21).
-        $this->assertSame(['Paiements loyer'], array_column($recap, 'label'));
+        $this->assertSame(['Paiements loyer & caution'], array_column($recap, 'label'));
         $this->assertSame(route('admin.hebergement.paiements.index'), $recap[0]['href']);
         // Tables métier absentes de la base de test : le panneau reste affiché, sans graphique.
         $this->assertTrue($recap[0]['unavailable']);
@@ -103,7 +103,7 @@ class RoleDashboardTest extends TestCase
         $this->assertContains('Maintenance', $labels);
         $this->assertContains('Départs & état des lieux', $labels);
         // Ordre de priorité : finances, admissions, puis le parc.
-        $this->assertSame(['Paiements loyer', 'Campagnes & admission', 'Parc immobilier'], array_slice($labels, 0, 3));
+        $this->assertSame(['Paiements loyer & caution', 'Campagnes & admission', 'Parc immobilier'], array_slice($labels, 0, 3));
         // Configuration et synthèse : pas de carte de chiffres ; résultats d'admission retirés du tableau de bord.
         $this->assertNotContains('Paramétrage', $labels);
         $this->assertNotContains('Reporting & statistiques', $labels);

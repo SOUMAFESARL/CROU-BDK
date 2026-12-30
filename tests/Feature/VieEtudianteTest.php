@@ -289,8 +289,16 @@ class VieEtudianteTest extends TestCase
         $this->assertSame(302, $reponse->getStatusCode());
         $this->assertFalse(\Illuminate\Support\Facades\Auth::guard('etudiant')->check());
 
+        $this->assertNull($ligne['motif_suspension']);
+
+        // Suspension automatique : motif affiché, effacé quand un agent réactive le compte.
+        (require database_path('migrations/2026_12_30_000001_add_motif_suspension_to_etudiants.php'))->up();
+        DB::table('etudiants')->where('id_etudiant', 'resident')->update(['motif_suspension' => 'caution_remboursee']);
+        $this->assertSame('Caution remboursée', collect($this->page($agent)['etudiants']['data'])->firstWhere('id', 'resident')['motif_suspension']);
+
         $basculer(false);
         $this->assertSame('1', (string) DB::table('etudiants')->where('id_etudiant', 'resident')->value('statut'));
+        $this->assertNull(DB::table('etudiants')->where('id_etudiant', 'resident')->value('motif_suspension'));
         $this->actingAs(\App\Models\Etudiant::findOrFail('resident'), 'etudiant');
         $reponse = (new \App\Http\Middleware\RedirectIfNotEtudiant)->handle(tap(Request::create('/etudiant/dashboard'))->setLaravelSession(app('session.store')), fn () => response('ok'));
         $this->assertSame('ok', $reponse->getContent());

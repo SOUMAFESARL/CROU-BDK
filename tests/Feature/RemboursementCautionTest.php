@@ -61,9 +61,11 @@ class RemboursementCautionTest extends TestCase
             $t->string('telephone1')->nullable();
             $t->string('email1')->nullable();
             $t->string('civilite_id')->nullable();
+            $t->tinyInteger('statut')->nullable()->default(1);
             $t->timestamps();
             $t->softDeletes();
         });
+        (require database_path('migrations/2026_12_30_000001_add_motif_suspension_to_etudiants.php'))->up();
         Schema::create('paiements', function (Blueprint $t) {
             $t->string('id_paiement')->primary();
             foreach (['numero_paiement', 'resident_id', 'contrat_id', 'chambre_id', 'batiment_id', 'cite_id', 'loyer_id', 'type_paiement', 'methode_paiement', 'reference_transaction', 'statut_paiement', 'devise', 'notes', 'created_by', 'updated_by', 'deleted_by', 'encaissement_id'] as $colonne) {
@@ -291,6 +293,53 @@ class RemboursementCautionTest extends TestCase
         $this->assertStringStartsWith('attachment', $recu(['telecharger' => 1])->headers->get('Content-Disposition'));
         $reponse = $recu();
         $this->assertSame('application/pdf', $reponse->headers->get('Content-Type'));
+    }
+
+    /** [statut du compte, motif de la suspension]. */
+    private function compte(string $id): array
+    {
+        $etudiant = DB::table('etudiants')->where('id_etudiant', $id)->first();
+
+        return [(int) $etudiant->statut, $etudiant->motif_suspension];
+    }
+
+    public function test_le_compte_est_suspendu_au_versement_de_la_caution_seulement(): void
+    {
+        $service = app(RemboursementCautionService::class);
+        $service->synchroniser();
+        $dossier = RemboursementCaution::where('etudiant_id', 'e2')->firstOrFail();
+        $service->valider($dossier, 'Agent', 'admin');
+        $service->confirmer($this->etudiant('e2'), $dossier, []);
+        $this->assertSame([1, null], $this->compte('e2'));
+
+        // Versement refusé : rien n'est enregistré, le compte reste actif.
+        $this->erreur(fn () => $this->admin('verser', $dossier->getKey(), ['date_versement' => today()->addDay()->toDateString()]));
+        $this->assertSame([1, null], $this->compte('e2'));
+
+        $this->admin('verser', $dossier->getKey(), ['date_versement' => today()->toDateString()]);
+        $this->assertSame([0, 'caution_remboursee'], $this->compte('e2'));
+        $this->assertSame([1, null], $this->compte('e1'));
+
+        // La session ouverte de l'étudiant est fermée à la requête suivante.
+        $this->actingAs(Etudiant::findOrFail('e2'), 'etudiant');
+        $requete = tap(Request::create('/etudiant/dashboard'))->setLaravelSession(app('session.store'));
+        $reponse = (new \App\Http\Middleware\RedirectIfNotEtudiant)->handle($requete, fn () => response('ok'));
+        $this->assertSame(302, $reponse->getStatusCode());
+        $this->assertFalse(Auth::guard('etudiant')->check());
+
+        // Compte réactivé par un agent : la synchronisation des dossiers ne le suspend pas de nouveau.
+        DB::table('etudiants')->where('id_etudiant', 'e2')->update(['statut' => 1, 'motif_suspension' => null]);
+        $service->synchroniser();
+        $this->assertSame([1, null], $this->compte('e2'));
+    }
+
+    public function test_la_suspension_decidee_par_un_agent_est_conservee_au_versement(): void
+    {
+        DB::table('etudiants')->where('id_etudiant', 'e2')->update(['statut' => 0]);
+        app(RemboursementCautionService::class)->verserDecompte(\App\Models\DepartureSettlement::findOrFail('s2'), 'Agent');
+
+        $this->assertSame(RemboursementCaution::VERSE, RemboursementCaution::where('decompte_id', 's2')->value('statut'));
+        $this->assertSame([0, null], $this->compte('e2'));
     }
 
     public function test_versement_toujours_en_especes_sans_coordonnees(): void
@@ -646,6 +695,7 @@ class RemboursementCautionTest extends TestCase
         $this->assertSame(RemboursementCaution::VERSE, $dossier->statut);
         $this->assertSame(15000.0, (float) $dossier->montant_verse);
         $this->assertSame(1, DB::table('paiements')->where('statut_paiement', 'rembourse')->count());
+        $this->assertSame([0, 'caution_remboursee'], $this->compte('e2'));
     }
 
     public function test_restitution_depuis_les_departs_refusee_avant_la_signature(): void
