@@ -201,6 +201,11 @@ export function CloturerCampagneDialog({ campagne, motifs, onClose }: Props) {
                                     La clôture est définitive : la campagne passe à l’état « Clôturée »
                                     {nombre > 0 ? ' et les libérations de chambre apparaissent dans les départs, prêtes pour l’état des lieux de sortie' : ''}.
                                 </Encadre>
+                                {nombre > 0 && (
+                                    <Encadre icone={<Info {...ICON} />}>
+                                        Les cautions sont conservées pour une prochaine réadmission. Un étudiant qui veut récupérer la sienne en demande le remboursement depuis son espace, après avoir signé l’état des lieux de sortie.
+                                    </Encadre>
+                                )}
                             </>
                         )}
                     </DialogBody>

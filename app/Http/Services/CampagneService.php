@@ -289,6 +289,8 @@ class CampagneService
      * d'office, voir `LiberationChambres`) est enregistrée pour chaque résident en séjour au titre de la campagne ;
      * l'état des lieux de sortie clôt ensuite chaque séjour. Motif obligatoire, ajouté aux motifs de clôture s'il est
      * nouveau. La campagne est clôturée dès cet instant, même avant l'échéance des contrats.
+     * Aucun remboursement de caution n'est ouvert : chaque étudiant le demande, sinon sa caution est conservée pour sa
+     * réadmission (DepartureRequest::remboursementSurDemande).
      *
      * @return array{campagne: Campagne, liberations: int}
      */
@@ -312,7 +314,7 @@ class CampagneService
                 'date_sortie_prevue' => $dateSortie,
                 'motif' => $motif,
                 'observations' => 'Clôture de la campagne « '.($campagne->libelle ?: $campagne->annee_campagne).' ».',
-            ], $auteur);
+            ], $auteur, (string) $campagne->id_campagne);
 
             $campagne->update([
                 'cloturee_at' => now(),

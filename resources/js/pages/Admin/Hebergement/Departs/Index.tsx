@@ -88,7 +88,7 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
                 const jours = joursAvant(d.date_sortie);
                 return jours !== null && jours >= 0 && jours <= 7;
             }).length,
-            cautions: demandes.filter((d) => d.urls.restitution || (d.decompte && d.decompte.caution_a_restituer > 0 && !d.decompte.date_restitution)).length,
+            cautions: demandes.filter((d) => d.urls.restitution || (d.decompte && d.decompte.caution_a_restituer > 0 && !d.decompte.date_restitution && !d.decompte.conservation)).length,
         };
     }, [demandes]);
 
@@ -182,6 +182,13 @@ export default function DepartsIndex({ demandes, inspections, residents, cites, 
                 const c = d.decompte;
                 if (!c) return <span className="text-muted">—</span>;
                 if (c.date_restitution) return <Badge variant="success">Restituée le {dateFr(c.date_restitution)}</Badge>;
+                if (c.conservation)
+                    return (
+                        <>
+                            <Badge variant="neutral">{fcfa(c.caution_a_restituer)} conservée</Badge>
+                            <p className="mt-1 text-xs text-muted">{c.conservation}</p>
+                        </>
+                    );
                 if (c.caution_a_restituer > 0)
                     return (
                         <>

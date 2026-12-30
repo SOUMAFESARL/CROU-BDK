@@ -610,6 +610,8 @@ export function DetailDemandeDialog({ demande, onClose }: { demande: Demande | n
                                                         {fcfa(d.caution_restituee)} le {dateFr(d.date_restitution)}
                                                         {d.mode_restitution ? ` · ${d.mode_restitution}` : ''}
                                                     </Badge>
+                                                ) : d.conservation ? (
+                                                    <Badge key="r" variant="neutral">Conservée · {d.conservation}</Badge>
                                                 ) : d.caution_a_restituer > 0 ? (
                                                     <Badge key="r" variant="warning">{d.signature_attendue ? 'Après signature de l’état des lieux par l’étudiant' : 'En attente'}</Badge>
                                                 ) : (

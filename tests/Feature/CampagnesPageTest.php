@@ -76,6 +76,7 @@ class CampagnesPageTest extends TestCase
         (require database_path('migrations/2026_12_18_000004_create_motifs_cloture_table.php'))->up();
         (require database_path('migrations/2026_12_18_000005_add_suppression_to_motifs_cloture.php'))->up();
         (require database_path('migrations/2026_12_18_000007_add_cloture_to_campagne.php'))->up();
+        (require database_path('migrations/2026_12_30_000002_add_campagne_cloturee_to_departure_requests.php'))->up();
         Schema::create('admission_derogations', function (Blueprint $t) {
             $t->id(); $t->string('campagne_id')->nullable(); $t->timestamps();
         });
@@ -552,6 +553,8 @@ class CampagnesPageTest extends TestCase
             $this->assertStringStartsWith($sortie, (string) $demande->date_sortie_prevue);
         }
         $this->assertSame(['a1', 'a2'], $demandes->pluck('assignation_id')->all());
+        // Remboursement de la caution : automatique pour e1, qui avait demandé sa sortie ; sur demande pour e2.
+        $this->assertSame([null, 'k1'], $demandes->pluck('campagne_cloturee_id')->all());
         // Le motif saisi rejoint les motifs de clôture.
         $this->assertTrue(DB::table('motifs_cloture')->where('libelle', 'Fin de l’année universitaire')->exists());
         // Les séjours restent actifs jusqu'à l'état des lieux de sortie.

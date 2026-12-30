@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Http\Services\CatalogueSanctions;
 use App\Http\Services\ReadmissionService;
+use App\Http\Services\RemboursementCautionService;
 use App\Models\AssignationChambre;
 use App\Models\Campagne;
 use App\Models\Chambre;
@@ -90,6 +91,8 @@ class EtudiantDashboard
         $edl = $decompte?->etat_des_lieux_id ? EtatDesLieux::find($decompte->etat_des_lieux_id, ['etat_des_lieux_id', 'signature_etudiant']) : null;
         $stats = $paiementData['stats'] ?? [];
         $debit = (float) ($decompte?->solde_debiteur ?? 0);
+        // Clôture d'une campagne : caution conservée pour la réadmission tant que l'étudiant ne demande pas son remboursement.
+        $conservee = $depart !== null && $depart->remboursementSurDemande() && app(RemboursementCautionService::class)->conservations([$depart]) !== [];
 
         return [
             'chambre' => $chambre?->numero_chambre,
@@ -101,7 +104,8 @@ class EtudiantDashboard
             'nbImpayes' => (int) ($stats['nb_impayes'] ?? 0),
             'caution' => $decompte ? formatSystemAmount((float) $decompte->caution_a_restituer) : null,
             'cautionRestitueeLe' => $decompte?->date_restitution ? $decompte->date_restitution->format('d/m/Y') : null,
-            'cautionARestituer' => $decompte !== null && (float) $decompte->caution_a_restituer > 0 && ! $decompte->date_restitution,
+            'cautionARestituer' => ! $conservee && $decompte !== null && (float) $decompte->caution_a_restituer > 0 && ! $decompte->date_restitution,
+            'cautionConservee' => $conservee,
             // Retenues supérieures à la caution : somme encore due par l'étudiant.
             'soldeDebiteur' => $debit > 0 ? formatSystemAmount($debit) : null,
             'edlASigner' => $edl !== null && blank($edl->signature_etudiant),

@@ -116,6 +116,8 @@ class RemboursementCautionTest extends TestCase
         (require database_path('migrations/2026_12_14_000003_supprimer_penalite_preavis.php'))->up();
         (require database_path('migrations/2026_12_14_000001_create_remboursements_caution_table.php'))->up();
         (require database_path('migrations/2026_12_14_000005_add_date_confirmation_remboursements_caution.php'))->up();
+        (require database_path('migrations/2026_12_30_000002_add_campagne_cloturee_to_departure_requests.php'))->up();
+        Schema::table('departure_requests', fn (Blueprint $t) => $t->string('sanction_id', 150)->nullable());
 
         DB::table('cite')->insert(['id_cite' => 'c1', 'name' => 'Cité Bondoukou']);
         DB::table('batiment')->insert(['id_batiment' => 'b1', 'cite_id' => 'c1', 'name' => 'Bâtiment A']);
@@ -729,6 +731,125 @@ class RemboursementCautionTest extends TestCase
         app(RemboursementCautionService::class)->synchroniser();
         $this->assertSame(RemboursementCaution::REPORTE, RemboursementCaution::where('decompte_id', 's2')->value('statut'));
         $this->assertSame(15000.0, app(CautionResident::class)->disponible('e2'));
+    }
+
+    /** La sortie de e2 vient de la clôture de la campagne k1. */
+    private function sortieParCloture(): void
+    {
+        DB::table('departure_requests')->where('id_demande_sortie', 'r2')->update(['campagne_cloturee_id' => 'k1']);
+    }
+
+    private function restituerDepuisLesDeparts(string $decompte): void
+    {
+        $request = Request::create('/admin/gestion-hebergement/depart-etat-des-lieux', 'POST');
+        $request->setUserResolver(fn () => auth('admin')->user());
+        $this->app->instance('request', $request);
+        app()->call([app(DepartEtatDesLieuxController::class), 'restituerCaution'], ['request' => $request, 'id' => $decompte]);
+    }
+
+    public function test_apres_la_cloture_d_une_campagne_le_remboursement_attend_la_demande_de_l_etudiant(): void
+    {
+        $this->sortieParCloture();
+
+        // Ni la liste admin ni l'espace étudiant n'ouvrent de dossier, et la caution ne peut pas être restituée.
+        $this->assertSame(0, $this->page(['onglet' => 'demandes'])['compteurs']['demandes']);
+        $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'));
+        $this->assertSame(0, RemboursementCaution::count());
+        $this->assertNull($props['dossier']);
+        $this->assertStringContainsString('conservée pour votre prochaine réadmission', $props['message']);
+        $this->assertStringContainsString('nouvelle caution', $props['formulaire']['avertissement']);
+        $this->assertStringContainsString('n’a pas demandé', $this->erreur(fn () => $this->restituerDepuisLesDeparts('s2'))['caution'][0]);
+        $this->assertSame(0, DB::table('paiements')->where('statut_paiement', 'rembourse')->count());
+
+        // L'étudiant fait sa demande : le circuit habituel commence.
+        $this->demander('e2', []);
+        $dossier = RemboursementCaution::where('etudiant_id', 'e2')->sole();
+        $this->assertSame(['etudiant', RemboursementCaution::A_VERIFIER, 's2'], [$dossier->origine, $dossier->statut, $dossier->decompte_id]);
+        $this->assertSame(1, $this->page(['onglet' => 'demandes'])['compteurs']['demandes']);
+        $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'));
+        $this->assertNull($props['message']);
+        $this->assertNull($props['formulaire']);
+        $this->restituerDepuisLesDeparts('s2');
+        $this->assertSame(RemboursementCaution::VERSE, $dossier->refresh()->statut);
+    }
+
+    public function test_apres_la_cloture_l_etudiant_signe_avant_de_demander(): void
+    {
+        $this->sortieParCloture();
+        DB::table('etat_des_lieux')->update(['signature_etudiant' => null]);
+
+        $props = app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'));
+        $this->assertNull($props['formulaire']);
+        $this->assertStringContainsString('vous pourrez ensuite demander', $props['message']);
+        $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->demander('e2', [])));
+
+        // Signer n'ouvre pas de dossier, mais rend la demande possible.
+        $this->signer('s2');
+        $this->assertNotNull(app(EtudiantRemboursementCaution::class)->props($this->etudiant('e2'))['formulaire']);
+        $this->assertSame(0, RemboursementCaution::count());
+    }
+
+    public function test_une_expulsion_ouvre_le_remboursement_meme_apres_la_cloture(): void
+    {
+        $this->sortieParCloture();
+        DB::table('departure_requests')->where('id_demande_sortie', 'r2')->update(['sanction_id' => 'sanction-1']);
+
+        app(RemboursementCautionService::class)->synchroniser();
+
+        $dossier = RemboursementCaution::where('etudiant_id', 'e2')->sole();
+        $this->assertSame(['administration', RemboursementCaution::A_VERIFIER], [$dossier->origine, $dossier->statut]);
+    }
+
+    public function test_caution_non_demandee_apres_la_cloture_reportee_a_la_readmission(): void
+    {
+        $this->sortieParCloture();
+        $cautions = app(CautionResident::class);
+        app(RemboursementCautionService::class)->synchroniser('e2');
+        $this->assertSame(15000.0, $cautions->conservee('e2'));
+        $this->assertSame(0, $cautions->moisExiges('readmission', 2, 'e2'));
+
+        // Réadmis : la caution conservée suit l'étudiant et compte dans le décompte de son prochain départ.
+        DB::table('assignation_chambres')->insert(['id_assignation' => 'a2-bis', 'etudiant_id' => 'e2', 'chambre_id' => 'ch1', 'statut' => 'confirmee', 'created_at' => now(), 'updated_at' => now()]);
+        app(RemboursementCautionService::class)->synchroniser('e2');
+        $this->assertSame(RemboursementCaution::REPORTE, RemboursementCaution::where('decompte_id', 's2')->value('statut'));
+        $this->assertSame(15000.0, $cautions->disponible('e2'));
+        $this->assertArrayHasKey('remboursement', $this->erreur(fn () => $this->demander('e2', [])));
+    }
+
+    public function test_retenues_couvrant_la_caution_apres_la_cloture_restent_corrigeables(): void
+    {
+        $this->sortieParCloture();
+        DB::table('departure_settlements')->where('id_decompte', 's2')->update(['total_retenues' => 25000, 'impute_caution' => 20000, 'caution_a_restituer' => 0, 'solde_debiteur' => 5000]);
+
+        app(RemboursementCautionService::class)->synchroniser();
+
+        $this->assertSame(RemboursementCaution::SANS_OBJET, RemboursementCaution::where('etudiant_id', 'e2')->sole()->statut);
+    }
+
+    public function test_reprise_des_clotures_deja_faites(): void
+    {
+        Schema::create('campagne', function (Blueprint $t) {
+            $t->string('id_campagne')->primary();
+            $t->dateTime('cloturee_at')->nullable();
+        });
+        DB::table('campagne')->insert(['id_campagne' => 'k1', 'cloturee_at' => '2026-12-20 10:00:05']);
+        $dossiers = [];
+        // e3 à e6, sortis à la clôture : dossier sans suite, dossier validé par le service, expulsion, sortie demandée avant la clôture.
+        foreach (['e3' => 'a_verifier', 'e4' => 'a_confirmer', 'e5' => 'a_verifier', 'e6' => 'a_verifier'] as $etudiant => $statut) {
+            DB::table('assignation_chambres')->insert(['id_assignation' => 'a-'.$etudiant, 'etudiant_id' => $etudiant, 'campagne_id' => 'k1', 'statut' => 'annulee']);
+            DB::table('departure_requests')->insert(['id_demande_sortie' => 'r-'.$etudiant, 'etudiant_id' => $etudiant, 'assignation_id' => 'a-'.$etudiant, 'chambre_id' => 'ch1', 'date_demande' => '2026-12-20', 'date_sortie_prevue' => '2026-12-22',
+                'motif' => 'Fin de l’année', 'observations' => 'Clôture de la campagne « 2026 ».', 'statut' => 'cloturee', 'decision' => 'approuvee', 'sanction_id' => $etudiant === 'e5' ? 'sanction-1' : null,
+                'created_at' => $etudiant === 'e6' ? '2026-12-01 08:00:00' : '2026-12-20 10:00:00']);
+            $dossiers[$etudiant] = RemboursementCaution::create(['etudiant_id' => $etudiant, 'demande_sortie_id' => 'r-'.$etudiant, 'origine' => 'administration', 'statut' => $statut, 'date_validation' => $statut === 'a_confirmer' ? now() : null])->getKey();
+        }
+        $migration = require database_path('migrations/2026_12_30_000002_add_campagne_cloturee_to_departure_requests.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame(['r-e3' => 'k1', 'r-e4' => 'k1', 'r-e5' => 'k1', 'r-e6' => null, 'r1' => null, 'r2' => null],
+            DB::table('departure_requests')->orderBy('id_demande_sortie')->pluck('campagne_cloturee_id', 'id_demande_sortie')->sortKeys()->all());
+        // Seul le dossier ouvert d'office et resté sans suite est retiré.
+        $this->assertEqualsCanonicalizing([$dossiers['e4'], $dossiers['e5'], $dossiers['e6']], RemboursementCaution::pluck('id_remboursement')->all());
     }
 
     public function test_demande_deja_deposee_attend_la_signature(): void

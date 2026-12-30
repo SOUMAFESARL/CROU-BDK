@@ -11,6 +11,7 @@ use App\Models\Paiement;
 use App\Models\RemboursementCaution;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -19,29 +20,47 @@ use Illuminate\Validation\ValidationException;
  * état des lieux de sortie et décompte (montant calculé) → signature de l'étudiant, qui ouvre le dossier → validation par
  * le service → validation par l'étudiant → versement.
  *
+ * Le dossier s'ouvre seul quand l'étudiant ou l'administration a demandé la sortie (expulsion comprise). Après la clôture
+ * d'une campagne, c'est à l'étudiant de demander le remboursement ; sinon sa caution est conservée et reportée sur son
+ * prochain séjour (DepartureRequest::remboursementSurDemande).
+ *
  * Le montant dû vient toujours du décompte de sortie (`departure_settlements.caution_a_restituer`, CautionResident),
  * jamais d'une saisie. Le versement enregistre un paiement « caution » au statut `rembourse` et met à jour le décompte,
  * comme l'ancienne action « Restituer la caution » des Départs, qui passe désormais par ce service.
  */
 class RemboursementCautionService
 {
+    /** Caution conservée faute de demande de l'étudiant, après la clôture d'une campagne (`conservations`). */
+    public const SANS_DEMANDE = 'sans_demande';
+
     /**
      * Crée les dossiers manquants pour les décomptes dont l'étudiant a signé l'état des lieux de sortie et rattache le
-     * décompte aux demandes qui l'attendaient. Idempotent : appelé à l'ouverture de la liste admin et de l'espace étudiant.
-     * Sans signature, un dossier n'est créé que pour constater une caution déjà restituée ou reportée (réadmission).
+     * décompte aux demandes qui l'attendaient. Idempotent : appelé à l'ouverture de la liste admin et de l'espace étudiant,
+     * et avant le décompte d'un nouveau départ. Sans signature, ou sans demande de l'étudiant après la clôture d'une
+     * campagne, un dossier n'est créé que pour constater une caution déjà restituée ou reportée (réadmission).
      */
     public function synchroniser(?string $etudiantId = null): void
     {
-        $rattaches = RemboursementCaution::whereNotNull('decompte_id')->pluck('decompte_id')->all();
-        $decomptes = DepartureSettlement::query()
+        $rattaches = $this->perimetre(RemboursementCaution::class, $etudiantId)->whereNotNull('decompte_id')->pluck('decompte_id')->all();
+        $decomptes = $this->perimetre(DepartureSettlement::class, $etudiantId)
             ->whereNotNull('demande_sortie_id')
-            ->when($etudiantId, fn ($q) => $q->where('etudiant_id', $etudiantId))
             ->when($rattaches, fn ($q) => $q->whereNotIn('id_decompte', $rattaches))
             ->orderBy('created_at')->get();
+        $sorties = $decomptes->isEmpty() ? collect() : $this->perimetre(DepartureRequest::class, $etudiantId)
+            ->whereIn('id_demande_sortie', $decomptes->pluck('demande_sortie_id'))->get()->keyBy('id_demande_sortie');
+        $decomptes->each(fn (DepartureSettlement $d) => $sorties->get($d->demande_sortie_id)?->setRelation('settlement', $d));
+        $sansDemande = array_keys($this->conservations($sorties), self::SANS_DEMANDE, true);
         $nonSignes = $this->enAttenteDeSignature($decomptes);
 
+        $enAttente = $decomptes->filter(fn (DepartureSettlement $d) => in_array($d->getKey(), $nonSignes, true) || in_array($d->demande_sortie_id, $sansDemande, true));
+        $cautions = app(CautionResident::class);
+        // Étudiant réadmis depuis ce départ : son dossier est créé pour être clos « Caution reportée ».
+        $loges = $enAttente->isEmpty() ? [] : $cautions->loges($enAttente->pluck('etudiant_id'));
+        $ignores = $enAttente->reject(fn (DepartureSettlement $d) => in_array($d->etudiant_id, $loges, true)
+            && $sorties->has($d->demande_sortie_id) && $cautions->nouveauSejour($sorties->get($d->demande_sortie_id)))->map->getKey()->all();
+
         foreach ($decomptes as $decompte) {
-            if (in_array($decompte->getKey(), $nonSignes, true) && ! $this->readmis($decompte)) {
+            if (in_array($decompte->getKey(), $ignores, true)) {
                 continue;
             }
             DB::transaction(function () use ($decompte) {
@@ -82,12 +101,38 @@ class RemboursementCautionService
             ->map->getKey()->values()->all();
     }
 
-    /** Étudiant réadmis depuis ce départ : son dossier est créé pour être clos « Caution reportée », même sans signature. */
-    private function readmis(DepartureSettlement $decompte): bool
+    /**
+     * Cautions restant dues mais conservées par le CROU, à ne pas restituer : l'étudiant n'en a pas demandé le
+     * remboursement après la clôture de sa campagne, ou elle est reportée sur son nouveau séjour.
+     *
+     * @param  iterable<DepartureRequest>  $sorties  avec leur décompte (`settlement`)
+     * @return array<string, string> raison (`SANS_DEMANDE` ou `RemboursementCaution::REPORTE`) par identifiant de sortie
+     */
+    public function conservations(iterable $sorties): array
     {
-        $sortie = DepartureRequest::find($decompte->demande_sortie_id);
+        $dues = collect($sorties)->filter(fn (DepartureRequest $s) => $s->settlement && ! $s->settlement->date_restitution
+            && (float) $s->settlement->caution_a_restituer > 0);
+        if ($dues->isEmpty()) {
+            return [];
+        }
+        $statuts = RemboursementCaution::toutesCitesAutorisees()->whereIn('demande_sortie_id', $dues->map->getKey()->values())->pluck('statut', 'demande_sortie_id');
 
-        return $sortie !== null && app(CautionResident::class)->nouveauSejour($sortie);
+        return $dues->mapWithKeys(fn (DepartureRequest $s) => [$s->getKey() => match (true) {
+            $statuts->get($s->getKey()) === RemboursementCaution::REPORTE => RemboursementCaution::REPORTE,
+            ! $statuts->has($s->getKey()) && $s->remboursementSurDemande() => self::SANS_DEMANDE,
+            default => null,
+        }])->filter()->all();
+    }
+
+    /**
+     * Données d'un étudiant : tous ses séjours, sans tenir compte de la cité choisie dans la barre du haut (il a pu en
+     * changer entre deux séjours). Sans étudiant : données de la cité affichée.
+     *
+     * @param  class-string<RemboursementCaution|DepartureSettlement|DepartureRequest>  $modele
+     */
+    private function perimetre(string $modele, ?string $etudiantId): Builder
+    {
+        return $etudiantId ? $modele::toutesCitesAutorisees()->where('etudiant_id', $etudiantId) : $modele::query();
     }
 
     /**
@@ -97,9 +142,9 @@ class RemboursementCautionService
      */
     private function reporterCautions(?string $etudiantId): void
     {
-        $ouverts = RemboursementCaution::with('demandeSortie')
+        $ouverts = $this->perimetre(RemboursementCaution::class, $etudiantId)
+            ->with(['demandeSortie' => fn ($q) => $q->toutesCitesAutorisees()])
             ->whereIn('statut', [RemboursementCaution::DEMANDE, RemboursementCaution::REJETE, ...RemboursementCaution::OUVERTS])
-            ->when($etudiantId, fn ($q) => $q->where('etudiant_id', $etudiantId))
             ->get();
         $cautions = app(CautionResident::class);
 
@@ -179,12 +224,18 @@ class RemboursementCautionService
         }
 
         $decompte = $sortie->settlement;
+        // Clôture d'une campagne : aucun dossier ne s'ouvre seul, l'étudiant fait sa demande après avoir signé.
+        $surDemande = $sortie->remboursementSurDemande();
         $raison = match (true) {
             $decompte && $decompte->date_restitution !== null => 'Votre caution a déjà été remboursée.',
             $decompte && (float) $decompte->caution_a_restituer <= 0 => 'Votre décompte de sortie ne laisse aucune caution à rembourser : les retenues couvrent la totalité de la caution.',
             ! $decompte && app(CautionResident::class)->disponible((string) $etudiant->getKey()) <= 0 => 'Aucune caution versée n’a été trouvée à votre nom. Rapprochez-vous du service de l’hébergement.',
-            $exigerSignature && ! $decompte => 'Votre demande de remboursement sera ouverte après l’état des lieux de sortie, une fois que vous l’aurez signé.',
-            $exigerSignature && $this->enAttenteDeSignature([$decompte]) !== [] => 'Signez d’abord votre état des lieux de sortie (rubrique « État des lieux ») : votre demande de remboursement sera ouverte ensuite.',
+            $exigerSignature && ! $decompte => $surDemande
+                ? 'Après l’état des lieux de sortie, une fois que vous l’aurez signé, vous pourrez demander ici le remboursement de votre caution. Sans demande de votre part, elle est conservée pour votre prochaine réadmission.'
+                : 'Votre demande de remboursement sera ouverte après l’état des lieux de sortie, une fois que vous l’aurez signé.',
+            $exigerSignature && $this->enAttenteDeSignature([$decompte]) !== [] => 'Signez d’abord votre état des lieux de sortie (rubrique « État des lieux ») : '.($surDemande
+                ? 'vous pourrez ensuite demander ici le remboursement de votre caution. Sans demande de votre part, elle est conservée pour votre prochaine réadmission.'
+                : 'votre demande de remboursement sera ouverte ensuite.'),
             default => null,
         };
 
@@ -569,9 +620,12 @@ class RemboursementCautionService
         $this->synchroniser((string) $decompte->etudiant_id);
         $dossier = RemboursementCaution::where('decompte_id', $decompte->getKey())->first();
         if (! $dossier) {
-            throw ValidationException::withMessages(['caution' => $this->enAttenteDeSignature([$decompte]) !== []
-                ? 'L’étudiant doit d’abord signer l’état des lieux de sortie : la caution ne peut pas être restituée avant.'
-                : 'Aucun montant de caution ne reste à restituer.']);
+            $sortie = DepartureRequest::with('settlement')->find($decompte->demande_sortie_id);
+            throw ValidationException::withMessages(['caution' => match (true) {
+                $sortie && $this->conservations([$sortie]) !== [] => 'L’étudiant n’a pas demandé le remboursement de sa caution : elle est conservée pour sa prochaine réadmission. Il peut le demander depuis son espace.',
+                $this->enAttenteDeSignature([$decompte]) !== [] => 'L’étudiant doit d’abord signer l’état des lieux de sortie : la caution ne peut pas être restituée avant.',
+                default => 'Aucun montant de caution ne reste à restituer.',
+            }]);
         }
 
         return $this->verser($dossier, [], $auteur, true);

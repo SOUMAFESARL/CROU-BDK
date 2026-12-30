@@ -7,6 +7,7 @@ use App\Models\DepartureRequest;
 use App\Models\DepartureSettlement;
 use App\Models\Paiement;
 use App\Models\RemboursementCaution;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -76,12 +77,29 @@ class CautionResident
      */
     public function nouveauSejour(DepartureRequest $sortie): bool
     {
-        return AssignationChambre::where('etudiant_id', $sortie->etudiant_id)
+        return $this->sejoursConfirmes()->where('etudiant_id', $sortie->etudiant_id)
             ->when($sortie->assignation_id, fn ($q) => $q->where('id_assignation', '!=', $sortie->assignation_id))
-            ->where('statut', 'confirmee')
-            ->where(fn ($q) => $q->whereNull('date_fin')->orWhere('date_fin', '>', now()))
             ->when($sortie->created_at, fn ($q) => $q->where('created_at', '>', $sortie->created_at))
             ->exists();
+    }
+
+    /**
+     * Étudiants actuellement logés parmi ceux donnés, en une requête : seuls ceux-là peuvent avoir été réadmis
+     * (`nouveauSejour`, vérifié ensuite sortie par sortie).
+     *
+     * @param  iterable<string>  $etudiants
+     * @return list<string>
+     */
+    public function loges(iterable $etudiants): array
+    {
+        return $this->sejoursConfirmes()->whereIn('etudiant_id', collect($etudiants)->unique()->values())
+            ->distinct()->pluck('etudiant_id')->all();
+    }
+
+    private function sejoursConfirmes(): Builder
+    {
+        return AssignationChambre::query()->where('statut', 'confirmee')
+            ->where(fn ($q) => $q->whereNull('date_fin')->orWhere('date_fin', '>', now()));
     }
 
     /**

@@ -39,6 +39,8 @@ export type Decompte = {
     mode_restitution: string | null;
     /** Caution due, mais état des lieux de sortie pas encore signé par l'étudiant : aucune restitution possible. */
     signature_attendue: boolean;
+    /** Caution due mais gardée par le CROU (raison affichée) : campagne clôturée sans demande de l'étudiant, ou réadmission. */
+    conservation: string | null;
 };
 
 export type Demande = {

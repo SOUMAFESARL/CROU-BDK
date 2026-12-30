@@ -57,7 +57,11 @@ type AssistantRemboursement = {
     observations: string | null;
 };
 
-type FormulaireRemboursement = AssistantRemboursement & { apresRejet: boolean };
+type FormulaireRemboursement = AssistantRemboursement & {
+    apresRejet: boolean;
+    /** Clôture d'une campagne : ce que l'étudiant perd en demandant le remboursement plutôt que de laisser sa caution. */
+    avertissement: string | null;
+};
 
 /** Remboursement validé par le service : l'étudiant le valide à son tour. */
 type ValidationRemboursement = AssistantRemboursement & { refusUrl: string };
@@ -96,7 +100,7 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                     <h3 className="text-sm font-medium text-gray-900">Demandes de remboursement de caution</h3>
-                    {!formulaire && message && <p className="mt-0.5 text-xs text-muted">{message}</p>}                </div>
+                    {message && <p className="mt-0.5 text-xs text-muted">{message}</p>}                </div>
                 <Button onClick={() => setNouvelle(true)} disabled={!formulaire} className="w-full font-medium sm:w-auto">
                     <Plus {...ICON} />
                     Nouvelle demande
@@ -205,7 +209,7 @@ export function RemboursementCautionEtudiant({ caution }: { caution: Rembourseme
                             <DialogTitle>{titreFormulaire}</DialogTitle>
                             <DialogDescription>Le remboursement est remis en espèces. Les champs marqués d’un astérisque (*) sont obligatoires.</DialogDescription>
                         </DialogHeader>
-                        <DemandeRemboursementFormulaire formulaire={formulaire} onEnvoyee={() => setNouvelle(false)} />
+                        <DemandeRemboursementFormulaire formulaire={formulaire} avertissement={formulaire.avertissement} onEnvoyee={() => setNouvelle(false)} />
                     </DialogContent>
                 </Dialog>
             )}
@@ -381,10 +385,12 @@ function SuiviRemboursement({ dossier }: { dossier: DossierRemboursement }) {
  */
 function DemandeRemboursementFormulaire({
     formulaire,
+    avertissement = null,
     validation = false,
     onEnvoyee,
 }: {
     formulaire: AssistantRemboursement;
+    avertissement?: string | null;
     validation?: boolean;
     onEnvoyee: () => void;
 }) {
@@ -435,6 +441,12 @@ function DemandeRemboursementFormulaire({
                         </>
                     )}
                 </Notice>
+                {avertissement && (
+                    <div className="flex items-start gap-2.5 rounded-brand bg-amber-50 p-3 text-sm text-amber-800">
+                        <CircleAlert {...ICON} className="mt-0.5 shrink-0" />
+                        <p>{avertissement}</p>
+                    </div>
+                )}
                 <div>
                     <label
                         htmlFor="remboursement-certification"

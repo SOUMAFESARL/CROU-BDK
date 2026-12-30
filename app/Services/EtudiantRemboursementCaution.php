@@ -10,7 +10,7 @@ use App\Models\RemboursementCaution;
 
 /**
  * Onglet « Remboursement de caution » de la page React « Mes demandes » (Etudiant/MesDemandes) : dossier ouvert après la
- * signature de l'état des lieux de sortie, nouvelle demande après un rejet, validation du remboursement par l'étudiant après celle du service, calcul (caution, retenues, montant à
+ * signature de l'état des lieux de sortie, demande de l'étudiant après la clôture d'une campagne, nouvelle demande après un rejet, validation du remboursement par l'étudiant après celle du service, calcul (caution, retenues, montant à
  * rembourser), avancement du dossier et reçu de remboursement. Seules les valeurs affichées sont envoyées ; les actions
  * `store` et `valider` revérifient tout (RemboursementCautionService::demander / confirmer).
  */
@@ -53,7 +53,12 @@ class EtudiantRemboursementCaution
             'validation' => $affiche?->statut === RemboursementCaution::A_CONFIRMER ? $this->validation($etudiant, $affiche) : null,
             // Pourquoi le formulaire n'est pas proposé (aucune sortie, aucune caution, signature attendue…), quand aucun
             // dossier de cette sortie ne l'explique.
-            'message' => $raison !== null && (! $affiche || ($sortie && $affiche->demande_sortie_id !== $sortie->getKey())) ? $raison : null,
+            // Clôture d'une campagne : la caution est conservée tant que l'étudiant ne demande pas son remboursement.
+            'message' => match (true) {
+                $raison !== null => ! $affiche || ($sortie && $affiche->demande_sortie_id !== $sortie->getKey()) ? $raison : null,
+                ! $courant && $sortie->remboursementSurDemande() => 'Votre caution est conservée pour votre prochaine réadmission. Pour la récupérer, demandez son remboursement.',
+                default => null,
+            },
             'precedents' => $dossiers->reject(fn ($d) => $d->is($affiche))->map(fn (RemboursementCaution $d) => [
                 'id' => $d->id_remboursement,
                 'reference' => $d->reference,
@@ -162,6 +167,9 @@ class EtudiantRemboursementCaution
             ],
             'montant' => formatSystemAmount($montant),
             'montantDefinitif' => $decompte !== null,
+            'avertissement' => $sortie->remboursementSurDemande()
+                ? 'Une fois remboursée, votre caution n’est plus conservée : une nouvelle caution pourra vous être demandée à votre prochaine réadmission. Votre espace étudiant sera fermé après le versement.'
+                : null,
             'observations' => null,
         ];
     }

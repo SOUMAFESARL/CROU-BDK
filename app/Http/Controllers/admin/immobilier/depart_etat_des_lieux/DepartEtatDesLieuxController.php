@@ -83,13 +83,17 @@ class DepartEtatDesLieuxController extends Controller
             ->where('statut', 'active')->pluck('id_sanction')->all();
         $pending = $requests->where('statut', 'en_attente')->pluck('etudiant_id')->all();
 
-        // Pas de restitution de caution avant la signature de l'état des lieux de sortie par l'étudiant.
-        $nonSignes = app(\App\Http\Services\RemboursementCautionService::class)->enAttenteDeSignature($requests->pluck('settlement')->filter());
+        // Pas de restitution de caution avant la signature de l'état des lieux de sortie par l'étudiant, ni pour une caution
+        // conservée (remboursement non demandé après la clôture d'une campagne, ou caution reportée à la réadmission).
+        $remboursements = app(\App\Http\Services\RemboursementCautionService::class);
+        $nonSignes = $remboursements->enAttenteDeSignature($requests->pluck('settlement')->filter());
+        $conservations = $remboursements->conservations($requests);
 
-        $demandes = $requests->map(function (DepartureRequest $departure) use ($url, $sanctionsActives, $nonSignes) {
+        $demandes = $requests->map(function (DepartureRequest $departure) use ($url, $sanctionsActives, $nonSignes, $conservations) {
             $settlement = $departure->settlement;
             $statut = self::statutDemande($departure);
-            $signatureAttendue = $settlement && (float) $settlement->caution_a_restituer > 0 && in_array($settlement->getKey(), $nonSignes, true);
+            $conservation = $conservations[$departure->getKey()] ?? null;
+            $signatureAttendue = $settlement && ! $conservation && (float) $settlement->caution_a_restituer > 0 && in_array($settlement->getKey(), $nonSignes, true);
 
             return [
                 'id' => $departure->id_demande_sortie,
@@ -126,6 +130,11 @@ class DepartEtatDesLieuxController extends Controller
                     'date_restitution' => $settlement->date_restitution?->format('Y-m-d'),
                     'mode_restitution' => self::MODES_RESTITUTION[$settlement->mode_restitution] ?? $settlement->mode_restitution,
                     'signature_attendue' => $signatureAttendue,
+                    'conservation' => match ($conservation) {
+                        null => null,
+                        \App\Models\RemboursementCaution::REPORTE => 'Reportée sur le nouveau séjour',
+                        default => 'Remboursement non demandé',
+                    },
                 ] : null,
                 'urls' => [
                     'decision' => $statut === 'en_attente' ? $url('admin.hebergement.depart_etat_des_lieux.departure_request.decision', $departure->id_demande_sortie) : null,
@@ -133,7 +142,7 @@ class DepartEtatDesLieuxController extends Controller
                         ? $url('admin.hebergement.depart_etat_des_lieux.etatDesLieux', ['etudiant' => $departure->etudiant_id])
                         : null,
                     'pdf' => $settlement ? $url('admin.hebergement.depart_etat_des_lieux.settlement.pdf', $departure->id_demande_sortie) : null,
-                    'restitution' => $settlement && (float) $settlement->caution_a_restituer > 0 && ! $settlement->date_restitution && ! $signatureAttendue
+                    'restitution' => $settlement && (float) $settlement->caution_a_restituer > 0 && ! $settlement->date_restitution && ! $signatureAttendue && ! $conservation
                         ? $url('admin.hebergement.depart_etat_des_lieux.settlement.refund', $settlement->id_decompte)
                         : null,
                 ],
@@ -461,6 +470,10 @@ class DepartEtatDesLieuxController extends Controller
             $rentRetentions = $retenueLoyers->impayes($validated['id_etudiant'], $assignment, \Illuminate\Support\Carbon::parse($validated['date_etat'] ?? now()));
             $rentTotal = round(collect($rentRetentions)->sum('amount'), 2);
             $totalRetention = $damageTotal + $rentTotal;
+            // Caution d'un séjour précédent jamais remboursée : reportée sur ce séjour avant d'en calculer le décompte.
+            if (\Illuminate\Support\Facades\Schema::hasTable('remboursements_caution')) {
+                app(\App\Http\Services\RemboursementCautionService::class)->synchroniser($validated['id_etudiant']);
+            }
             // Caution réellement versée (paiements validés), quel que soit l'écran où elle a été encaissée.
             $cautions = app(\App\Http\Services\CautionResident::class);
             $deposit = $cautions->repartir($totalRetention, $cautions->disponible($validated['id_etudiant']));

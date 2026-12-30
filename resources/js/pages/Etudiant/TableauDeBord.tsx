@@ -73,6 +73,8 @@ type AncienResident = {
     caution: string | null;
     cautionRestitueeLe: string | null;
     cautionARestituer: boolean;
+    /** Clôture d'une campagne, remboursement non demandé : caution gardée pour la réadmission. */
+    cautionConservee: boolean;
     soldeDebiteur: string | null;
     edlASigner: boolean;
     readmission: { campagnes: { libelle: string; dateLimite: string | null }[]; message: string | null };
@@ -229,10 +231,10 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
                     highlight={ancien.nbImpayes > 0}
                 />
                 <StatCard compact
-                    label="Caution à restituer"
+                    label={ancien.cautionConservee ? 'Caution conservée' : 'Caution à restituer'}
                     value={ancien.caution ?? '—'}
                     tone="plum"
-                    extra={ancien.cautionRestitueeLe ? `Restituée le ${ancien.cautionRestitueeLe}` : ancien.cautionARestituer ? 'En attente' : undefined}
+                    extra={ancien.cautionRestitueeLe ? `Restituée le ${ancien.cautionRestitueeLe}` : ancien.cautionConservee ? 'Réadmission' : ancien.cautionARestituer ? 'En attente' : undefined}
                 />
             </div>
 
@@ -269,7 +271,9 @@ function VueAncienResident({ ancien }: TableauDeBordProps & { ancien: AncienResi
                                     ? `Remboursée le ${ancien.cautionRestitueeLe}`
                                     : ancien.edlASigner
                                       ? 'Après votre signature de l’état des lieux'
-                                      : 'Suivre le remboursement'
+                                      : ancien.cautionConservee
+                                        ? 'Conservée, sauf demande de votre part'
+                                        : 'Suivre le remboursement'
                             }
                             href={urls.remboursement}
                             fin={ChevronRight}

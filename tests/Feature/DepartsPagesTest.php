@@ -122,6 +122,7 @@ class DepartsPagesTest extends TestCase
         (require database_path('migrations/2026_12_18_000004_create_motifs_cloture_table.php'))->up();
         (require database_path('migrations/2026_12_18_000005_add_suppression_to_motifs_cloture.php'))->up();
         Schema::table('departure_requests', fn (Blueprint $t) => $t->string('sanction_id', 150)->nullable());
+        (require database_path('migrations/2026_12_30_000002_add_campagne_cloturee_to_departure_requests.php'))->up();
 
         DB::table('cite')->insert(['id_cite' => 'c1', 'name' => 'Cité Bondoukou']);
         DB::table('cite')->insert(['id_cite' => 'c2', 'name' => 'Cité Est']);
@@ -525,6 +526,25 @@ class DepartsPagesTest extends TestCase
         // Un motif supprimé peut être recréé avec le même libellé.
         $controleur->storeMotif($requete(['libelle' => 'Exclusion temporaire']));
         $this->assertSame(1, MotifCloture::where('cle', MotifCloture::cle('Exclusion temporaire'))->count());
+    }
+
+    public function test_caution_conservee_apres_la_cloture_d_une_campagne(): void
+    {
+        DB::table('departure_requests')->whereIn('id_demande_sortie', ['r2', 'r3'])->update(['campagne_cloturee_id' => 'k1']);
+        $decompte = fn () => collect($this->page(DepartEtatDesLieuxController::class, 'depart', 'Admin/Hebergement/Departs/Index')['demandes'])->keyBy('id')['r3'];
+
+        $this->assertSame('Remboursement non demandé', $decompte()['decompte']['conservation']);
+        $this->assertFalse($decompte()['decompte']['signature_attendue']);
+        $this->assertNull($decompte()['urls']['restitution']);
+
+        // Demande de l'étudiant : la restitution redevient possible.
+        \App\Models\RemboursementCaution::create(['etudiant_id' => 'e3', 'demande_sortie_id' => 'r3', 'decompte_id' => 's3', 'statut' => 'a_verifier']);
+        $this->assertNull($decompte()['decompte']['conservation']);
+        $this->assertNotNull($decompte()['urls']['restitution']);
+
+        // « Libérer chambre » sur un résident dont la campagne est clôturée : l'administration a demandé sa sortie.
+        $this->action('storeDepartureRequest', ['etudiant_id' => 'e2', 'date_sortie_prevue' => now()->addDays(5)->toDateString(), 'motif' => 'Exclusion']);
+        $this->assertNull(DepartureRequest::find('r2')->campagne_cloturee_id);
     }
 
     public function test_demande_refusee_sans_sejour_en_cours(): void
